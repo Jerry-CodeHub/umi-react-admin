@@ -6,6 +6,17 @@ Maintained in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) forma
 
 ## [Unreleased]
 
+### CI slim-down and dependency audit fix (2026-12-12)
+
+- **CI**: `e2e` now runs inside the `build (build:github:demo)` job on the artifact that job already built, instead of installing and building GitHub Pages a second time; `check` and `build` run in parallel. Removed the in-CI rebuild that self-tested the secret scanner and the integrity-manifest round trip: their logic is covered by `scripts/check-dist-secrets.test.ts` / `scripts/verify-dist-integrity.test.ts`, and `deploy.yml` still runs both on the real deploy build
+- **Dependency audit**: overrides raised for react-router / react-router-dom 7.18.7, cross-spawn 7.1.2, dompurify 3.5.1 and terser 5.51.4; `html-webpack-plugin` joins the build-chain list (it only runs at build time to write index.html, so its css-what advisories don't reach the artifact)
+
+### Build speed and repository cleanup (2026-12-12)
+
+- **Build cache**: local production builds (`build:demo`, `build:real`, `build:github:demo`) now use a webpack filesystem cache in `node_modules/.cache/webpack-build`, one per pipeline. Measured on a 4-core machine: a rebuild with unchanged config drops from ~92 s to ~33 s, a one-file source edit rebuilds in ~26 s, and changed `define` values (e.g. `CESIUM_ION_TOKEN`) still land in the output. The cache version hashes `config/`, `patches/`, `package.json`, the lockfile and the mode env vars, so config or dependency changes start fresh. CI keeps it off unless `UMI_BUILD_CACHE=1`; `UMI_BUILD_CACHE=none` disables it locally. The first (cold) local build is ~5–15 s slower because it writes the cache
+- **Removed unused demo data**: `public/data/cesium/field-strength.json` (1.7 MB) and `coverage-polygons.json` (0.9 MB) were no longer fetched anywhere — the Heatmap and Direction scenes compute their data in `fieldModel.ts` / `capabilityModel.ts`. `public` drops 3.8 → 1.4 MB and `dist` 28.5 → 26.1 MB, so the `dist` budget gate (95% line 28.5 MB), which the previous build sat exactly on, passes again. `envelopes.json` stays (used by `geodesy.test.ts`)
+- **Dead code**: removed the unused `classnames` dependency (no source imports it; the packages that need it still declare it themselves) and five exports with no references (`INK_CSS`, `affiliationCss`, `DEFAULT_NAME`, `scenarioAnchor`, `CAPABILITY_COLOR`)
+
 ### Demo data review fixes (2026-10-22)
 
 - **Store version 4** (`STORE_VERSION`): generation rules changed, so v3 patches are dropped (Reset restores the baseline)

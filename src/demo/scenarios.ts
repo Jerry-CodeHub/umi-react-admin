@@ -172,14 +172,6 @@ export const SCENARIO_MANIFEST: {
   },
 ];
 
-/** 运行期解析主线对象（设备/处理人随场景确定，规则确定） */
-export const scenarioAnchor = (data: Dataset) => ({
-  mainlineDeviceId: data.alarms.find((a) => a.id === SCENARIO_IDS.mainAlarm)!.deviceId,
-  multiAlarmDeviceId: data.alarms.find((a) => a.id === SCENARIO_IDS.multiAlarm1)!.deviceId,
-  handler: data.users.find((u) => u.username === 'operator')!,
-  acceptor: data.users.find((u) => u.username === 'lead')!,
-});
-
 const zhOr = (locale: DemoLocale, zh: string, en: string) => (locale === 'en-US' ? en : zh);
 
 const pickAssignee = (users: User[]): User => {

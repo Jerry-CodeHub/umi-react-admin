@@ -20,7 +20,7 @@ pnpm start:demo
 1. Fork and branch off `master` with a short-lived branch (`feat/xxx`, `fix/xxx`)
 2. Use conventional commit prefixes (`feat:` / `fix:` / `chore:` / `perf:` / `refactor:` / `test:` / `docs:`) — the commit-msg hook validates them
 3. Run `pnpm check` before committing (typecheck + strict lint + vitest); run `pnpm test:coverage` when you touch the covered areas, `pnpm e2e:build` (browser smoke) when pages change, and `pnpm size` (bundle budget gate) when build configuration changes
-4. Open a PR — CI runs the full quality gates (typecheck, lint, vitest, the coverage gate, build smoke, Playwright, artifact secret scanning and the integrity-manifest round trip)
+4. Open a PR — CI runs the full quality gates (typecheck, lint, vitest, the coverage gate, build smoke, Playwright and artifact secret scanning)
 
 ## Conventions
 

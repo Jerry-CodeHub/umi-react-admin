@@ -1,6 +1,6 @@
 import type { Symbol as MilSymbolInstance, SymbolOptions } from 'milsymbol';
 import * as milsymbolModule from 'milsymbol';
-import { AFFILIATION_CSS, type Affiliation } from './palette';
+import { type Affiliation } from './palette';
 
 /**
  * milsymbol 的运行时构造器解析：包的 browser 字段指向 UMD 构建（module.exports = {...}），
@@ -104,6 +104,3 @@ export const militarySymbol = (
   cache.set(key, result);
   return result;
 };
-
-/** 归属 → 语义色（图例/详情卡与军标同源） */
-export const affiliationCss = (affiliation: Affiliation) => AFFILIATION_CSS[affiliation];

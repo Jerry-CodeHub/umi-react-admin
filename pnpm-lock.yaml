@@ -114,9 +114,6 @@ importers:
       cesium-navigation-es6:
         specifier: ^3.0.9
         version: 3.0.9
-      classnames:
-        specifier: ^2.5.1
-        version: 2.5.1
       d3:
         specifier: ^7.9.0
         version: 7.9.0

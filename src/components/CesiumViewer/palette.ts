@@ -34,13 +34,6 @@ export const ACCENT_CSS = {
   alert: '#ff4d4f',
 } as const;
 
-/** 暗色底图上文字/描边的通用色 */
-export const INK_CSS = {
-  primary: '#ffffff',
-  secondary: 'rgba(255,255,255,0.72)',
-  outline: 'rgba(255,255,255,0.55)',
-} as const;
-
 /** 数值色带（turbo 截断版）：密度/场强这类连续量的统一映射，避免五档色块的断裂感 */
 export const RAMP_CSS = [
   '#2c7bb6',

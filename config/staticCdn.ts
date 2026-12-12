@@ -15,6 +15,9 @@ import path from 'path';
  * - UMI_STATIC_CDN=none：任何产线都自托管；
  * - UMI_STATIC_CDN=<基址>：任何产线都走该 CDN，例如国内访问可换成 npmmirror 的 npm 文件地址；
  *   基址按 `<基址>/<包名>@<版本>/<路径>` 拼接，与 jsDelivr 的 /npm 路径同构。
+ *   注意：这里只把 CDN 源加进 meta CSP。Vercel / Cloudflare Pages / nginx 另以响应头下发 CSP，
+ *   浏览器同时执行两份策略，在这些平台显式启用 CDN 时要把该源手动加进 vercel.json、public/_headers、
+ *   nginx/security-headers.conf（csp-consistency 测试仍按不含 CDN 的 buildCsp() 比对）。
  */
 export const DEFAULT_CDN_BASE = 'https://cdn.jsdelivr.net/npm';
 

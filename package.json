@@ -61,7 +61,6 @@
     "antd": "^6.6.5",
     "cesium": "^1.146.0",
     "cesium-navigation-es6": "^3.0.9",
-    "classnames": "^2.5.1",
     "d3": "^7.9.0",
     "dayjs": "^1.11.23",
     "dompurify": "^3.4.17",

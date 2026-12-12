@@ -6,6 +6,12 @@ Maintained in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) forma
 
 ## [Unreleased]
 
+### Build speed and repository cleanup (2026-12-12)
+
+- **Build cache**: local production builds (`build:demo`, `build:real`, `build:github:demo`) now use a webpack filesystem cache in `node_modules/.cache/webpack-build`, one per pipeline. Measured on a 4-core machine: a rebuild with unchanged config drops from ~92 s to ~33 s, a one-file source edit rebuilds in ~26 s, and changed `define` values (e.g. `CESIUM_ION_TOKEN`) still land in the output. The cache version hashes `config/`, `patches/`, `package.json`, the lockfile and the mode env vars, so config or dependency changes start fresh. CI keeps it off unless `UMI_BUILD_CACHE=1`; `UMI_BUILD_CACHE=none` disables it locally. The first (cold) local build is ~5–15 s slower because it writes the cache
+- **Removed unused demo data**: `public/data/cesium/field-strength.json` (1.7 MB) and `coverage-polygons.json` (0.9 MB) were no longer fetched anywhere — the Heatmap and Direction scenes compute their data in `fieldModel.ts` / `capabilityModel.ts`. `public` drops 3.8 → 1.4 MB and `dist` 28.5 → 26.1 MB, so the `dist` budget gate (95% line 28.5 MB), which the previous build sat exactly on, passes again. `envelopes.json` stays (used by `geodesy.test.ts`)
+- **Dead code**: removed the unused `classnames` dependency (no source imports it; the packages that need it still declare it themselves) and five exports with no references (`INK_CSS`, `affiliationCss`, `DEFAULT_NAME`, `scenarioAnchor`, `CAPABILITY_COLOR`)
+
 ### Demo data review fixes (2026-10-22)
 
 - **Store version 4** (`STORE_VERSION`): generation rules changed, so v3 patches are dropped (Reset restores the baseline)

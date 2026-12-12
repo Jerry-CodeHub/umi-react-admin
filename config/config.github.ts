@@ -1,5 +1,6 @@
 import { defineConfig } from '@umijs/max';
 import { resolveAuthConfig } from './auth';
+import { addBuildCache } from './buildCache';
 import { addVersionFile } from './buildInfo';
 import { addChunkGraph } from './chunkGraph';
 import { buildCsp } from './csp';
@@ -20,6 +21,7 @@ export default defineConfig({
   chainWebpack(config) {
     keepUrlAssetsVerbatim(config);
     if (process.env.NODE_ENV === 'production') {
+      addBuildCache(config);
       configureSplitChunks(config);
       addChunkGraph(config);
       // 与 config.ts 对齐传入 demoMode：本文件入口已断言 demoMode 为真，避免仅靠

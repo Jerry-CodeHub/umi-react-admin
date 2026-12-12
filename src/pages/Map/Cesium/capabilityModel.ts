@@ -10,11 +10,6 @@ import { destination } from '@/utils/MapCompute/geodesy';
 export type Capability = 'intercept' | 'location' | 'demodulation';
 
 export const CAPABILITIES: Capability[] = ['location', 'intercept', 'demodulation'];
-export const CAPABILITY_COLOR: Record<Capability, string> = {
-  intercept: '#ff4d4f',
-  location: '#1677ff',
-  demodulation: '#52c41a',
-};
 
 /** 监测站（与旧静态数据同址） */
 export const STATION = { lng: 116.5166, lat: 30.388 };

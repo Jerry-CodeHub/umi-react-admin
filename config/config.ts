@@ -1,6 +1,7 @@
 import { defineConfig } from '@umijs/max';
 import path from 'path';
 import { resolveAuthConfig } from './auth';
+import { addBuildCache } from './buildCache';
 import { BUILD_INFO, addVersionFile } from './buildInfo';
 import { addChunkGraph } from './chunkGraph';
 import { buildCsp } from './csp';
@@ -64,6 +65,7 @@ export default defineConfig({
   chainWebpack(config) {
     keepUrlAssetsVerbatim(config);
     if (process.env.NODE_ENV === 'production') {
+      addBuildCache(config);
       configureSplitChunks(config);
       addChunkGraph(config);
       addVersionFile(config, { demoMode: AUTH_CONFIG.demoMode });

@@ -20,7 +20,7 @@ pnpm start:demo
 1. fork 并从 `master` 切出短命特性分支（如 `feat/xxx`、`fix/xxx`）
 2. 提交信息使用约定式前缀（`feat:` / `fix:` / `chore:` / `perf:` / `refactor:` / `test:` / `docs:`）——commit-msg 钩子会校验
 3. 提交前本地跑 `pnpm check`（typecheck + 严格 lint + vitest）；改动覆盖率选定域内的代码时跑 `pnpm test:coverage`；改动页面时跑 `pnpm e2e:build`（浏览器冒烟）；涉及构建配置时另跑 `pnpm size`（体积预算门禁）
-4. 发起 PR，CI 会执行完整质量门禁（typecheck、lint、vitest、覆盖率门禁、构建冒烟、Playwright、产物秘钥扫描与完整性清单往返）
+4. 发起 PR，CI 会执行完整质量门禁（typecheck、lint、vitest、覆盖率门禁、构建冒烟、Playwright、产物秘钥扫描）
 
 ## 约定
 

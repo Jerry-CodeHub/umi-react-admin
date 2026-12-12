@@ -40,7 +40,7 @@ Historical accepted-without-fix entries have been converted to source-level hand
 | Component / original risk | Handling |
 | --- | --- |
 | image-size / less | Kept the less >=4.9.1 override; removed the legacy image-size path |
-| react-router / react-router-dom 6.30.4 | Umi's 6.x path upgraded to 7.18.2; patched the StaticRouter import and an alias matching full entries only, keeping Router 7 subpath exports; unused legacy test tooling removed |
+| react-router / react-router-dom 6.30.4 | Umi's 6.x path upgraded to 7.18.7; patched the StaticRouter import and an alias matching full entries only, keeping Router 7 subpath exports; unused legacy test tooling removed |
 | uuid 8.3.2 | ExcelJS's dependency upgraded to 11.1.1, which still supports CommonJS |
 | postcss-selector-parser 6.1.3 | Both legacy major paths upgraded to 7.1.6, including the newer advisory fixes |
 | decode-uri-component 0.2.2 | Forward-ported the official linear-decoding fix, keeping the CommonJS API that query-string needs; the real source patch lives in patches/ |

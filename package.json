@@ -63,7 +63,7 @@
     "cesium-navigation-es6": "^3.0.9",
     "d3": "^7.9.0",
     "dayjs": "^1.11.23",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.1",
     "exceljs": "^4.4.0",
     "html2canvas": "^1.4.1",
     "mgrs": "^2.2.0",

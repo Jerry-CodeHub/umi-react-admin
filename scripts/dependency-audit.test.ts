@@ -121,9 +121,18 @@ describe('审计分层:构建链告警不阻塞,运行时零忽略(2026-11-01 �
           '.>@umijs/preset-umi>@umijs/bundler-vite>@vitejs/plugin-react>vite',
         ]),
         one('GHSA-undici', 'undici', ['.>@vitest/coverage-v8>vitest>jsdom>undici']),
+        // html-webpack-plugin 只在构建期生成 index.html，它的报错美化依赖不进产物
+        one('GHSA-css-what', 'css-what', [
+          '.>@umijs/max>umi>@umijs/preset-umi>html-webpack-plugin>pretty-error>renderkid>css-select>css-what',
+          '.>@umijs/max>umi>@umijs/bundler-webpack>@svgr/plugin-svgo>svgo>css-select>css-what',
+        ]),
       ),
     );
-    expect(tiers.toolchain.map((item) => item.github_advisory_id)).toEqual(['GHSA-vite', 'GHSA-undici']);
+    expect(tiers.toolchain.map((item) => item.github_advisory_id)).toEqual([
+      'GHSA-vite',
+      'GHSA-undici',
+      'GHSA-css-what',
+    ]);
     expect(tiers.runtime).toEqual([]);
   });
 
@@ -153,9 +162,12 @@ describe('审计分层:构建链告警不阻塞,运行时零忽略(2026-11-01 �
 
   it('已证明源码修复的公告进 proven,与层级无关', () => {
     const audit = auditOf(
-      one('GHSA-vcc3-ghjq-m6fr', 'decode-uri-component', [
-        '.>@umijs/history>query-string>decode-uri-component',
-      ], '0.2.2'),
+      one(
+        'GHSA-vcc3-ghjq-m6fr',
+        'decode-uri-component',
+        ['.>@umijs/history>query-string>decode-uri-component'],
+        '0.2.2',
+      ),
     );
     const assessment = assessAdvisories(audit, new Map([['decode-uri-component', '0.2.2']]));
     expect(assessment.proven).toEqual(['GHSA-vcc3-ghjq-m6fr']);

@@ -94,6 +94,8 @@ pnpm analyze           # Build with a bundle composition report
 pnpm format            # Prettier
 ```
 
+Local production builds reuse a webpack filesystem cache in `node_modules/.cache/webpack-build` (one per pipeline: demo / real / GitHub Pages), so a rebuild with unchanged config and dependencies takes about a third of the time. CI keeps the cache off by default (`CI` is set); `UMI_BUILD_CACHE=none` turns it off locally and `UMI_BUILD_CACHE=1` turns it on in CI. Delete that directory for a guaranteed clean build.
+
 ## Directory layout
 
 ```

@@ -75,8 +75,8 @@ describe('真实安装依赖的安全修复', () => {
       'postcss-selector-parser@7.1.6',
     ]);
     expect(packages.filter((id) => /^react-router(?:-dom)?@6\./.test(id))).toEqual([]);
-    expect(packages).toContain('react-router@7.18.2');
-    expect(packages).toContain('react-router-dom@7.18.2');
+    expect(packages).toContain('react-router@7.18.7');
+    expect(packages).toContain('react-router-dom@7.18.7');
     // Keep actual patched versions; npm audit must still see their real version.
     expect(packages).toContain('braces@3.0.3');
     expect(packages).toContain('decode-uri-component@0.2.2');

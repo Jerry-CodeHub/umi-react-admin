@@ -31,6 +31,8 @@ const buildChainSegments = [
   '@utoo/pack',
   '@umijs/mako',
   '@tailwindcss/webpack',
+  // 生成 index.html 的 webpack 插件:只在构建期运行,它的报错美化依赖(pretty-error/renderkid/css-select)不进产物
+  'html-webpack-plugin',
   // 测试与 lint 工具链(vitest/jsdom/eslint/stylelint 家族,只在本机与 CI 运行)
   'vitest',
   '@vitest/coverage-v8',

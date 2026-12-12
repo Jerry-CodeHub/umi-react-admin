@@ -96,6 +96,8 @@ pnpm analyze          # 构建并生成 bundle 组成分析
 pnpm format           # Prettier 格式化
 ```
 
+本地生产构建会复用 `node_modules/.cache/webpack-build` 下的 webpack 持久化缓存（演示 / 真实 / GitHub Pages 三条产线各一份），配置与依赖不变时二次构建约为原来的三分之一耗时。CI（设置了 `CI` 环境变量）默认不开缓存；本地用 `UMI_BUILD_CACHE=none` 关闭，CI 里用 `UMI_BUILD_CACHE=1` 开启。需要绝对干净的构建时删掉该目录即可。
+
 ## 目录结构
 
 ```

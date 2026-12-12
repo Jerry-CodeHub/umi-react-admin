@@ -24,7 +24,7 @@
 | 资源 | 来源 | 许可 |
 | --- | --- | --- |
 | `public/audio/audio.wav`、`public/audio/stereo.wav` | 项目自制（`scripts/make-demo-audio.mjs` 合成） | 随项目 MIT |
-| `public/data/cesium/*.json`（覆盖包络、场强测试、站点覆盖多边形）、`src/demo/`（演示数据生成器与词库） | 项目自制演示数据 | 随项目 MIT |
+| `public/data/cesium/envelopes.json`（覆盖包络）、`src/demo/`（演示数据生成器与词库） | 项目自制演示数据 | 随项目 MIT |
 | `public/logo.svg`、`public/favicon.svg`、`public/favicon.ico`、`public/apple-touch-icon.png` | 项目自制标识（监测雷达图形；ICO/PNG 由 `scripts/make-icons.mjs` 从两份 SVG 确定性栅格化） | 随项目 MIT |
 | `public/_headers`、`public/_redirects`、`public/api-not-configured.json` | 项目自制的部署配置（Cloudflare Pages 响应头与 `/api` 改写） | 随项目 MIT |
 | `public/demo/users-*.xlsx`、`docs/demo/screenshots/` | 项目自制（Excel 样例由 `scripts/make-demo-samples.mjs` 确定性生成；截图为本项目 UI 走查产出） | 随项目 MIT |
@@ -40,7 +40,7 @@
 | 组件 / 原风险 | 处理 |
 | --- | --- |
 | image-size / less | 保留 less >=4.9.1 override，移除旧 image-size 路径 |
-| react-router / react-router-dom 6.30.4 | Umi 的 6.x 路径定向升级至 7.18.2；补 StaticRouter 导入和仅匹配完整入口的 alias，保留 Router 7 子路径导出；未使用的旧测试工具移除 |
+| react-router / react-router-dom 6.30.4 | Umi 的 6.x 路径定向升级至 7.18.7；补 StaticRouter 导入和仅匹配完整入口的 alias，保留 Router 7 子路径导出；未使用的旧测试工具移除 |
 | uuid 8.3.2 | ExcelJS 的依赖定向升级到仍支持 CommonJS 的 11.1.1 |
 | postcss-selector-parser 6.1.3 | 两条旧主版本路径均升级 7.1.6，包含新增公告修复 |
 | decode-uri-component 0.2.2 | 按官方线性解码修复回移，保留 query-string 所需 CommonJS API；真实源码补丁在 patches/ |

@@ -6,9 +6,12 @@ import { addChunkGraph } from './chunkGraph';
 import { buildCsp } from './csp';
 import { faviconLinks } from './favicons';
 import { configureSplitChunks } from './splitChunks';
+import { resolveStaticCdn } from './staticCdn';
 import { keepUrlAssetsVerbatim } from './urlAssets';
 
 const AUTH_CONFIG = resolveAuthConfig(process.env);
+// 与 config.ts 同一份判定（UMI_ENV=github 时默认走 CDN，UMI_STATIC_CDN=none 可关）
+const STATIC_CDN = resolveStaticCdn(process.env);
 if (!AUTH_CONFIG.demoMode) {
   throw new Error('GitHub Pages supports public demo only; backend mode needs a host with security headers');
 }
@@ -30,10 +33,10 @@ export default defineConfig({
     }
   },
   // define 经 lodash.merge 逐键深合并（@umijs/core getUserConfig）：这里只覆盖与主产线的
-  // 差异键（PUBLIC_PATH / CESIUM_BASE_URL），其余（token/key/apiBase/demoMode/BUILD_INFO）
+  // 差异键（PUBLIC_PATH / CESIUM_BASE_URL；PDF_ASSET_BASE 与 copy 由 config.ts 按同一判定给出），其余（token/key/apiBase/demoMode/BUILD_INFO）
   // 自动继承 config.ts —— 避免两份逐字复制导致的漂移
   define: {
-    CESIUM_BASE_URL: '/umi-react-admin/Cesium',
+    CESIUM_BASE_URL: STATIC_CDN?.cesiumBaseUrl ?? '/umi-react-admin/Cesium',
     PUBLIC_PATH: '/umi-react-admin/',
   },
   // umi 对 metas 数组为整体覆盖（不与 config.ts 逐项合并），viewport 需一并带上。
@@ -44,7 +47,7 @@ export default defineConfig({
     { name: 'viewport', content: 'width=device-width, initial-scale=1' },
     {
       'http-equiv': 'Content-Security-Policy',
-      content: buildCsp({ meta: true }),
+      content: buildCsp({ meta: true, cdnOrigin: STATIC_CDN?.origin }),
     },
   ],
   links: faviconLinks('/umi-react-admin/'),

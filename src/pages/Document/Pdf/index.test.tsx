@@ -14,6 +14,7 @@ type DocumentCallbacks = {
 };
 const callbacks = vi.hoisted(() => {
   vi.stubGlobal('PUBLIC_PATH', '/');
+  vi.stubGlobal('PDF_ASSET_BASE', '');
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   return {
     documents: [] as DocumentCallbacks[],

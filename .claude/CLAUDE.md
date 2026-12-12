@@ -99,8 +99,8 @@ config/
 ### Cesium 地图
 
 - 需要设置环境变量 `CESIUM_ION_TOKEN`
-- Cesium 资源在构建时自动复制到 dist/Cesium/
-- 全局变量 `CESIUM_BASE_URL` 指向 `/Cesium`
+- Cesium 资源在构建时自动复制到 dist/Cesium/；GitHub Pages 产线例外，改从 jsDelivr 加载（`config/staticCdn.ts`，CSP 的 CDN 放行也在那条产线的 meta 里）
+- 全局变量 `CESIUM_BASE_URL` 指向 `/Cesium`（Pages 产线为 CDN 地址）
 - 新页面用 `@/components/CesiumViewer` 的 `useCesiumViewer` + `CesiumStage`（创建、错误态、销毁、瓦片失败的未处理拒绝都在里面）；不要隐藏 credit 署名区（ion 条款要求）
 - http 页面（本地 E2E、Docker 经 http 访问）上 Bing 兜底影像瓦片也走 http，会被 CSP 拦；https 部署不受影响
 

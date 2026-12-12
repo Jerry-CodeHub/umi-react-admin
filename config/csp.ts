@@ -68,7 +68,18 @@ export const CSP_DIRECTIVES: [string, string[]][] = [
 /** meta 版 CSP 不支持 frame-ancestors（浏览器会忽略并告警），<meta> 输出时剔除 */
 const META_UNSUPPORTED = new Set(['frame-ancestors']);
 
-export const buildCsp = ({ meta = false }: { meta?: boolean } = {}) =>
+/**
+ * 静态资源 CDN（config/staticCdn.ts，目前只有 GitHub Pages 产线启用）要放行的指令：
+ * script（Cesium 跨域 worker 由同源 blob `import` CDN 上的模块）、style（InfoBox iframe 引用 Widgets 样式）、
+ * img（天空盒、图标等纹理）、connect（Cesium Assets 的 json / 二进制与 pdf.js 的 cmaps / 字体）。
+ * 静态副本（vercel.json、nginx）对应的产线不启用 CDN，不受影响。
+ */
+const CDN_DIRECTIVES = new Set(['script-src', 'style-src', 'img-src', 'connect-src']);
+
+export const buildCsp = ({ meta = false, cdnOrigin }: { meta?: boolean; cdnOrigin?: string } = {}) =>
   CSP_DIRECTIVES.filter(([name]) => !(meta && META_UNSUPPORTED.has(name)))
+    .map(
+      ([name, sources]) => [name, cdnOrigin && CDN_DIRECTIVES.has(name) ? [...sources, cdnOrigin] : sources] as const,
+    )
     .map(([name, sources]) => `${name} ${sources.join(' ')}`)
     .join('; ');

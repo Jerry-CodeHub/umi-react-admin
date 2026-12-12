@@ -8,11 +8,13 @@ import { buildCsp } from './csp';
 import { faviconLinks } from './favicons';
 import { routes } from './routes';
 import { configureSplitChunks } from './splitChunks';
+import { resolveStaticCdn, staticCopies } from './staticCdn';
 import { keepUrlAssetsVerbatim } from './urlAssets';
 
 // 统计接入须同时具备用户同意、内容遮蔽和匹配的 CSP，模板没有这些集成时拒绝加载。
 const CLARITY_ID = process.env.CLARITY_ID;
 const AUTH_CONFIG = resolveAuthConfig(process.env);
+const STATIC_CDN = resolveStaticCdn(process.env);
 if (CLARITY_ID)
   throw new Error(
     'Unsupported CLARITY_ID: the template ships no analytics; integration needs consent masking and a reviewed CSP',
@@ -71,38 +73,12 @@ export default defineConfig({
       addVersionFile(config, { demoMode: AUTH_CONFIG.demoMode });
     }
   },
-  copy: [
-    {
-      from: 'node_modules/pdfjs-dist/cmaps',
-      to: 'dist/cmaps',
-    },
-    {
-      from: 'node_modules/pdfjs-dist/standard_fonts',
-      to: 'dist/standard_fonts',
-    },
-    {
-      from: 'node_modules/cesium/LICENSE.md',
-      to: 'dist/Cesium/LICENSE.md',
-    },
-    {
-      from: 'node_modules/cesium/Build/Cesium/Workers',
-      to: 'dist/Cesium/Workers',
-    },
-    {
-      from: 'node_modules/cesium/Build/Cesium/ThirdParty',
-      to: 'dist/Cesium/ThirdParty',
-    },
-    {
-      from: 'node_modules/cesium/Build/Cesium/Assets',
-      to: 'dist/Cesium/Assets',
-    },
-    {
-      from: 'node_modules/cesium/Build/Cesium/Widgets',
-      to: 'dist/Cesium/Widgets',
-    },
-  ],
+  // Cesium / pdf.js 静态资源：GitHub Pages 产线走 CDN，其余产线拷进 dist 自托管（./staticCdn.ts）
+  copy: staticCopies(STATIC_CDN),
   define: {
-    CESIUM_BASE_URL: '/Cesium',
+    CESIUM_BASE_URL: STATIC_CDN?.cesiumBaseUrl ?? '/Cesium',
+    // pdf.js cmaps / standard_fonts 的根地址；空串表示自托管（经 PUBLIC_PATH 拼接）
+    PDF_ASSET_BASE: STATIC_CDN?.pdfAssetBase ?? '',
     CESIUM_ION_TOKEN: process.env.CESIUM_ION_TOKEN || '',
     // 站点资源根路径：主产线 '/'，GitHub Pages 产线见 config.github.ts（'/umi-react-admin/'）。
     // 页面内引用 public 资源一律经 PUBLIC_PATH 拼接，保证两条产线可用。
@@ -124,7 +100,12 @@ export default defineConfig({
   metas: [
     { name: 'viewport', content: 'width=device-width, initial-scale=1' },
     ...(process.env.NODE_ENV === 'production'
-      ? [{ 'http-equiv': 'Content-Security-Policy', content: buildCsp({ meta: true }) }]
+      ? [
+          {
+            'http-equiv': 'Content-Security-Policy',
+            content: buildCsp({ meta: true, cdnOrigin: STATIC_CDN?.origin }),
+          },
+        ]
       : []),
   ],
   // 站点图标（ICO + SVG + apple-touch-icon），GitHub Pages 产线见 config.github.ts

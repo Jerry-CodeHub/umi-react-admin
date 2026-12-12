@@ -31,7 +31,9 @@ pdfjs.GlobalWorkerOptions.workerSrc = createPdfWorkerSrc();
 
 // 静态资源根路径经 PUBLIC_PATH 拼接：主产线 '/'、GitHub Pages '/umi-react-admin/'。
 // 写成绝对地址：worker 由 blob: 入口启动，worker 内的相对地址无法解析（pdf.js 改由 worker 拉取资源时用得到）
-const publicAssetUrl = (path: string) => new URL(`${PUBLIC_PATH}${path}`, window.location.href).href;
+// GitHub Pages 产线的 cmaps / standard_fonts 走 CDN（PDF_ASSET_BASE，见 config/staticCdn.ts）
+const publicAssetUrl = (path: string) =>
+  PDF_ASSET_BASE ? `${PDF_ASSET_BASE}${path}` : new URL(`${PUBLIC_PATH}${path}`, window.location.href).href;
 const PDF_OPTIONS = {
   cMapUrl: publicAssetUrl('cmaps/'),
   isEvalSupported: false,

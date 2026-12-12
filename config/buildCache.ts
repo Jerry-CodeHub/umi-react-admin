@@ -57,16 +57,19 @@ const cacheVersion = (env: Record<string, string>) => {
  * - 源码改动由 webpack 自己按文件时间戳与内容哈希失效；define 的值（BUILD_INFO 的构建时间、PUBLIC_PATH 等）
  *   webpack 按模块追踪，引用它的模块才会重编；
  * - 缓存目录在 node_modules/.cache 下，不进 dist、不进 git。需要绝对干净的构建时删掉该目录，
- *   或设 UMI_BUILD_CACHE=none（0、false、空值同样视为关闭）。
+ *   或设 UMI_BUILD_CACHE=none（0、false、off、no、空值同样视为关闭；认不出的值按默认处理）。
  * - CI（环境变量 CI 为真）默认不开：CI 每次都是全新环境，缓存只会多花写盘时间（实测冷构建 +15 秒左右），
  *   且发布产线保持与以前完全相同的构建路径。要在 CI 里启用（例如配合 actions/cache）设 UMI_BUILD_CACHE=1。
  */
+const CACHE_ON_VALUES = new Set(['1', 'true', 'on', 'yes']);
 const CACHE_OFF_VALUES = new Set(['', '0', 'false', 'none', 'off', 'no']);
 
+/** 显式开（1/true/on/yes）、显式关（0/false/none/off/no/空）；未设置或认不出的值按默认：本地开、CI 关 */
 export const buildCacheEnabled = (env: Record<string, string | undefined> = process.env) => {
-  const flag = env.UMI_BUILD_CACHE;
-  if (flag === undefined) return !env.CI;
-  return !CACHE_OFF_VALUES.has(flag.trim().toLowerCase());
+  const flag = env.UMI_BUILD_CACHE?.trim().toLowerCase();
+  if (flag !== undefined && CACHE_ON_VALUES.has(flag)) return true;
+  if (flag !== undefined && CACHE_OFF_VALUES.has(flag)) return false;
+  return !env.CI;
 };
 
 export const addBuildCache = (

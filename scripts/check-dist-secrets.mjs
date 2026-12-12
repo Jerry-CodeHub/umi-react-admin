@@ -117,6 +117,8 @@ export const PUBLIC_ENV_DEFINES = Object.freeze({
   UMI_APP_API_BASE: '同源 API 路径前缀（config/auth.ts 校验为固定同源路径）',
   UMI_APP_DEMO_MODE: '演示模式布尔开关',
   BUILD_INFO: '构建信息（commit sha、部署目标、构建时间），与 dist/version.json 同源公开',
+  CESIUM_BASE_URL: 'Cesium 静态资源根地址（自托管路径或公共 npm CDN 地址，config/staticCdn.ts）',
+  PDF_ASSET_BASE: 'pdf.js cmaps / standard_fonts 的公共 npm CDN 地址或空串（config/staticCdn.ts）',
 });
 
 /**

@@ -129,7 +129,7 @@ e2e/                  # Playwright 用例
 
 ## 部署
 
-Vercel、Docker 与 Cloudflare Pages 强制 CSP，并设置 `X-Content-Type-Options`、`Referrer-Policy`、`X-Frame-Options`、`Permissions-Policy` 和 HTTPS HSTS。CSP 来源见 [config/csp.ts](./config/csp.ts)，三份响应头副本（`vercel.json`、`nginx/security-headers.conf`、`public/_headers`）由测试逐项比对；生产 HTML 也带 meta CSP。`script-src` 收窄为 `'self'` + `'unsafe-eval'` + 唯一加载器主机 `https://webapi.amap.com`——这是已安装的 `@pansy/amap-api-loader` 注入 `<script>` 的唯一主机，由 `scripts/csp-amap-pinning.test.ts` 从其源码推导并绑定。`img-src` / `connect-src` 仍放行 `https://*.amap.com` 与 `https://*.autonavi.com`，因为瓦片与数据服务走图片/XHR，不是脚本来源。`'unsafe-eval'` 服务于 Cesium Knockout 控件，样式内联服务于 antd；这些兼容需求要求保持第三方版本和所有 HTML 输入边界的检查。GitHub Pages 的 meta CSP 无法提供响应头级的防嵌入保护，只支持公开演示。
+Vercel、Docker 与 Cloudflare Pages 强制 CSP，并设置 `X-Content-Type-Options`、`Referrer-Policy`、`X-Frame-Options`、`Permissions-Policy` 和 HTTPS HSTS。CSP 来源见 [config/csp.ts](./config/csp.ts)，三份响应头副本（`vercel.json`、`nginx/security-headers.conf`、`public/_headers`）由测试逐项比对；生产 HTML 也带 meta CSP。`script-src` 收窄为 `'self'` + `'unsafe-eval'` + 唯一加载器主机 `https://webapi.amap.com`——这是已安装的 `@pansy/amap-api-loader` 注入 `<script>` 的唯一主机，由 `scripts/csp-amap-pinning.test.ts` 从其源码推导并绑定。`img-src` / `connect-src` 仍放行 `https://*.amap.com` 与 `https://*.autonavi.com`，因为瓦片与数据服务走图片/XHR，不是脚本来源。`'unsafe-eval'` 服务于 Cesium Knockout 控件，样式内联服务于 antd；这些兼容需求要求保持第三方版本和所有 HTML 输入边界的检查。GitHub Pages 的 meta CSP 另在 `script-src` / `style-src` / `img-src` / `connect-src` 放行 `https://cdn.jsdelivr.net`（Cesium 与 pdf.js 静态资源从那里加载），且无法提供响应头级的防嵌入保护，只支持公开演示。
 
 所有将要部署的构建都会在构建后、发布前做一次凭据泄露扫描。每个构建期凭据都必须通过 `EXPECTED_CESIUM_TOKEN` / `EXPECTED_AMAP_KEY` / `EXPECTED_AMAP_SECURITY_CODE` 声明为「设计上公开」（[scripts/check-dist-secrets.mjs](./scripts/check-dist-secrets.mjs)）；扫描只输出 SHA-256 指纹与文件路径，并在「注入了却没声明」「声明形态不合法」「声明与产物不一致」「有声明但产物里没有」时 fail closed。由 `process.env` 间接派生的 define（经变量、解构、函数或本地模块）同样会被追踪；已登记公开项以外的 `UMI_APP_*` 变量一律判失败，因为 umi 会不经 define 块把该前缀的变量注入浏览器包。第二层对非 JWT 形态密钥特征（AWS / GitHub / Slack / `sk-` 前缀、PEM 私钥块）不做白名单，出现即失败。
 
@@ -151,7 +151,7 @@ Vercel、Docker 与 Cloudflare Pages 强制 CSP，并设置 `X-Content-Type-Opti
 本项目按 **MIT** 分发（见 [LICENSE](./LICENSE)），但以下第三方内容**不随 MIT 一并授权**：
 
 - **TinyMCE 8**：GPL-2.0-or-later 或 Tiny 商业许可双轨。本模板**自托管** npm 中的 TinyMCE（随富文本路由的异步 chunk 分发，不依赖 Tiny Cloud 与 API key），编辑器以 `license_key: 'gpl'` 运行。模板按 MIT 分发不等于授予 TinyMCE 闭源商用权利：对外提供包含 TinyMCE 的构建产物即构成分发，须遵守 GPL；闭源商用请购买 Tiny 商业许可，或替换为 TipTap（MIT）/ Quill 2（BSD-3）。仅内部使用等场景的义务请结合自身情况评估。
-- **Cesium**：Apache-2.0（构建产物已随附许可副本 `dist/Cesium/LICENSE.md`）。
+- **Cesium**：Apache-2.0（构建产物已随附许可副本 `dist/Cesium/LICENSE.md`）。GitHub Pages 产线的 Cesium 运行时目录与 pdf.js cmaps / 字体从 jsDelivr 加载，不再拷进产物（`config/staticCdn.ts`；`UMI_STATIC_CDN=none` 可关闭）；其余产线仍自托管。在以响应头下发 CSP 的平台（Vercel、Cloudflare Pages、Docker 的 nginx）上把 `UMI_STATIC_CDN` 设成某个地址时，还要把该 CDN 源加进平台的响应头 CSP（`vercel.json`、`public/_headers`、`nginx/security-headers.conf`）；随仓库提供的响应头副本不含 CDN，否则这些资源会被拦。
 - **演示媒体**：仓库内的演示音频、PDF、视频封面与业务数据均为项目自制（业务数据由 `src/demo` 在浏览器内以固定种子确定性生成），仅作演示用途；视频播放器页的示例视频运行时引用 xgplayer 官方演示 CDN，不随仓库分发。
 - 完整依赖许可清单见 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.zh-CN.md)。
 

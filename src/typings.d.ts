@@ -6,6 +6,8 @@ declare const CESIUM_BASE_URL: string;
 
 // 站点资源根路径（主产线 '/'，GitHub Pages '/umi-react-admin/'）
 declare const PUBLIC_PATH: string;
+/** pdf.js cmaps / standard_fonts 的 CDN 根地址；空串表示自托管（config/staticCdn.ts） */
+declare const PDF_ASSET_BASE: string;
 
 // 显式演示模式；真实模式使用同源 HttpOnly Cookie，会话凭证不进入 JS 存储
 declare const UMI_APP_DEMO_MODE: boolean;

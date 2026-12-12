@@ -6,6 +6,11 @@ Maintained in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) forma
 
 ## [Unreleased]
 
+### Static assets from a CDN on GitHub Pages (2026-12-12)
+
+- **GitHub Pages `dist` 27.3 → 18 MB**: the Cesium runtime folders (`Workers`, `ThirdParty`, `Assets`, `Widgets`, ~7.7 MB) and pdf.js `cmaps` / `standard_fonts` (~2.5 MB) are no longer copied into the Pages build; `CESIUM_BASE_URL` and the new `PDF_ASSET_BASE` point at jsDelivr's npm mirror, pinned to the installed `cesium` / `pdfjs-dist` versions so upgrades move the CDN path too (`config/staticCdn.ts`). Its meta CSP adds `https://cdn.jsdelivr.net` to `script-src` (Cesium wraps cross-origin workers in a same-origin blob that imports the CDN module), `style-src`, `img-src` and `connect-src`
+- **Other pipelines keep self-hosting** (Docker intranet, Vercel, Cloudflare Pages), so offline deployments still work and their CSP copies are unchanged. `UMI_STATIC_CDN=none` turns the CDN off for Pages too; `UMI_STATIC_CDN=<base>` points any pipeline at another npm CDN laid out like jsDelivr's `/npm` (for example a mirror that is faster in mainland China)
+
 ### CI slim-down and dependency audit fix (2026-12-12)
 
 - **CI**: `e2e` now runs inside the `build (build:github:demo)` job on the artifact that job already built, instead of installing and building GitHub Pages a second time; `check` and `build` run in parallel. Removed the in-CI rebuild that self-tested the secret scanner and the integrity-manifest round trip: their logic is covered by `scripts/check-dist-secrets.test.ts` / `scripts/verify-dist-integrity.test.ts`, and `deploy.yml` still runs both on the real deploy build

@@ -26,6 +26,11 @@ describe('production build cache', () => {
     expect(buildCacheEnabled({ CI: 'true' })).toBe(false);
     expect(buildCacheEnabled({ CI: 'true', UMI_BUILD_CACHE: '1' })).toBe(true);
     expect(buildCacheEnabled({ UMI_BUILD_CACHE: 'none' })).toBe(false);
+    for (const off of ['0', 'false', 'FALSE', '', ' none ', 'off']) {
+      expect(buildCacheEnabled({ UMI_BUILD_CACHE: off })).toBe(false);
+      expect(buildCacheEnabled({ CI: 'true', UMI_BUILD_CACHE: off })).toBe(false);
+    }
+    expect(buildCacheEnabled({ UMI_BUILD_CACHE: 'true' })).toBe(true);
     expect(capture({ CI: 'true' }).cache).toBeUndefined();
   });
 

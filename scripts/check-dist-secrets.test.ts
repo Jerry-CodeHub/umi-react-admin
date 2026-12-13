@@ -593,7 +593,9 @@ describe('发布产线的扫描接入（F4：Docker 与 Vercel）', { timeout: 3
     const commands = vercel.buildCommand.split('&&').map((command) => command.trim());
     expect(commands).toHaveLength(2);
     // 公开演示：与 Cloudflare Pages 同样用 build:demo。普通 build 是真实模式，没有同源 API 会在 config 阶段直接失败。
-    expect(commands[0]).toBe('pnpm run build:demo');
-    expect(commands[1]).toBe('node scripts/check-dist-secrets.mjs dist');
+    // 构建与扫描都显式清空 CESIUM_ION_TOKEN：Vercel 项目里配置的 token 不进产物（地图走免凭据底图），
+    // 两步看到的是同一个空值，扫描不会把「注入了却没声明」判失败。
+    expect(commands[0]).toBe('CESIUM_ION_TOKEN= pnpm run build:demo');
+    expect(commands[1]).toBe('CESIUM_ION_TOKEN= node scripts/check-dist-secrets.mjs dist');
   });
 });

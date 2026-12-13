@@ -19,7 +19,7 @@ concurrency:
 permissions:
   contents: read
 
-# 关键路径：changes → pages-build（GitHub Pages 产物，只构建一次）→ e2e 6 个分片并行 → 汇总。
+# 关键路径：changes → pages-build（GitHub Pages 产物，只构建一次）→ e2e 5 个分片并行 → 汇总。
 # check 与 demo / real 两个构建不在关键路径上，同时起跑。
 # 分支保护要求的检查名（check、build (build:demo)、build (build:real)、build (build:github:demo)）全部保留：
 # 最后一个由汇总 job pages-gate 承担，产物构建与全部 e2e 分片都通过它才绿。
@@ -178,16 +178,18 @@ jobs:
           retention-days: 1
 
   # 浏览器级冒烟分片并行：GitHub Pages 产物（子路径 + 404 回退 + meta CSP），逐路由断言无未捕获异常、
-  # 无 console.error、无 CSP 违规。全部用例按数量均分到 6 个分片，每片 2 个 worker（与原单 job 相同）
+  # 无 console.error、无 CSP 违规。每片 2 个 worker（与原单 job 相同）。
+  # 主线演示两轮是 serial 模式、同一 worker 里连跑（合计约 100 秒），按数量均分会把它和别的用例挤进同一片、
+  # 拖慢整轮，所以单独成一片；其余用例按数量均分到 4 片。两边用同一个标题过滤取反，每个用例恰好跑一次
   e2e:
-    name: e2e (${{ matrix.shard }}/6)
+    name: e2e (${{ matrix.shard }})
     needs: pages-build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: ['1/4', '2/4', '3/4', '4/4', 'mainline']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -216,12 +218,17 @@ jobs:
         run: pnpm exec playwright install-deps chromium
       # list 报告器在日志里给出每个用例的用时，分片不均或个别用例变慢时直接可见
       - name: Playwright
-        run: pnpm exec playwright test --shard=${{ matrix.shard }}/6 --reporter=github,list,html
+        env:
+          SHARD: ${{ matrix.shard }}
+          MAINLINE: 主线演示
+        run: |
+          if [ "$SHARD" = mainline ]; then filter=(--grep "$MAINLINE"); else filter=(--shard="$SHARD" --grep-invert "$MAINLINE"); fi
+          pnpm exec playwright test "${filter[@]}" --reporter=github,list,html
       - name: 上传 Playwright 报告（失败时）
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report-pr-${{ matrix.shard }}
+          name: playwright-report-pr-${{ strategy.job-index }}
           path: playwright-report/
           retention-days: 7
 

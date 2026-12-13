@@ -52,7 +52,9 @@ export default function KpiCards({ kpi, loading }: { kpi?: DashboardOverview['kp
   const chart = useChartTheme();
   const t = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const locale = intl.locale;
-  const pp = (diff: number) => `${formatNumber(Math.abs(diff) * 100, locale, { maximumFractionDigits: 1 })} pp`;
+  // 百分点：中文界面写「个百分点」，英文写 pp（此前中文界面也显示英文缩写 pp）
+  const pp = (diff: number) =>
+    t('common.percentPoints', { value: formatNumber(Math.abs(diff) * 100, locale, { maximumFractionDigits: 1 }) });
 
   const onlineRate = kpi ? kpi.devicesOnline / kpi.devicesTotal : 0;
   const alarmDiff = kpi ? kpi.alarmsToday - kpi.alarmsYesterdaySamePeriod : 0;

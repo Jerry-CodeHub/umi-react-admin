@@ -1,6 +1,5 @@
 import DemoPage from '@/components/DemoPage';
 import { EVENT_TYPE_KEYS } from '@/constants/enums';
-import type { PresetColor } from '@/constants/semantic';
 import { useChartTheme } from '@/hooks/useChartTheme';
 import { useEnums } from '@/hooks/useEnums';
 import { createEvent, deleteEvent, listEvents, updateEvent } from '@/services/events';
@@ -8,6 +7,7 @@ import type { CalendarEvent, EventType } from '@/services/types';
 import { formatDateTime } from '@/utils/format';
 import { PlusOutlined } from '@ant-design/icons';
 import FullCalendar, {
+  type CalendarRef,
   type DateSelectInfo,
   type EventApi,
   type EventChangeInfo,
@@ -42,28 +42,19 @@ import {
   Typography,
 } from 'antd';
 import dayjs from 'dayjs';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import '@fullcalendar/react/skeleton.css';
 import '@fullcalendar/react/themes/classic/palette.css';
 import '@fullcalendar/react/themes/classic/theme.css';
 import './calendar.css';
 
-/** 日程类型色：与全站分类色板一致 */
-export const EVENT_COLOR: Record<EventType, PresetColor> = {
-  duty: 'blue',
-  inspection: 'green',
-  review: 'purple',
-  training: 'cyan',
-  maintenance: 'orange',
-  release: 'magenta',
-};
-
 /**
  * 无障碍（Q5）：FullCalendar 事件块是「深底 + 白字」，而 antd 预设色给的是中间调
  * （#52c41a 白字 2.26:1、#13c2c2 2.20:1、#fa8c16 2.37:1，axe color-contrast serious）。
  * 这里取同一色系的深档作为事件背景：白字 5.43~9.85:1，明暗两套主题都成立
- * （深色主题下事件块落在 #141414 上，非文本对比度也 ≥3:1）。图例圆点仍用 chart.color 的亮色。
+ * （深色主题下事件块落在 #141414 上，非文本对比度也 ≥3:1）。
+ * 图例、「接下来」与详情里的色点也用这一套：此前用 chart.color 的亮色，和日历里的事件块对不上色。
  */
 const EVENT_BACKGROUND: Record<EventType, string> = {
   duty: '#0958d9', // 白字 6.16:1
@@ -115,6 +106,9 @@ export default function Calendar() {
   const [mounted, setMounted] = useState(false);
   useLayoutEffect(() => setMounted(true), []);
   const [upcoming, setUpcoming] = useState<CalendarEvent[]>([]);
+  const calendarRef = useRef<CalendarRef>(null);
+  // 从「接下来」点开的日程：先把日历翻到那一天，事件拉取完成（eventsSet）后再打开详情
+  const pendingOpen = useRef<string>(undefined);
   const [form] = Form.useForm<{ title: string; type: EventType }>();
 
   const toInput = useCallback(
@@ -203,6 +197,29 @@ export default function Calendar() {
     }
   };
 
+  /** 「接下来」里的日程可点：日历跳到那一天并打开详情（此前只能看，想改期还得自己翻日历找） */
+  const openUpcoming = (event: CalendarEvent) => {
+    const api = calendarRef.current?.getApi();
+    if (!api) return;
+    api.gotoDate(event.start);
+    const loaded = api.getEventById(event.id);
+    if (loaded) {
+      setViewing(loaded);
+    } else {
+      pendingOpen.current = event.id;
+    }
+  };
+
+  const handleEventsSet = () => {
+    const id = pendingOpen.current;
+    if (!id) return;
+    const loaded = calendarRef.current?.getApi().getEventById(id);
+    if (loaded) {
+      pendingOpen.current = undefined;
+      setViewing(loaded);
+    }
+  };
+
   /** 点击日程先看详情（此前一点就弹「确认删除」，查看和删除混在一起） */
   const handleClick = ({ event }: EventClickInfo) => setViewing(event);
 
@@ -236,7 +253,7 @@ export default function Calendar() {
             </Typography.Title>
             <div className="grid grid-cols-2 gap-2">
               {EVENT_TYPE_KEYS.map((type) => (
-                <Badge key={type} color={chart.color(EVENT_COLOR[type])} text={enums.label('eventType', type)} />
+                <Badge key={type} color={EVENT_BACKGROUND[type]} text={enums.label('eventType', type)} />
               ))}
             </div>
             <Typography.Title level={5} className="mt-6">
@@ -248,14 +265,18 @@ export default function Calendar() {
                 rowKey="id"
                 styles={{ item: { paddingBlock: 8, paddingInline: 0 } }}
                 itemRender={(event) => (
-                  <div className="min-w-0">
-                    <Badge color={chart.color(EVENT_COLOR[event.type])} text={event.title} className="truncate" />
+                  <button
+                    type="button"
+                    className="block w-full min-w-0 cursor-pointer rounded border-0 bg-transparent p-0 text-left hover:bg-[var(--ant-color-fill-tertiary)]"
+                    onClick={() => openUpcoming(event)}
+                  >
+                    <Badge color={EVENT_BACKGROUND[event.type]} text={event.title} className="truncate" />
                     <Typography.Text type="secondary" className="block pl-3.5 text-xs">
                       {event.allDay
                         ? `${formatDateTime(event.start, 'MM-DD')} · ${t('calendar.allDay')}`
                         : formatDateTime(event.start, 'MM-DD HH:mm')}
                     </Typography.Text>
-                  </div>
+                  </button>
                 )}
               />
             ) : (
@@ -280,6 +301,8 @@ export default function Calendar() {
             <div className="calendar-skin" data-color-scheme={chart.dark ? 'dark' : 'light'}>
               {mounted && (
                 <FullCalendar
+                  ref={calendarRef}
+                  eventsSet={handleEventsSet}
                   locale={intl.locale === 'en-US' ? 'en' : zhLocale}
                   plugins={[
                     classicTheme,
@@ -334,14 +357,14 @@ export default function Calendar() {
             <Button danger>{t('common.delete')}</Button>
           </Popconfirm>,
           <Button key="close" type="primary" onClick={() => setViewing(undefined)}>
-            {t('common.confirm')}
+            {t('common.close')}
           </Button>,
         ]}
       >
         {viewing && (
           <div className="flex flex-col gap-2">
             <Badge
-              color={chart.color(EVENT_COLOR[viewing.extendedProps.type as EventType])}
+              color={EVENT_BACKGROUND[viewing.extendedProps.type as EventType]}
               text={enums.label('eventType', viewing.extendedProps.type as EventType)}
             />
             <Typography.Text type="secondary">{describeTime(viewing, t('calendar.allDay'))}</Typography.Text>

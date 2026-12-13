@@ -161,9 +161,12 @@ export const layout: RunTimeLayoutConfig = (initialState) => {
     actionsRender: () => [<RightContent key="right-content" />],
     menuHeaderRender: undefined,
     appList: appList(),
-    // 顶栏只承载一级分组，二级由内容区顶部的 GroupNav 承载，内容区回收原侧栏宽度；
-    // 分组带子项（hover/点击弹层直达任意二级页）
+    // 顶栏只承载一级分组，二级由内容区顶部的 GroupNav 承载，内容区回收原侧栏宽度。
+    // 桌面端顶栏不再悬停弹出二级下拉（走查 M5）：下拉与 GroupNav 页签内容完全相同，两套入口；
+    // 鼠标横扫顶栏时还会误弹。改为点击触发，而点标题已被下方 subMenuItemRender 接管为「进入该组」，
+    // 所以一级分组 = 直接进入，二级在页签里切换。手机抽屉是 inline 菜单，仍可展开子项
     layout: 'top',
+    menuProps: { triggerSubMenuAction: 'click' },
     // 点分组标题（顶栏一级、下拉里的 Cesium 分组）= 进入该组第一个可见且可访问的子页
     // （firstAccessibleLeaf；分组路径自身的 redirect 是静态的，不看权限，直接 push 会让无权角色落进 403）。不走 postMenuData/onTitleClick——pro-components 3.1.14 的内部构建把
     // BaseMenu 的该属性名混淆成了 n，外部注入不生效；subMenuItemRender 是明文名且经

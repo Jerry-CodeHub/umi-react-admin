@@ -56,6 +56,9 @@ export default {
   'roles.discardConfirm': 'Discard unsaved changes?',
   'roles.discardConfirmDesc': "This role's permission changes are not saved yet and will be lost if you switch.",
   'roles.discard': 'Discard and switch',
+  'roles.leave': 'Discard and leave',
+  'roles.leaveConfirmDesc':
+    'The permission changes for this role are not saved. They will be lost if you leave this page.',
   'logs.column.time': 'Time',
   'logs.column.actor': 'User',
   'logs.column.action': 'Action',

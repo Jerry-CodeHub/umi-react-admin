@@ -1,0 +1,7 @@
+/* 西瓜播放器默认的进度条、音量条是红色渐变（#FA1F41），与本站品牌蓝和其他组件不协调。
+   跟随 antd 主色（CSS 变量随亮 / 暗主题切换）。视频与音乐播放页共用。 */
+/* stylelint-disable selector-class-pattern */
+.xgplayer .xgplayer-progress-played,
+.xgplayer .xgplayer-drag {
+  background: var(--ant-color-primary);
+}

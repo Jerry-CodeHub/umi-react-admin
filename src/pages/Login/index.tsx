@@ -411,7 +411,7 @@ const Login: React.FC = () => {
               </Button>
             </Form>
             <Typography.Paragraph type="secondary" className="mt-4 mb-0 text-center text-xs">
-              <LockOutlined /> {t('login.secure')}
+              <LockOutlined /> {t(DEMO_MODE ? 'login.secureDemo' : 'login.secure')}
             </Typography.Paragraph>
           </div>
         </main>

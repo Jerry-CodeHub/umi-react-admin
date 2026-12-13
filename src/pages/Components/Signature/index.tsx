@@ -319,10 +319,11 @@ export default function Signature() {
                         { value: 'eraser', icon: <ClearOutlined />, label: t('signature.eraser') },
                       ]}
                     />
-                    <Button icon={<UndoOutlined />} onClick={undo}>
+                    {/* 画布为空时撤销 / 清空无事可做：置灰，和「提交」的可用态一致地反映画布状态 */}
+                    <Button icon={<UndoOutlined />} disabled={empty} onClick={undo}>
                       {t('signature.undo')}
                     </Button>
-                    <Button icon={<DeleteOutlined />} onClick={clear}>
+                    <Button icon={<DeleteOutlined />} disabled={empty} onClick={clear}>
                       {t('signature.clear')}
                     </Button>
                   </Space>

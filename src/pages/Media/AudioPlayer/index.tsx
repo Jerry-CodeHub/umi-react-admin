@@ -7,6 +7,7 @@ import Player from 'xgplayer';
 import MusicPreset, { Analyze, Lyric } from 'xgplayer-music';
 import 'xgplayer-music/dist/index.min.css';
 import 'xgplayer/dist/index.min.css';
+import '../xgplayer-brand.css';
 import './AudioPlayer.css';
 
 type SpectrumMode = 'waves' | 'bars' | 'lightning' | 'vertLines' | 'doubleLine' | 'doubleBars';
@@ -48,7 +49,8 @@ export default function AudioPlayer() {
       height: 50,
       mediaType: 'audio',
       presets: ['default', MusicPreset],
-      ignores: ['playbackrate'],
+      // 只有一首曲目：上一首 / 下一首按钮点了没有反应，不显示
+      ignores: ['playbackrate', 'musicprev', 'musicnext'],
       controls: { initShow: true, mode: 'flex' },
       marginControls: true,
       lang: intl.locale === 'en-US' ? 'en' : 'zh-cn',

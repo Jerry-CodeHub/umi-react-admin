@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import Player from 'xgplayer';
 
 import 'xgplayer/dist/index.min.css';
+import '../xgplayer-brand.css';
 
 export default function Video() {
   const intl = useIntl();

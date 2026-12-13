@@ -240,6 +240,9 @@ const TicketSearch = ({ onOpen }: { onOpen: (ticket: Ticket) => void }) => {
   );
 };
 
+/** 看板操作说明「已关闭」的记忆键 */
+const HINT_DISMISSED_KEY = 'umi-react-admin:tickets-hint-dismissed';
+
 export default function Tickets() {
   const intl = useIntl();
   // useCallback 包一层：下面的深链 effect 依赖它，行内函数每次渲染都是新引用会让 effect 反复执行
@@ -252,6 +255,21 @@ export default function Tickets() {
   const { data, loading } = useApi(() => listTickets({ board: true }));
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [kind, setKind] = useState<KindFilter>('all');
+  const [showHint, setShowHint] = useState(() => {
+    try {
+      return !localStorage.getItem(HINT_DISMISSED_KEY);
+    } catch {
+      return true;
+    }
+  });
+  const dismissHint = () => {
+    setShowHint(false);
+    try {
+      localStorage.setItem(HINT_DISMISSED_KEY, '1');
+    } catch {
+      // 存储不可用时只在本次关闭
+    }
+  };
   const [dragging, setDragging] = useState<Ticket>();
   const [viewingId, setViewingId] = useState<string>();
   // 鼠标移动 6px 才算拖动（单击留给「查看详情」）；触屏长按 250ms 才拖动，否则是正常滚动页面
@@ -374,7 +392,16 @@ export default function Tickets() {
         />
       }
     >
-      <Alert type="info" showIcon className="mb-4" title={t('tickets.dragHint')} />
+      {/* 操作说明看过一次就够：可关闭并记住（走查 L5），描述行仍保留一句话概括 */}
+      {showHint && (
+        <Alert
+          type="info"
+          showIcon
+          className="mb-4"
+          title={t('tickets.dragHint')}
+          closable={{ 'aria-label': t('common.close'), onClose: dismissHint }}
+        />
+      )}
       <TicketSearch onOpen={open} />
       <Skeleton active loading={loading && !data} paragraph={{ rows: 10 }}>
         <DndContext

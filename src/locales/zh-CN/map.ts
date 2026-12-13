@@ -11,6 +11,8 @@ export default {
   'map.device.model': '型号',
   'map.device.uptime': '在线率',
   'map.device.heartbeat': '心跳',
+  'map.device.alarms': '查看未恢复告警',
+  'map.device.detail': '设备详情',
   'map.coarseCoordinates':
     '当前账号没有 ops.device.coordinate.view 权限：站点位置已由服务端粗化到约 10 公里格网，地图只用于展示大致分布，不能作为定位依据。',
 
@@ -155,7 +157,8 @@ export default {
   'cesium.situation.ev.enter': '进入',
   'cesium.situation.ev.exit': '离开',
 
-  'map.gotoOpenlayers': '前往 OpenLayers 地图 →',
+  'map.gotoOpenlayers': '改用 OpenLayers 地图',
+  'map.fallbackHint': 'OpenLayers 地图展示同样的监测站和状态，无需额外配置。',
   'cesium.basemapFailed.title': '底图瓦片加载失败',
   'cesium.basemapFailed.desc':
     '在线底图（暗色瓦片 / OpenStreetMap 回落）无法访问：可能是离线、网络受限或安全策略拦截。业务图层仍在渲染，但缺少地理参照；可重试或检查网络后刷新。',

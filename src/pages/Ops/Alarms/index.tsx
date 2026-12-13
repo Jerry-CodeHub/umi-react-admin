@@ -34,9 +34,14 @@ export default function Alarms() {
   // 深链接可带初始筛选（工作台动态/演示脚本跳转）：?keyword=ALM-…&unrecovered=1。
   // 用 useMemo 跟随 location.search：同路由跳转（只变 query）不会重挂载组件，也要能生效
   const urlQuery = useMemo(() => new URLSearchParams(location.search), [location.search]);
-  const [activeOnly, setActiveOnly] = useState(
-    () => new URLSearchParams(window.location.search).get('unrecovered') === '1',
-  );
+  // 值班最常看的是「还没恢复的」：默认打开。按编号深链接（?keyword=ALM-…）进来时要能看到已恢复的那条，
+  // 默认关闭；?unrecovered=1 / 0 显式指定时以它为准
+  const [activeOnly, setActiveOnly] = useState(() => {
+    const query = new URLSearchParams(window.location.search);
+    const explicit = query.get('unrecovered');
+    if (explicit === '1' || explicit === '0') return explicit === '1';
+    return !query.get('keyword');
+  });
   const canHandle = access.permission('ops.alarm.handle');
 
   useEffect(() => {
@@ -108,7 +113,10 @@ export default function Alarms() {
       width: 190,
       render: (_, alarm) => (
         <div>
-          <div>{alarm.deviceName}</div>
+          {/* 设备名直达设备台账的详情抽屉：看站点型号、在线率和同站其他告警，不用复制名字再去搜 */}
+          <Link to={`/ops/devices?focus=${encodeURIComponent(alarm.deviceId)}`} className="block">
+            {alarm.deviceName}
+          </Link>
           <Typography.Text type="secondary" className="text-xs">
             {alarm.id}
           </Typography.Text>
@@ -221,7 +229,7 @@ export default function Alarms() {
         scroll={table.scroll}
         search={{ labelWidth: 'auto' }}
         params={{ activeOnly }}
-        pagination={{ defaultPageSize: 20, showSizeChanger: true }}
+        pagination={table.pagination}
         toolBarRender={() => [
           <label key="active" className="flex items-center gap-2">
             {/* 开关外侧的文字不会成为按钮的可访问名（axe button-name，critical）：button 属于 label 元素，

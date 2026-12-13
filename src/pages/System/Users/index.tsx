@@ -312,7 +312,7 @@ export default function Users() {
         columns={columns}
         scroll={table.scroll}
         search={{ labelWidth: 'auto' }}
-        pagination={{ defaultPageSize: 10, showSizeChanger: true }}
+        pagination={table.pagination}
         rowSelection={{
           columnTitle: (checkbox) => <MeasureRowSafeTitle>{checkbox}</MeasureRowSafeTitle>,
           // 批量接口对混入的 admin / lead 账号整批 403：无权维护的行不进入勾选

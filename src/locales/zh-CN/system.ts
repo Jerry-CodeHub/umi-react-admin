@@ -50,6 +50,8 @@ export default {
   'roles.discardConfirm': '放弃未保存的修改？',
   'roles.discardConfirmDesc': '当前角色的权限勾选还没有保存，切换后这些修改会丢失。',
   'roles.discard': '放弃并切换',
+  'roles.leave': '放弃并离开',
+  'roles.leaveConfirmDesc': '当前角色的权限勾选还没有保存，离开本页后这些修改会丢失。',
   'logs.column.time': '时间',
   'logs.column.actor': '操作人',
   'logs.column.action': '操作',

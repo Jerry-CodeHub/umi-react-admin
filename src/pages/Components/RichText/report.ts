@@ -36,7 +36,9 @@ export const buildWeeklyReport = (
       pct(kpi.slaRate),
       signed(
         kpi.slaRate - kpi.slaRatePrev,
-        `${formatNumber(Math.abs(kpi.slaRate - kpi.slaRatePrev) * 100, locale, { maximumFractionDigits: 1 })} pp`,
+        t('common.percentPoints', {
+          value: formatNumber(Math.abs(kpi.slaRate - kpi.slaRatePrev) * 100, locale, { maximumFractionDigits: 1 }),
+        }),
       ),
     ],
     [

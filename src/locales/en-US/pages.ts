@@ -3,39 +3,44 @@ export default {
   'page.dashboard.desc':
     'The big picture: device uptime, alarm trends, ticket SLAs and how alarms get resolved — all aggregated live from the same demo data.',
   'page.users.desc':
-    'Create, edit, bulk enable/disable and inspect users; filtering, sorting and paging run on the server.',
+    'Find users by name, department, role or status; create, edit, and enable or disable accounts in bulk.',
   'page.roles.desc':
-    'Five built-in roles configured from a permission tree; the administrator role keeps every permission.',
+    'Choose which menus and actions each of the five built-in roles can use. The administrator always has every permission.',
   'page.logs.desc': 'Sign-ins and key actions over the last 30 days. What you do on this demo shows up here too.',
-  'page.access.desc': 'Route-, button- and data-level access control. Switch identity to compare.',
+  'page.access.desc':
+    'See which menus, buttons and data each identity gets on the same page. Switch identity to compare.',
   'page.devices.desc':
     '243 monitoring stations in 34 cities (3 of them demo-scenario stations): status, uptime, heartbeat and monitored band.',
   'page.alarms.desc': 'Alarms from the last 90 days. Filter by level, type and status; ticket or close active alarms.',
   'page.tickets.desc': 'Drag cards to move tickets along (keyboard works too). Most to-dos are scheduled inspections.',
-  'page.spectrum.desc': 'D3 chart of the frequency bands each station model covers, against the key bands.',
-  'page.amap.desc': 'AMap JS API 2.0: every station with its status; click one for details.',
-  'page.openlayers.desc': 'OpenLayers on OSM tiles: station markers colored by status, with popups.',
+  'page.spectrum.desc': 'Which bands each station model covers, and how many online devices can monitor each key band.',
+  'page.amap.desc': 'See every monitoring station and its status on AMap; click a station for details.',
+  'page.openlayers.desc':
+    'See every monitoring station and its status on an open map, filter by status, and click a station for details.',
   'page.cesium.geohash.desc':
-    'Station density cubes: 243 live or 8,000 synthetic stations aggregated per GeoHash precision; ramp-shaded cubes grow on switch, hover drives the histogram.',
+    'Where stations are most concentrated, on a 3D map: stations are grouped into grid columns; hover to see the counts.',
   'page.cesium.direction.desc':
-    'Direction-finding coverage: intercept/location/demodulation bands from an antenna pattern, a rotating DF sweep, and per-target intercept margins updated live.',
+    'How far a direction-finding station can intercept, locate and demodulate signals, with three coverage layers and a live sweep.',
   'page.cesium.heatmap.desc':
-    'Spectrum field: worker-computed propagation field as a ramp heatmap with dB isolines; 60/45 dB coverage rings track transmitter power.',
+    'How strong a transmitter signal is everywhere: a field-strength heatmap and coverage rings follow transmit power; click anywhere for a reading.',
   'page.cesium.trajectory.desc':
-    'Patrol mission planning: draggable waypoints, a glTF aircraft replaying with a growing coverage corridor, a two-way altitude profile and CZML export.',
+    'Plan and replay patrol routes: drag waypoints to edit the route, and watch the coverage corridor and altitude profile during replay.',
   'page.cesium.select.desc':
-    'Spatial query: drag box, polygon lasso and circle select plus multi-segment measuring, with status rollup and map pulse linkage.',
+    'Select by box, lasso or circle, or measure distances, and see the status of the stations inside the area.',
   'page.cesium.situation.desc':
-    'Coastal sea & air traffic: 61 tracks drawn as MIL-STD-2525 symbols replayed over three zone layers; zone events stream in live beside the groups list and detail card.',
-  'page.calendar.desc': 'Handovers, inspections and reviews. Drag to reschedule, select to create — changes are saved.',
-  'page.richText.desc': 'Self-hosted TinyMCE with a weekly ops report drafted from the current data.',
+    'Replay of sea and air traffic near the coast: get alerts when targets enter or leave watch zones, and compare the list, details and timeline.',
+  'page.calendar.desc': 'Team schedules for handovers, site inspections and reviews, by month, week or day.',
+  'page.richText.desc':
+    'Edit the weekly ops report. A draft is prefilled from the current data, ready to edit and preview.',
   'page.signature.desc': 'Sign off a completed ticket; the signature is saved to the ticket.',
-  'page.screenshot.desc': 'html2canvas turns any DOM area into an image — here, an alarm detail card.',
-  'page.video.desc': 'xgplayer video player.',
+  'page.screenshot.desc': 'Save an alarm detail card as an image to share in a chat or attach to a ticket.',
+  'page.video.desc': 'Online video playback with full screen, playback speed and picture-in-picture.',
   'page.audioPlayer.desc':
-    'xgplayer music preset: spectrum animation and scrolling lyrics (the audio is synthesized for this project).',
-  'page.audioWaveform.desc': 'wavesurfer.js waveform with a timeline; switch between two clips.',
-  'page.pdf.desc': 'react-pdf viewer. The monthly report PDF is generated in the browser from the current demo data.',
-  'page.excel.desc': 'exceljs .xlsx export and import: export every user, validate imported rows and flag errors.',
+    'A music player with a spectrum animation and scrolling lyrics (the audio is synthesized for this project).',
+  'page.audioWaveform.desc': 'View an audio waveform with a timeline, and switch between two recordings.',
+  'page.pdf.desc':
+    'Preview the monthly operations report generated from the current data, download it, or open a local PDF.',
+  'page.excel.desc':
+    'Export users to Excel, or import users from the template; each row is checked and problems are flagged.',
   'page.exception.desc': 'Standard exception pages, ready to reuse.',
 };

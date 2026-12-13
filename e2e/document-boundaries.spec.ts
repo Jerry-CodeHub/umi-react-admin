@@ -42,10 +42,10 @@ test('Excel 一键载入示例：不下载文件，直接进入同一条逐行�
 test('PDF 拒绝过大文件，并可恢复及重新打开正常生成的两页报告', async ({ page, health }) => {
   await signIn(page);
   await navigate(page, '/document/pdf');
-  await expect(page.getByRole('button', { name: '下载 PDF' })).toBeEnabled({ timeout: 45_000 });
+  await expect(page.getByRole('button', { name: '下载月报 PDF' })).toBeEnabled({ timeout: 45_000 });
   await expect(page.locator('.react-pdf__Page__canvas')).toHaveCount(2);
   const downloading = page.waitForEvent('download');
-  await page.getByRole('button', { name: '下载 PDF' }).click();
+  await page.getByRole('button', { name: '下载月报 PDF' }).click();
   const path = await (await downloading).path();
   expect(path).toBeTruthy();
   const input = page.locator('input[type=file]');
@@ -89,7 +89,7 @@ test('PDF 在缺少 ES2026 内建方法的浏览器上仍能渲染报告与内�
 
   await signIn(page);
   await navigate(page, '/document/pdf');
-  await expect(page.getByRole('button', { name: '下载 PDF' })).toBeEnabled({ timeout: 45_000 });
+  await expect(page.getByRole('button', { name: '下载月报 PDF' })).toBeEnabled({ timeout: 45_000 });
   await expect(page.locator('.react-pdf__Page__canvas')).toHaveCount(2);
   await page
     .locator('input[type=file]')

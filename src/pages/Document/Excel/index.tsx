@@ -4,7 +4,7 @@ import { importUsers, listUsers } from '@/services/users';
 import { BizError } from '@/utils/BizError';
 import {
   CloseOutlined,
-  DownloadOutlined,
+  DownOutlined,
   ExportOutlined,
   FileExcelOutlined,
   InboxOutlined,
@@ -224,14 +224,17 @@ export default function Excel() {
 
   const sampleMenu = useMemo(
     () => ({
-      items: SAMPLE_FILES.map(({ file, key }) => ({
-        key,
-        label: (
-          <a href={`${PUBLIC_PATH}demo/${file}`} download={file}>
-            {t(`excel.sample.${key}`)}
-          </a>
-        ),
-      })),
+      items: [
+        { type: 'group' as const, key: 'samples', label: t('excel.samples') },
+        ...SAMPLE_FILES.map(({ file, key }) => ({
+          key,
+          label: (
+            <a href={`${PUBLIC_PATH}demo/${file}`} download={file}>
+              {t(`excel.sample.${key}`)}
+            </a>
+          ),
+        })),
+      ],
     }),
     [t],
   );
@@ -241,12 +244,27 @@ export default function Excel() {
       descriptionId="page.excel.desc"
       source="src/pages/Document/Excel/userSheet.ts"
       extra={
-        <>
-          <Dropdown menu={sampleMenu} trigger={['click']}>
-            <Button icon={<DownloadOutlined />} disabled={!!busy && busy !== 'template'}>
-              {t('excel.samples')}
+        // 模板与示例文件合成一组（走查 M8）：两者都是「下载一个可以照着填的表」，此前是两个并列按钮，
+        // 看不出区别。主按钮下载空模板，右侧箭头展开四份示例；「导出全部用户」是另一件事，单独放
+        <Space wrap>
+          <Space.Compact>
+            <Button
+              icon={<FileExcelOutlined />}
+              disabled={!!busy && busy !== 'template'}
+              loading={busy === 'template'}
+              onClick={handleTemplate}
+            >
+              {t('excel.template')}
             </Button>
-          </Dropdown>
+            <Dropdown menu={sampleMenu} trigger={['click']} placement="bottomRight">
+              <Button
+                icon={<DownOutlined />}
+                aria-label={t('excel.samples')}
+                title={t('excel.samples')}
+                disabled={!!busy && busy !== 'template'}
+              />
+            </Dropdown>
+          </Space.Compact>
           <Button
             icon={<ExportOutlined />}
             disabled={!!busy && busy !== 'export'}
@@ -255,15 +273,7 @@ export default function Excel() {
           >
             {t('excel.export')}
           </Button>
-          <Button
-            icon={<FileExcelOutlined />}
-            disabled={!!busy && busy !== 'template'}
-            loading={busy === 'template'}
-            onClick={handleTemplate}
-          >
-            {t('excel.template')}
-          </Button>
-        </>
+        </Space>
       }
     >
       {!rows ? (

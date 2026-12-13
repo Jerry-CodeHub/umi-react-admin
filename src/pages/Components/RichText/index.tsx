@@ -6,7 +6,7 @@ import { getDashboardOverview } from '@/services/ops';
 import { EyeOutlined } from '@ant-design/icons';
 import { Editor } from '@tinymce/tinymce-react';
 import { useIntl } from '@umijs/max';
-import { Button, Card, Result, Skeleton, Typography } from 'antd';
+import { Button, Card, Modal, Result, Skeleton, Typography } from 'antd';
 import DOMPurify from 'dompurify';
 import { useRef, useState } from 'react';
 import type { Editor as TinyMCEEditor } from 'tinymce';
@@ -34,16 +34,27 @@ export default function RichText() {
   const [preview, setPreview] = useState('');
   const { data, error, loading, reload } = useApi(loadDraft);
 
-  // 皮肤只能在初始化时指定：切换主题时按 key 重建编辑器。重建前（本次渲染、旧编辑器尚未卸载）
-  // 直接从旧实例取最新内容作为新编辑器的初始值——不依赖 change/keyup 事件是否已触发
+  // 皮肤、界面语言只能在初始化时指定：切换主题或语言时按 key 重建编辑器。重建前（本次渲染、旧编辑器尚未卸载）
+  // 直接从旧实例取最新内容作为新编辑器的初始值——不依赖 change/keyup 事件是否已触发。
+  // 此前只在切主题时取内容，切语言会把已编辑的内容整个丢掉、换回初稿。
+  // 切语言且用户还没改过：按新语言重新生成初稿（否则英文界面里是一份中文周报）
   const draftRef = useRef<string | undefined>(undefined);
-  const renderedDarkRef = useRef(dark);
+  const editedRef = useRef(false);
+  const editorKey = `${dark ? 'dark' : 'light'}-${intl.locale}`;
+  const renderedKeyRef = useRef(editorKey);
+  const renderedLocaleRef = useRef(intl.locale);
   if (data && draftRef.current === undefined) {
     draftRef.current = buildWeeklyReport(data.overview, data.plans, t, intl.locale);
   }
-  if (renderedDarkRef.current !== dark) {
-    draftRef.current = editorRef.current?.getContent() ?? draftRef.current;
-    renderedDarkRef.current = dark;
+  if (renderedKeyRef.current !== editorKey) {
+    const localeChanged = renderedLocaleRef.current !== intl.locale;
+    if (localeChanged && !editedRef.current && data) {
+      draftRef.current = buildWeeklyReport(data.overview, data.plans, t, intl.locale);
+    } else {
+      draftRef.current = editorRef.current?.getContent() ?? draftRef.current;
+    }
+    renderedKeyRef.current = editorKey;
+    renderedLocaleRef.current = intl.locale;
   }
 
   return (
@@ -78,9 +89,10 @@ export default function RichText() {
         ) : (
           <Skeleton active loading={!draftRef.current} paragraph={{ rows: 12 }}>
             <Editor
-              key={`${dark ? 'dark' : 'light'}-${intl.locale}`}
+              key={editorKey}
               licenseKey="gpl"
               onInit={(_evt, editor) => (editorRef.current = editor)}
+              onDirty={() => (editedRef.current = true)}
               initialValue={draftRef.current}
               init={{
                 height: 560,
@@ -103,14 +115,20 @@ export default function RichText() {
           </Skeleton>
         )}
       </Card>
-      {preview && (
-        <Card className="mt-4" title={t('richText.previewTitle')}>
-          {/* 回显内容已经 DOMPurify 消毒（见上方预览按钮），此注入点安全 */}
-          <Typography>
-            <div dangerouslySetInnerHTML={{ __html: preview }} />
-          </Typography>
-        </Card>
-      )}
+      {/* 预览放在弹窗里：此前渲染在 560px 高的编辑器下方，点了按钮首屏看不到任何变化 */}
+      <Modal
+        open={!!preview}
+        title={t('richText.previewTitle')}
+        onCancel={() => setPreview('')}
+        footer={null}
+        width={860}
+        destroyOnHidden
+      >
+        {/* 回显内容已经 DOMPurify 消毒（见上方预览按钮），此注入点安全 */}
+        <Typography>
+          <div dangerouslySetInnerHTML={{ __html: preview }} />
+        </Typography>
+      </Modal>
     </DemoPage>
   );
 }

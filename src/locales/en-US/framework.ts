@@ -26,6 +26,7 @@ export default {
   'common.all': 'All',
   'common.minutes': '{value} min',
   'common.none': '—',
+  'common.percentPoints': '{value} pp',
   'header.account': 'Account',
   'header.theme': 'Theme',
   'header.switchTheme': 'Switch to {mode} theme',
@@ -58,6 +59,7 @@ export default {
   'login.demoGroup': 'Demo · quick entry',
   'login.demoNote': 'All five roles share the same demo data, stored only in this browser',
   'login.secure': 'Sessions protected by HttpOnly cookies',
+  'login.secureDemo': 'Demo: your session and changes stay in this browser and are never uploaded',
   'login.sso.github': 'GitHub account',
   'login.sso.enterprise': 'Enterprise SSO',
   'login.sso.note': 'Identity federation provisioned by your admin',
@@ -98,7 +100,9 @@ export default {
   'error.updated.subTitle': 'This page is running an outdated build. Reload to continue.',
   'error.reload': 'Reload',
   'error.webgl.title': 'The 3D scene failed to start',
-  'error.webgl.subTitle': 'WebGL is unavailable or this browser cannot render Cesium',
+  'error.webgl.subTitle':
+    'This browser or device cannot show the 3D map (WebGL is unavailable). You can use the 2D map to see the stations.',
+  'error.webgl.fallback': 'Use the 2D map',
   'footer.build': 'Built {time} · {target} ·',
   'footer.buildShort': 'Build {target} ·',
   'tour.menu': 'Guided tour',
@@ -108,6 +112,8 @@ export default {
   'tour.groupNav.title': 'Pages within the group',
   'tour.groupNav.desc':
     'After entering a group, this tab row lists its pages; the current page is highlighted — click to switch.',
+  'tour.search.title': 'Search pages',
+  'tour.search.desc': 'Press Ctrl+K (⌘K on a Mac) or click here, then type a page name to jump straight to it.',
   'tour.theme.title': 'Theme and language',
   'tour.theme.desc':
     'Toggle light and dark in one click; switch between Chinese and English — charts and maps follow along.',

@@ -12,6 +12,7 @@ export default {
   'devices.column.installedAt': '安装日期',
   'devices.keywordPlaceholder': '设备名 / 编号 / 城市',
   'devices.detail': '设备详情',
+  'devices.uptimeLegend': '绿色：99% 及以上；蓝色：95%–99%；橙色：低于 95%，需要关注',
   'devices.recentAlarms': '最近告警',
   'devices.noAlarms': '近 90 天没有告警',
   'devices.summary': '共 {total} 台：在线 {online}，离线 {offline}，故障 {fault}',

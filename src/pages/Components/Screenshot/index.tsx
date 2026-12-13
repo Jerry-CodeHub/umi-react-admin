@@ -80,13 +80,16 @@ export default function Screenshot() {
     }
   };
 
-  const download = async () => {
-    const url = await capture();
-    if (!url) return;
+  const save = (url: string) => {
     const link = document.createElement('a');
     link.href = url;
     link.download = `${data?.alarm?.id ?? 'screenshot'}.png`;
     link.click();
+  };
+
+  const download = async () => {
+    const url = await capture();
+    if (url) save(url);
   };
 
   const recent = data?.device?.recentAlarms ?? [];
@@ -102,7 +105,8 @@ export default function Screenshot() {
             showSearch
             allowClear
             placeholder={t('screenshot.pickDevice')}
-            value={deviceId}
+            // 未手动选择时显示默认卡片所属的设备：此前一直显示占位文字，和下方已经出现的卡片对不上
+            value={deviceId ?? data?.device?.id}
             onChange={setDeviceId}
             options={deviceOptions}
             optionFilterProp="label"
@@ -209,7 +213,14 @@ export default function Screenshot() {
       <Modal
         open={!!image}
         title={t('screenshot.previewTitle')}
-        footer={null}
+        // 预览后直接保存这张图，不必关掉弹窗再点一次「下载」重新截
+        footer={
+          image && (
+            <Button type="primary" icon={<DownloadOutlined />} onClick={() => save(image)}>
+              {t('screenshot.download')}
+            </Button>
+          )
+        }
         width={720}
         onCancel={() => setImage(undefined)}
         destroyOnHidden

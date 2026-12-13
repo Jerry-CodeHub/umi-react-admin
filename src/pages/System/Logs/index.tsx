@@ -116,7 +116,7 @@ export default function Logs() {
         columns={columns}
         scroll={table.scroll}
         search={{ labelWidth: 'auto' }}
-        pagination={{ defaultPageSize: 20, showSizeChanger: true }}
+        pagination={table.pagination}
         request={async (params) => {
           const page = await listLogs(params);
           return { data: page.list, total: page.total, success: true };

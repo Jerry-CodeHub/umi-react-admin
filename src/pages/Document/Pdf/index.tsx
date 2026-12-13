@@ -4,6 +4,7 @@ import './pdfjsPolyfills.mjs';
 import DemoPage from '@/components/DemoPage';
 import { useApi } from '@/hooks/useApi';
 import { getDashboardOverview } from '@/services/ops';
+import { formatDateTime } from '@/utils/format';
 import { DownloadOutlined, FileSyncOutlined, FolderOpenOutlined } from '@ant-design/icons';
 import { useIntl } from '@umijs/max';
 import { Alert, Button, Card, Space, Spin, Upload } from 'antd';
@@ -321,7 +322,8 @@ export default function Pdf() {
     urlRef.current.add(url);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'monthly-report.pdf';
+    // 文件名带生成日期：多次下载的月报在下载目录里能区分开，不再是一串 monthly-report (1).pdf
+    link.download = `monitoring-report-${formatDateTime(Date.now(), 'YYYY-MM-DD')}.pdf`;
     link.click();
     setTimeout(() => {
       URL.revokeObjectURL(url);
@@ -355,8 +357,8 @@ export default function Pdf() {
         )}
         {!file && !loadError ? (
           <div className="flex min-h-[480px] items-center justify-center">
-            <Spin description={t('pdf.generating')}>
-              <div className="h-24 w-64" />
+            <Spin size="large" description={t('pdf.generating')}>
+              <div className="h-24 w-80" />
             </Spin>
           </div>
         ) : (

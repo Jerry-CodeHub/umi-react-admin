@@ -109,7 +109,10 @@ vi.mock('cesium-navigation-es6', () => ({
   },
 }));
 
-vi.mock('@umijs/max', () => ({ useIntl: () => ({ formatMessage: ({ id }: { id: string }) => id }) }));
+vi.mock('@umijs/max', () => ({
+  useIntl: () => ({ formatMessage: ({ id }: { id: string }) => id }),
+  Link: ({ to, children }: { to: string; children: import('react').ReactNode }) => <a href={to}>{children}</a>,
+}));
 
 import { useCesiumViewer } from './index';
 

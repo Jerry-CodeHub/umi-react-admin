@@ -12,6 +12,7 @@ export default {
   'devices.column.installedAt': 'Installed',
   'devices.keywordPlaceholder': 'Name / ID / city',
   'devices.detail': 'Device details',
+  'devices.uptimeLegend': 'Green: 99% or higher. Blue: 95% to 99%. Orange: below 95%, needs attention.',
   'devices.recentAlarms': 'Recent alarms',
   'devices.noAlarms': 'No alarms in the last 90 days',
   'devices.summary': '{total} devices: {online} online, {offline} offline, {fault} faulty',

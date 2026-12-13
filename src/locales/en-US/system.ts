@@ -16,7 +16,7 @@ export default {
   'users.keywordPlaceholder': 'Name / username / email / ID',
   'users.create': 'New user',
   'users.edit': 'Edit user',
-  'users.more': 'More',
+  'users.importExport': 'Import / export',
   'users.deleteConfirm': 'Delete "{name}"? This cannot be undone.',
   'users.disableConfirm': '"{name}" will no longer be able to sign in, and active sessions end immediately.',
   'users.batchEnable': 'Enable',
@@ -37,6 +37,10 @@ export default {
   'users.roleLockedHint': 'Administrator and lead roles cannot be changed here; grant them out of band',
   'users.roleSelfHint':
     'You cannot change your own role (the server refuses it too; disabled here to avoid a dead end)',
+  'users.selfAccountHint':
+    'You cannot disable or delete the account you are signed in with (the server refuses it too)',
+  'users.demoAccountHint':
+    'Quick-start demo accounts cannot be disabled or deleted, so one-click sign-in keeps working',
   'roles.members': '{count} members',
   'roles.updatedAt': 'Updated {time}',
   'roles.permissions': 'Permissions',
@@ -46,6 +50,12 @@ export default {
   'roles.grantLimitHint': 'Greyed-out permissions are ones you do not hold yourself, so you cannot grant them',
   'roles.restoreDefault': 'Restore defaults',
   'roles.selectedCount': '{count} of {total} selected',
+  'roles.unsaved': 'Unsaved',
+  'roles.revert': 'Discard changes',
+  'roles.restoreConfirm': "Restore this role's default permissions? The current setup will be overwritten.",
+  'roles.discardConfirm': 'Discard unsaved changes?',
+  'roles.discardConfirmDesc': "This role's permission changes are not saved yet and will be lost if you switch.",
+  'roles.discard': 'Discard and switch',
   'logs.column.time': 'Time',
   'logs.column.actor': 'User',
   'logs.column.action': 'Action',

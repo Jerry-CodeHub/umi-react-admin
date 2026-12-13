@@ -11,6 +11,7 @@ import {
   canManageAccount,
   DEFAULT_ROLE_PERMISSIONS,
   PERMISSION_KEYS,
+  PROTECTED_USERNAMES,
   ROLE_KEYS,
   USER_IMPORT_FIELDS,
   USER_IMPORT_LIMITS,
@@ -76,9 +77,11 @@ export type Route = {
 const DEPARTMENT_KEYS = DEPARTMENTS.map((d) => d.key);
 const USER_STATUSES: UserStatus[] = ['active', 'disabled', 'locked'];
 const EVENT_TYPES: EventType[] = ['duty', 'inspection', 'review', 'training', 'maintenance', 'release'];
-/** 受保护账号：五种快捷体验账号不能被停用/删除/改名，避免演示自断入口 */
-/** 体验/种子账号名：既是受保护账号，也是「删除后 token 必须失效」的判定集合（见 server/index.ts） */
-export const PROTECTED_USERNAMES = new Set(['admin', 'guest', 'lead', 'operator', 'analyst']);
+/**
+ * 受保护账号（五种快捷体验账号）：定义在 @/constants/permissions，用户页置灰与这里拒绝共用一份。
+ * 也是「删除后 token 必须失效」的判定集合（见 server/index.ts），因此在这里再导出一次。
+ */
+export { PROTECTED_USERNAMES };
 const BOARD_DONE_DAYS = 3;
 
 /** 批量用户动作 → 操作日志 action（与单条 DELETE/PUT 保持同一套命名，便于按 action 过滤） */

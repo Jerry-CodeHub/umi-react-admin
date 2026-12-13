@@ -1,13 +1,13 @@
 import DemoPage from '@/components/DemoPage';
 import UserAvatar from '@/components/UserAvatar';
 import { DEPARTMENT_KEYS, USER_STATUS_KEYS } from '@/constants/enums';
-import { canManageAccount, ROLE_KEYS } from '@/constants/permissions';
+import { canManageAccount, PROTECTED_USERNAMES, ROLE_KEYS } from '@/constants/permissions';
 import { useEnums } from '@/hooks/useEnums';
 import { useResponsiveTable } from '@/hooks/useResponsiveTable';
 import type { User, UserBatchAction, UserCreateInput } from '@/services/types';
 import { assignUserRole, batchUsers, createUser, deleteUser, listUsers, updateUser } from '@/services/users';
 import { formatDateTime, fromNow } from '@/utils/format';
-import { DownOutlined, LockOutlined, MoreOutlined, PlusOutlined } from '@ant-design/icons';
+import { ImportOutlined, LockOutlined, MoreOutlined, PlusOutlined } from '@ant-design/icons';
 import { ProTable, type ActionType, type ProColumns } from '@ant-design/pro-components';
 import { history, useIntl, useModel } from '@umijs/max';
 import { App, Button, Dropdown, Grid, Popconfirm, Space, Tag, Tooltip, Typography } from 'antd';
@@ -15,8 +15,6 @@ import TableMeasureRowContext from 'antd/es/table/TableMeasureRowContext';
 import { cloneElement, isValidElement, useContext, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import UserDrawer from './UserDrawer';
 import UserForm from './UserForm';
-
-const PROTECTED = new Set(['admin', 'guest']);
 
 /**
  * 无障碍（Q5）：rc-table 的「测量行」会把每列的 title 克隆一份量宽，而 rowSelection 的选择列 title 是
@@ -156,7 +154,28 @@ export default function Users() {
       render: (_, user) => {
         // scopeLocked：调用者无权维护这一行（admin / lead 账号且自己不是管理员角色），连编辑与启用一起置灰
         const scopeLocked = !manageable(user);
-        const locked = scopeLocked || PROTECTED.has(user.username);
+        const isSelf = !!initialState?.name && initialState.name === user.username;
+        const locked = scopeLocked || isSelf || PROTECTED_USERNAMES.has(user.username);
+        /**
+         * 置灰的按钮要说清为什么（走查 H2）：没有说明时用户只会反复点、或以为是故障。
+         * 优先级与服务端判定顺序一致：先是维护范围（403），再是自己 / 体验账号（业务规则）。
+         */
+        const lockReason = scopeLocked
+          ? t('users.accountScopeHint')
+          : isSelf
+            ? t('users.selfAccountHint')
+            : locked
+              ? t('users.demoAccountHint')
+              : undefined;
+        const editReason = scopeLocked ? lockReason : undefined;
+        const withReason = (node: ReactElement, reason: string | undefined, key: string) =>
+          reason ? (
+            <Tooltip key={key} title={reason}>
+              {node}
+            </Tooltip>
+          ) : (
+            node
+          );
         if (!md) {
           return [
             <Dropdown
@@ -169,6 +188,21 @@ export default function Users() {
                     ? { key: 'toggle', label: t('common.disable'), disabled: locked }
                     : { key: 'toggle', label: t('common.enable'), disabled: scopeLocked },
                   { key: 'delete', label: t('common.delete'), danger: true, disabled: locked },
+                  // 手机上没有悬停：把置灰原因作为一条不可点的说明放在菜单底部
+                  ...(lockReason
+                    ? [
+                        { type: 'divider' as const },
+                        {
+                          key: 'reason',
+                          disabled: true,
+                          label: (
+                            <Typography.Text type="secondary" className="block max-w-56 whitespace-normal text-xs">
+                              {lockReason}
+                            </Typography.Text>
+                          ),
+                        },
+                      ]
+                    : []),
                 ],
                 // 手机菜单里没有 Popconfirm 的落点，停用 / 删除改用 modal.confirm（与批量操作一致）
                 onClick: ({ key }) => {
@@ -200,39 +234,53 @@ export default function Users() {
           ];
         }
         return [
-          <Button key="edit" type="link" size="small" disabled={scopeLocked} onClick={() => setEditing(user)}>
-            {t('common.edit')}
-          </Button>,
-          user.status === 'active' ? (
-            <Popconfirm
-              key="toggle"
-              title={t('users.disableConfirm', { name: user.name })}
-              disabled={locked}
-              onConfirm={() => toggleStatus(user)}
-            >
-              <Button type="link" size="small" disabled={locked}>
-                {t('common.disable')}
-              </Button>
-            </Popconfirm>
-          ) : (
-            <Button key="toggle" type="link" size="small" disabled={scopeLocked} onClick={() => toggleStatus(user)}>
-              {t('common.enable')}
-            </Button>
+          withReason(
+            <Button key="edit" type="link" size="small" disabled={scopeLocked} onClick={() => setEditing(user)}>
+              {t('common.edit')}
+            </Button>,
+            editReason,
+            'edit',
           ),
-          <Popconfirm
-            key="delete"
-            title={t('users.deleteConfirm', { name: user.name })}
-            disabled={locked}
-            onConfirm={async () => {
-              await deleteUser(user.id);
-              message.success(t('common.deleted'));
-              reload();
-            }}
-          >
-            <Button type="link" size="small" danger disabled={locked}>
-              {t('common.delete')}
-            </Button>
-          </Popconfirm>,
+          user.status === 'active'
+            ? withReason(
+                <Popconfirm
+                  key="toggle"
+                  title={t('users.disableConfirm', { name: user.name })}
+                  disabled={locked}
+                  onConfirm={() => toggleStatus(user)}
+                >
+                  <Button type="link" size="small" disabled={locked}>
+                    {t('common.disable')}
+                  </Button>
+                </Popconfirm>,
+                locked ? lockReason : undefined,
+                'toggle',
+              )
+            : withReason(
+                <Button key="toggle" type="link" size="small" disabled={scopeLocked} onClick={() => toggleStatus(user)}>
+                  {t('common.enable')}
+                </Button>,
+                editReason,
+                'toggle',
+              ),
+          withReason(
+            <Popconfirm
+              key="delete"
+              title={t('users.deleteConfirm', { name: user.name })}
+              disabled={locked}
+              onConfirm={async () => {
+                await deleteUser(user.id);
+                message.success(t('common.deleted'));
+                reload();
+              }}
+            >
+              <Button type="link" size="small" danger disabled={locked}>
+                {t('common.delete')}
+              </Button>
+            </Popconfirm>,
+            lockReason,
+            'delete',
+          ),
         ];
       },
     },
@@ -305,18 +353,10 @@ export default function Users() {
           <Button key="create" type="primary" icon={<PlusOutlined />} onClick={() => setEditing(null)}>
             {t('users.create')}
           </Button>,
-          <Dropdown
-            key="more"
-            trigger={['click']}
-            menu={{
-              items: [{ key: 'excel', label: t('menu.document.excel') }],
-              onClick: () => history.push('/document/excel'),
-            }}
-          >
-            <Button>
-              {t('users.more')} <DownOutlined />
-            </Button>
-          </Dropdown>,
+          // 原来是只有一项的「更多」下拉：多一次点击，且看不出里面是导入导出。直接给出按钮
+          <Button key="import" icon={<ImportOutlined />} onClick={() => history.push('/document/excel')}>
+            {t('users.importExport')}
+          </Button>,
         ]}
       />
       <UserForm user={editing} onClose={() => setEditing(undefined)} onSubmit={handleSubmit} />

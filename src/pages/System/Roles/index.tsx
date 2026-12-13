@@ -7,7 +7,22 @@ import type { Role, RoleKey } from '@/services/types';
 import { fromNow } from '@/utils/format';
 import { LockOutlined, TeamOutlined } from '@ant-design/icons';
 import { useAccess, useIntl, useModel } from '@umijs/max';
-import { Alert, App, Button, Card, Col, Listy, Row, Skeleton, Space, Tree, Typography } from 'antd';
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Col,
+  Flex,
+  Listy,
+  Popconfirm,
+  Row,
+  Skeleton,
+  Space,
+  Tag,
+  Tree,
+  Typography,
+} from 'antd';
 import type { DataNode } from 'antd/es/tree';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -19,7 +34,7 @@ export default function Roles() {
     [intl],
   );
   const enums = useEnums();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const { data: roles, loading, reload } = useApi(listRoles);
   const [activeId, setActiveId] = useState<RoleKey>('lead');
   const [checked, setChecked] = useState<string[]>([]);
@@ -60,8 +75,30 @@ export default function Roles() {
   // dirty——提交时的叶子过滤才是它们的兜底（save.test.tsx 断言的正是这条提交边界）
   const groupKeys = new Set(PERMISSION_TREE.map((group) => group.key));
   const dirty =
-    active &&
-    [...checked.filter((key) => !groupKeys.has(key))].sort().join() !== [...active.permissions].sort().join();
+    active && [...checked.filter((key) => !groupKeys.has(key))].sort().join() !== [...active.permissions].sort().join();
+
+  /**
+   * 切换角色前守住未保存的勾选（走查 H1）：原来点另一个角色会静默丢弃改动，
+   * 用户以为已经生效。有改动时先确认，确认后才切换。
+   */
+  const selectRole = (id: RoleKey) => {
+    if (id === activeId) return;
+    if (!dirty) {
+      setActiveId(id);
+      return;
+    }
+    modal.confirm({
+      title: t('roles.discardConfirm'),
+      content: t('roles.discardConfirmDesc'),
+      okText: t('roles.discard'),
+      okButtonProps: { danger: true },
+      onOk: () => setActiveId(id),
+    });
+  };
+
+  const revert = () => {
+    if (active) setChecked(active.permissions);
+  };
 
   const save = async () => {
     setSaving(true);
@@ -104,11 +141,11 @@ export default function Roles() {
                     role="button"
                     tabIndex={0}
                     aria-pressed={role.id === activeId}
-                    onClick={() => setActiveId(role.id)}
+                    onClick={() => selectRole(role.id)}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter' || event.key === ' ') {
                         event.preventDefault();
-                        setActiveId(role.id);
+                        selectRole(role.id);
                       }
                     }}
                     className="cursor-pointer rounded-md px-4 py-3"
@@ -141,6 +178,7 @@ export default function Roles() {
               <Space>
                 {t('roles.permissions')}
                 {active && <Typography.Text type="secondary">{enums.label('role', active.id)}</Typography.Text>}
+                {dirty && <Tag color="warning">{t('roles.unsaved')}</Tag>}
               </Space>
             }
             extra={
@@ -149,18 +187,6 @@ export default function Roles() {
                   {t('roles.updatedAt', { time: fromNow(active.updatedAt, intl.locale) })}
                 </Typography.Text>
               )
-            }
-            actions={
-              locked
-                ? undefined
-                : [
-                    <Button key="restore" type="link" loading={saving} onClick={restore}>
-                      {t('roles.restoreDefault')}
-                    </Button>,
-                    <Button key="save" type="primary" disabled={!dirty} loading={saving} onClick={save}>
-                      {t('common.save')}
-                    </Button>,
-                  ]
             }
           >
             {locked && (
@@ -173,12 +199,38 @@ export default function Roles() {
             )}
             {grantLimited && <Typography.Paragraph type="secondary">{t('roles.grantLimitHint')}</Typography.Paragraph>}
             <Skeleton active loading={!active}>
-              <Typography.Paragraph type="secondary">
-                {t('roles.selectedCount', {
-                  count: checked.filter((key) => PERMISSION_KEYS.includes(key)).length,
-                  total: PERMISSION_KEYS.length,
-                })}
-              </Typography.Paragraph>
+              {/* 保存 / 恢复默认放在权限树上方（走查 H1）：原来在卡片底部，树全部展开后要滚到底才看得到 */}
+              <Flex align="center" justify="space-between" gap={8} wrap className="mb-3">
+                <Typography.Text type="secondary">
+                  {t('roles.selectedCount', {
+                    count: checked.filter((key) => PERMISSION_KEYS.includes(key)).length,
+                    total: PERMISSION_KEYS.length,
+                  })}
+                </Typography.Text>
+                {!locked && (
+                  <Space wrap>
+                    {/* 恢复默认会直接覆盖服务端上的配置，属于破坏性操作，先确认 */}
+                    <Popconfirm
+                      title={t('roles.restoreConfirm')}
+                      okButtonProps={{ danger: true }}
+                      disabled={saving}
+                      onConfirm={restore}
+                    >
+                      <Button type="link" disabled={saving}>
+                        {t('roles.restoreDefault')}
+                      </Button>
+                    </Popconfirm>
+                    {dirty && (
+                      <Button disabled={saving} onClick={revert}>
+                        {t('roles.revert')}
+                      </Button>
+                    )}
+                    <Button type="primary" disabled={!dirty} loading={saving} onClick={save}>
+                      {t('common.save')}
+                    </Button>
+                  </Space>
+                )}
+              </Flex>
               <Tree
                 checkable
                 defaultExpandAll

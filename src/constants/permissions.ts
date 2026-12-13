@@ -85,6 +85,12 @@ export const ROLE_KEYS: RoleKey[] = ['admin', 'lead', 'operator', 'analyst', 'vi
 export const ASSIGNABLE_ROLE_KEYS: RoleKey[] = ['viewer', 'operator', 'analyst'];
 
 /**
+ * 快捷体验账号（登录页一键体验 + 种子管理员）：不能被停用 / 删除 / 改登录名，避免演示自断入口。
+ * 演示后端（src/demo/server/routes.ts）与用户页共用这一份，前端置灰与服务端拒绝口径一致。
+ */
+export const PROTECTED_USERNAMES: ReadonlySet<string> = new Set(['admin', 'guest', 'lead', 'operator', 'analyst']);
+
+/**
  * 账号维护范围：admin / lead 账号（当前角色不在 ASSIGNABLE_ROLE_KEYS）只由管理员角色维护——
  * 停用、启用、删除与改资料（姓名 / 登录名 / 邮箱 / 部门）都算。持有 system.user.update / delete 的
  * 委派角色（含 lead 自己）只能维护可分配范围内的账号，否则委派管理员可以停用、删除真正的管理员，

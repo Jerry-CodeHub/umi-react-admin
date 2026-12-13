@@ -1,5 +1,5 @@
 {
-  "buildCommand": "pnpm run build:demo && node scripts/check-dist-secrets.mjs dist",
+  "buildCommand": "CESIUM_ION_TOKEN= pnpm run build:demo && CESIUM_ION_TOKEN= node scripts/check-dist-secrets.mjs dist",
   "outputDirectory": "dist",
   "framework": "umijs",
   "installCommand": "pnpm install --frozen-lockfile",

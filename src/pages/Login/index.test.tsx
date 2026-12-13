@@ -49,6 +49,7 @@ describe('sign-in mode entry points', () => {
     expect(html).not.toContain('value="admin"');
     expect(html).not.toContain('value="demo"');
     expect(html).toContain('login.submit');
+    expect(html).toContain('login.secure');
     // 真实登录：记住账号与找回密码说明；不指向模板仓库
     expect(html).toContain('login.remember');
     expect(html).toContain('login.forgot');
@@ -70,8 +71,7 @@ describe('sign-in mode entry points', () => {
       expect(html).toContain('login.demoGroup');
       expect(html).toContain('login.demoNote');
       // 演示模式会话在本浏览器签发，不能宣称 HttpOnly Cookie（走查 M11）
-      expect(html).toContain('login.secureDemo');
-      expect(html).not.toContain('login.secure<');
+      expect(html).not.toContain('login.secure');
       expect(html).toContain('value="admin"');
       expect(html).toContain('value="demo"');
       // 演示站：源码入口；任意密码都能登录，不出现记住账号 / 找回密码

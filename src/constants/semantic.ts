@@ -26,6 +26,12 @@ export const ALARM_TYPE_COLOR: Record<AlarmType, PresetColor> = {
   temperature: 'geekblue',
 };
 
+/**
+ * 冷色只有蓝、青、紫、洋红四个色相够分，第五类「温度过高」用浅一档的极客蓝（色阶 3），
+ * 与相邻扇区的「信号异常」蓝、「干扰超标」紫拉开明度差；未列出的类型用标准色阶 6
+ */
+export const ALARM_TYPE_SHADE: Partial<Record<AlarmType, 3>> = { temperature: 3 };
+
 export const DEVICE_STATUS_COLOR: Record<DeviceStatus, PresetColor> = {
   online: 'green',
   offline: 'grey',

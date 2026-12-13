@@ -59,7 +59,6 @@ export default {
   'login.demoGroup': 'Demo · quick entry',
   'login.demoNote': 'All five roles share the same demo data, stored only in this browser',
   'login.secure': 'Sessions protected by HttpOnly cookies',
-  'login.secureDemo': 'Demo: your session and changes stay in this browser and are never uploaded',
   'login.sso.github': 'GitHub account',
   'login.sso.enterprise': 'Enterprise SSO',
   'login.sso.note': 'Identity federation provisioned by your admin',

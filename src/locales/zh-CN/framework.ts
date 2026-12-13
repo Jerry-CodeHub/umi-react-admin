@@ -57,7 +57,6 @@ export default {
   'login.demoGroup': '演示模式 · 快速体验',
   'login.demoNote': '五种角色共用同一份演示数据，仅存于当前浏览器',
   'login.secure': '会话由 HttpOnly Cookie 加密保护',
-  'login.secureDemo': '演示环境：登录状态与改动只保存在本浏览器，不会上传',
   'login.sso.github': 'GitHub 账号',
   'login.sso.enterprise': '企业 SSO',
   'login.sso.note': '由管理员开通的统一身份入口',

@@ -410,9 +410,12 @@ const Login: React.FC = () => {
                 {t('login.submit')}
               </Button>
             </Form>
-            <Typography.Paragraph type="secondary" className="mt-4 mb-0 text-center text-xs">
-              <LockOutlined /> {t(DEMO_MODE ? 'login.secureDemo' : 'login.secure')}
-            </Typography.Paragraph>
+            {/* 演示会话在本浏览器签发，不能宣称 HttpOnly Cookie；「只存在本浏览器」上方快捷入口已说明（走查 M11） */}
+            {!DEMO_MODE && (
+              <Typography.Paragraph type="secondary" className="mt-4 mb-0 text-center text-xs">
+                <LockOutlined /> {t('login.secure')}
+              </Typography.Paragraph>
+            )}
           </div>
         </main>
 

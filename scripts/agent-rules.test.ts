@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { LEGACY_REDIRECTS, routes } from '../config/routes';
 import { DEFAULT_ROLE_PERMISSIONS } from '../src/constants/permissions';
 import { generateDataset } from '../src/demo/generate';
-import { STORE_VERSION } from '../src/demo/store';
+import { LEGACY_KEYS, STORE_KEY, STORE_VERSION } from '../src/demo/store';
 
 const root = new URL('..', import.meta.url);
 const read = (file: string) => readFileSync(new URL(file, root), 'utf8');
@@ -165,8 +165,15 @@ describe('演示数据', () => {
     const dataset = JSON.stringify(generateDataset({ now: new Date(Date.UTC(2026, 8, 23, 12, 15)) }));
     process.env.TZ = tz;
     const sha256 = createHash('sha256').update(dataset).digest('hex');
-    const hint = `生成器输出已变：把 STORE_VERSION 加一，并把 dataset-fingerprint.json 改成 { "storeVersion": ${STORE_VERSION + (recorded.storeVersion === STORE_VERSION ? 1 : 0)}, "sha256": "${sha256}" }`;
+    const hint = `生成器输出已变：把 STORE_VERSION 加一（在 src/demo/store.ts 头注释里补一段 v<新版本> 说明改了什么），并把 dataset-fingerprint.json 改成 { "storeVersion": ${STORE_VERSION + (recorded.storeVersion === STORE_VERSION ? 1 : 0)}, "sha256": "${sha256}" }`;
     if (recorded.storeVersion !== STORE_VERSION || recorded.sha256 !== sha256) throw new Error(hint);
+  });
+
+  it('升级 STORE_VERSION 时清理全部旧版本存储键，并在 store.ts 头注释记一段当前版本说明', () => {
+    const legacy = Array.from({ length: STORE_VERSION - 1 }, (_, i) => `umi-react-admin:demo-store:v${i + 1}`);
+    expect(legacy.filter((key) => !LEGACY_KEYS.includes(key))).toEqual([]);
+    expect(LEGACY_KEYS).not.toContain(STORE_KEY);
+    expect(read('src/demo/store.ts')).toMatch(new RegExp(`^ \\* v${STORE_VERSION}（`, 'm'));
   });
 
   it('docs/demo/role-matrix.md 的矩阵与 DEFAULT_ROLE_PERMISSIONS 逐项一致', () => {
@@ -195,7 +202,7 @@ describe('样式与文档', () => {
 
   it('Markdown 里的相对链接都指向存在的文件', () => {
     const broken = tracked()
-      .filter((f) => f.endsWith('.md') && !f.startsWith('CHANGELOG') && !f.startsWith('.claude/'))
+      .filter((f) => f.endsWith('.md') && !f.startsWith('CHANGELOG'))
       .flatMap((f) =>
         [...read(f).matchAll(/\]\(((?!https?:|mailto:|#)[^)\s]+)\)/g)]
           .map((m) => m[1].split('#')[0])

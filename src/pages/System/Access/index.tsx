@@ -40,7 +40,7 @@ export default function AccessDemo() {
   const canExportReport = access.permission('doc.export');
   // 数据级（F12）：与演示后端的 ops.device.coordinate.view 同一权限点
   const canViewCoordinates = access.opsDeviceCoordinateView;
-  const { data: sample } = useApi(() => listDevices({ pageSize: 5 }).then((page) => page.list));
+  const { data: sample, loading: sampleLoading } = useApi(() => listDevices({ pageSize: 5 }).then((page) => page.list));
 
   /** 切换身份：用另一个体验账号重新登录，整页刷新让路由、菜单、权限全部按新身份生效 */
   const switchIdentity = async () => {
@@ -149,6 +149,8 @@ export default function AccessDemo() {
               <Table
                 size="small"
                 pagination={false}
+                // 首次加载时显示加载态（走查 H3）：原来先闪一下「暂无数据」再出数据，像是没权限
+                loading={sampleLoading && !sample}
                 dataSource={rows}
                 columns={[
                   { title: t('screenshot.device'), dataIndex: 'name' },

@@ -37,6 +37,8 @@ vi.mock('@/components/DemoPage', () => ({ default: ({ children }: { children: Re
 vi.mock('@/hooks/useEnums', () => ({ useEnums: () => ({ label: (_g: string, key: string) => key }) }));
 
 const message = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+/** modal.confirm 只记录参数：用例自己决定是否「点确定」（调用 onOk） */
+const modal = vi.hoisted(() => ({ confirm: vi.fn() }));
 type TreeNode = { key: string; disabled?: boolean; disableCheckbox?: boolean; children?: TreeNode[] };
 /** Tree mock 收到的 treeData（断言哪些权限点可勾选） */
 const tree = vi.hoisted(() => ({ data: [] as { key: string; disableCheckbox?: boolean; children?: unknown[] }[] }));
@@ -45,19 +47,30 @@ vi.mock('antd', () => {
   const PassThrough = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     Alert: ({ title }: { title?: ReactNode }) => <div data-testid="role-locked">{title}</div>,
-    App: { useApp: () => ({ message }) },
+    App: { useApp: () => ({ message, modal }) },
     Button: ({ children, onClick, disabled }: { children?: ReactNode; onClick?: () => void; disabled?: boolean }) => (
       <button type="button" onClick={onClick} disabled={disabled}>
         {children}
       </button>
     ),
-    Card: ({ children, actions }: { children?: ReactNode; actions?: ReactNode }) => (
+    Card: ({ children, actions, title }: { children?: ReactNode; actions?: ReactNode; title?: ReactNode }) => (
       <div>
+        {title}
         {actions}
         {children}
       </div>
     ),
     Col: PassThrough,
+    Flex: PassThrough,
+    /** Popconfirm：子元素原样渲染，另给一个「确认」按钮模拟点了气泡里的确定 */
+    Popconfirm: ({ children, onConfirm }: { children?: ReactNode; onConfirm?: () => void }) => (
+      <span>
+        {children}
+        <button type="button" data-role="popconfirm-ok" onClick={onConfirm}>
+          ok
+        </button>
+      </span>
+    ),
     Listy: ({
       items,
       itemRender,
@@ -74,6 +87,7 @@ vi.mock('antd', () => {
     Row: PassThrough,
     Skeleton: PassThrough,
     Space: PassThrough,
+    Tag: ({ children }: { children?: ReactNode }) => <span data-testid="unsaved">{children}</span>,
     Tree: ({ onCheck, treeData }: { onCheck: (keys: string[]) => void; treeData: TreeNode[] }) => {
       tree.data = treeData;
       return (
@@ -93,6 +107,7 @@ beforeEach(() => {
   services.updateRolePermissions.mockReset().mockResolvedValue(undefined);
   services.resetRolePermissions.mockReset().mockResolvedValue(undefined);
   message.success.mockReset();
+  modal.confirm.mockReset();
   api.reload.mockReset();
   session.roleKey = 'admin';
   session.held = undefined;
@@ -169,6 +184,58 @@ describe('Roles permission save boundary', () => {
     // lead 角色原本就有 dashboard.view：保留 / 收回都不算授予
     expect(leaf('dashboard.view')?.disableCheckbox).toBe(false);
     expect(harness.host.textContent).toContain('roles.grantLimitHint');
+    harness.unmount();
+  });
+});
+
+describe('Roles unsaved-change guard', () => {
+  const roleButton = (host: HTMLElement, id: string) =>
+    [...host.querySelectorAll('[role="button"]')].find((el) => el.textContent?.includes(id));
+
+  it('asks before switching roles when there are unsaved changes, and only switches on confirm', async () => {
+    const harness = mount();
+    expect(harness.host.querySelector('[data-testid="unsaved"]')).toBeNull();
+
+    await click(harness.host.querySelector('[data-role="check"]'));
+    expect(harness.host.querySelector('[data-testid="unsaved"]')?.textContent).toBe('roles.unsaved');
+
+    await click(roleButton(harness.host, 'admin'));
+    expect(modal.confirm).toHaveBeenCalledTimes(1);
+    // 还没确认：仍停在 lead，保存按钮还在
+    expect(harness.button('common.save')).toBeDefined();
+
+    await act(async () => {
+      modal.confirm.mock.calls[0]![0].onOk();
+    });
+    // 确认后切到只读的 admin
+    expect(harness.button('common.save')).toBeUndefined();
+    harness.unmount();
+  });
+
+  it('switches straight away when nothing changed', async () => {
+    const harness = mount();
+    await click(roleButton(harness.host, 'admin'));
+    expect(modal.confirm).not.toHaveBeenCalled();
+    expect(harness.button('common.save')).toBeUndefined();
+    harness.unmount();
+  });
+
+  it('discard changes puts the saved permissions back', async () => {
+    const harness = mount();
+    await click(harness.host.querySelector('[data-role="check"]'));
+    await click(harness.button('roles.revert'));
+    expect(harness.host.querySelector('[data-testid="unsaved"]')).toBeNull();
+    expect(harness.button('common.save')?.hasAttribute('disabled')).toBe(true);
+    harness.unmount();
+  });
+
+  it('restores defaults only after the confirmation is accepted', async () => {
+    const harness = mount();
+    await click(harness.button('roles.restoreDefault'));
+    expect(services.resetRolePermissions).not.toHaveBeenCalled();
+
+    await clickAndSettle(harness.host.querySelector('[data-role="popconfirm-ok"]'));
+    expect(services.resetRolePermissions).toHaveBeenCalledWith('lead');
     harness.unmount();
   });
 });

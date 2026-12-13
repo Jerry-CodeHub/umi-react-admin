@@ -1,11 +1,9 @@
 import { DEPARTMENT_KEYS, USER_STATUS_KEYS } from '@/constants/enums';
-import { ASSIGNABLE_ROLE_KEYS, ROLE_KEYS } from '@/constants/permissions';
+import { ASSIGNABLE_ROLE_KEYS, PROTECTED_USERNAMES, ROLE_KEYS } from '@/constants/permissions';
 import { useEnums } from '@/hooks/useEnums';
 import type { RoleKey, User, UserCreateInput } from '@/services/types';
 import { ModalForm, ProFormRadio, ProFormSelect, ProFormText } from '@ant-design/pro-components';
 import { useAccess, useIntl, useModel } from '@umijs/max';
-
-const PROTECTED = new Set(['admin', 'guest']);
 
 type UserFormProps = {
   /** undefined 关闭；null 新建；User 编辑 */
@@ -92,9 +90,9 @@ export default function UserForm({ user, onClose, onSubmit }: UserFormProps) {
         name="username"
         label={t('users.column.username')}
         // 当前登录账号也不能改登录名：演示会话按登录名解析，服务端同样拒绝（routes.ts selfRenameForbidden）
-        disabled={!!user && (PROTECTED.has(user.username) || isSelf)}
+        disabled={!!user && (PROTECTED_USERNAMES.has(user.username) || isSelf)}
         tooltip={
-          user && PROTECTED.has(user.username)
+          user && PROTECTED_USERNAMES.has(user.username)
             ? t('users.protectedHint')
             : isSelf
               ? t('users.selfUsernameHint')

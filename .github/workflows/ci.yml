@@ -1,9 +1,12 @@
 name: CI
 
 # PR 时执行质量门禁（也可在 Actions 页手动触发）；master 的部署由 deploy.yml 负责。
-# 不监听分支 push：同分支 push 与 PR 会双触发，被并发取消的那次会以 cancelled 留在 PR 检查列表里
+# 不监听功能分支 push：同分支 push 与 PR 会双触发，被并发取消的那次会以 cancelled 留在 PR 检查列表里。
+# master push 只跑 warm-cache，给 PR 预热构建缓存（PR 能读 master 的缓存，反过来不行）。
 on:
   pull_request:
+  push:
+    branches: [master]
   workflow_dispatch:
 
 # 同一 PR 的新提交取消仍在运行的旧运行。group 用 PR 编号而非分支名：
@@ -16,12 +19,55 @@ concurrency:
 permissions:
   contents: read
 
-# 两个 job 并行跑，互不等待：check 不碰构建，build 不跑单测。
+# 关键路径：changes → pages-build（GitHub Pages 产物，只构建一次）→ e2e 6 个分片并行 → 汇总。
+# check 与 demo / real 两个构建不在关键路径上，同时起跑。
+# 分支保护要求的检查名（check、build (build:demo)、build (build:real)、build (build:github:demo)）全部保留：
+# 最后一个由汇总 job pages-gate 承担，产物构建与全部 e2e 分片都通过它才绿。
+#
+# 构建缓存：webpack 持久化缓存（config/buildCache.ts，UMI_BUILD_CACHE=1 打开）按产线 + 构建输入哈希存进
+# actions/cache。键里不含 commit：同一组依赖与构建配置只存一次，之后的运行都从它恢复，源码改动由 webpack
+# 按内容哈希自行失效；依赖、补丁或构建配置一变，键随之变化。CI 不注入任何 secrets，缓存里没有凭据；
+# 发布用的 deploy.yml 不开缓存，照旧冷构建。
+#
 # actions 按 commit SHA 钉固（注释保留版本号），升级由 dependabot 提 PR
+env:
+  UMI_BUILD_CACHE: '1'
+
 jobs:
-  check:
+  # 只改文档（docs/、根目录与 .github/.claude 下的 Markdown、模板、LICENSE 等）的 PR 跳过构建与 e2e：
+  # 这些文件不进产物，e2e 也不读。check 照常跑（仓库卫生、演示清单等单测会读文档）。
+  # 拿不到文件列表时按「有代码改动」处理。
+  changes:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -z "$PR" ]; then echo "code=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if ! files=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate --jq '.[].filename'); then
+            echo "::warning::拿不到 PR 文件列表，按有代码改动处理"
+            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          printf '%s\n' "$files"
+          # public/ 与 src/ 下的 Markdown 会进产物或被代码引用，不算文档
+          docs='^(docs/.*|[^/]+\.md|\.github/.*\.md|\.claude/.*|\.vscode/.*|\.github/ISSUE_TEMPLATE/.*|\.all-contributorsrc|LICENSE)$'
+          if printf '%s\n' "$files" | grep -qvE "$docs"; then echo "code=true" >> "$GITHUB_OUTPUT"; else
+            echo "只改了文档，跳过构建与 e2e"; echo "code=false" >> "$GITHUB_OUTPUT"; fi
+
+  check:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,15 +88,68 @@ jobs:
       - name: Dependency audit
         run: pnpm audit:security
 
+  # demo：Vercel/Docker 产线，带体积预算；real：真实接口模式，断言产物不含浏览器演示后端（Q3）。
+  # 这两个检查名是分支保护的必需项：只改文档时 job 照常出现、逐步跳过
+  # （job 级 if 跳过的矩阵 job 只上报一个不展开的检查名，必需项会一直等待）
   build:
+    needs: changes
+    if: always() && github.event_name != 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        # demo：Vercel/Docker 产线，带体积预算；github：GitHub Pages 子路径产线，带浏览器 e2e；
-        # real：真实接口模式，断言产物不含浏览器演示后端（Q3）
-        script: ['build:demo', 'build:github:demo', 'build:real']
+        script: ['build:demo', 'build:real']
+    env:
+      # changes 失败时输出为空，同样按有代码改动处理
+      RUN: ${{ needs.changes.outputs.code != 'false' }}
+    steps:
+      - if: env.RUN == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: env.RUN == 'true'
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - if: env.RUN == 'true'
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: env.RUN == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: 构建缓存
+        if: env.RUN == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.cache/webpack-build
+          key: webpack-${{ matrix.script }}-${{ hashFiles('config/**', 'patches/**', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json') }}
+
+      - name: Build（${{ matrix.script }}，无需任何 secrets）
+        if: env.RUN == 'true'
+        run: pnpm run ${{ matrix.script }}
+
+      - name: 产物 JWT / 密钥泄露扫描
+        if: env.RUN == 'true'
+        run: node scripts/check-dist-secrets.mjs
+
+      - name: 体积预算与样式覆盖
+        if: env.RUN == 'true' && matrix.script == 'build:demo'
+        run: node scripts/check-bundle-size.mjs
+
+      - name: real 模式产物不含演示后端（Q3）
+        # 必须拿到 real 产物，拿不到就失败而不是静默跳过
+        if: env.RUN == 'true' && matrix.script == 'build:real'
+        env:
+          REAL_MODE_ARTIFACT_REQUIRED: '1'
+        run: pnpm exec vitest run scripts/real-mode-artifact.test.ts
+
+  # GitHub Pages 子路径产线：构建一次，产物交给 e2e 分片复用
+  pages-build:
+    name: 'build:github:demo 产物'
+    needs: changes
+    if: always() && github.event_name != 'push' && needs.changes.outputs.code != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,36 +160,118 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-
-      - name: Build（${{ matrix.script }}，无需任何 secrets）
-        run: pnpm run ${{ matrix.script }}
-
+      - name: 构建缓存
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.cache/webpack-build
+          key: webpack-build:github:demo-${{ hashFiles('config/**', 'patches/**', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json') }}
+      - name: Build（build:github:demo，无需任何 secrets）
+        run: pnpm run build:github:demo
       - name: 产物 JWT / 密钥泄露扫描
         run: node scripts/check-dist-secrets.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pages-dist
+          path: dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
 
-      - name: 体积预算与样式覆盖
-        if: matrix.script == 'build:demo'
-        run: node scripts/check-bundle-size.mjs
-
-      - name: real 模式产物不含演示后端（Q3）
-        # 必须拿到 real 产物，拿不到就失败而不是静默跳过
-        if: matrix.script == 'build:real'
-        env:
-          REAL_MODE_ARTIFACT_REQUIRED: '1'
-        run: pnpm exec vitest run scripts/real-mode-artifact.test.ts
-
-      # 浏览器级冒烟直接复用本 job 的 GitHub Pages 产物（子路径 + 404 回退 + meta CSP），
-      # 逐路由断言无未捕获异常、无 console.error、无 CSP 违规
+  # 浏览器级冒烟分片并行：GitHub Pages 产物（子路径 + 404 回退 + meta CSP），逐路由断言无未捕获异常、
+  # 无 console.error、无 CSP 违规。全部用例按数量均分到 6 个分片，每片 2 个 worker（与原单 job 相同）
+  e2e:
+    name: e2e (${{ matrix.shard }}/6)
+    needs: pages-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pages-dist
+          path: dist
+      - name: 浏览器缓存
+        id: browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Chromium
-        if: matrix.script == 'build:github:demo'
+        if: steps.browsers.outputs.cache-hit != 'true'
         run: pnpm exec playwright install --with-deps chromium
+      - name: Install Chromium 系统依赖
+        if: steps.browsers.outputs.cache-hit == 'true'
+        run: pnpm exec playwright install-deps chromium
       - name: Playwright
-        if: matrix.script == 'build:github:demo'
-        run: pnpm e2e
+        run: pnpm exec playwright test --shard=${{ matrix.shard }}/6
       - name: 上传 Playwright 报告（失败时）
-        if: failure() && matrix.script == 'build:github:demo'
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report-pr
+          name: playwright-report-pr-${{ matrix.shard }}
           path: playwright-report/
           retention-days: 7
+
+  # 分支保护里的必需检查名：产物构建与全部 e2e 分片都通过才绿；只改文档时直接通过
+  pages-gate:
+    name: build (build:github:demo)
+    needs: [changes, pages-build, e2e]
+    if: always() && github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          BUILD: ${{ needs.pages-build.result }}
+          E2E: ${{ needs.e2e.result }}
+        run: |
+          echo "changes=$CHANGES code=$CODE pages-build=$BUILD e2e=$E2E"
+          if [ "$CHANGES" = success ] && [ "$CODE" = false ]; then echo "只改了文档，跳过"; exit 0; fi
+          if [ "$BUILD" = success ] && [ "$E2E" = success ]; then exit 0; fi
+          echo "::error::build:github:demo 产物构建或 e2e 未通过"; exit 1
+
+  # master push：存好三条产线的构建缓存，供之后的 PR 恢复。键已存在（依赖与构建配置没变）时直接跳过构建
+  warm-cache:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        script: ['build:demo', 'build:real', 'build:github:demo']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 构建缓存
+        id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.cache/webpack-build
+          key: webpack-${{ matrix.script }}-${{ hashFiles('config/**', 'patches/**', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json') }}
+          lookup-only: true
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Build（${{ matrix.script }}）
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: pnpm run ${{ matrix.script }}

@@ -1,5 +1,5 @@
 {
-  "buildCommand": "pnpm run build && node scripts/check-dist-secrets.mjs dist",
+  "buildCommand": "pnpm run build:demo && node scripts/check-dist-secrets.mjs dist",
   "outputDirectory": "dist",
   "framework": "umijs",
   "installCommand": "pnpm install --frozen-lockfile",

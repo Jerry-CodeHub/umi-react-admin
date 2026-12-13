@@ -42,7 +42,11 @@ describe('用户表导入导出', () => {
     const rows = parseUsersWorkbook(workbook, new Set(['admin']), tZh);
     expect(rows.map((r) => r.row)).toEqual([2, 3, 4, 5, 6]);
     expect(rows[0].errors).toEqual(['姓名必填']);
-    expect(rows[1].errors).toEqual(['邮箱格式不正确', '登录名不合法', '部门取值无效']);
+    expect(rows[1].errors).toEqual([
+      '邮箱格式不正确',
+      '登录名需以字母开头，3~32 位字母、数字、点、下划线或连字符',
+      '部门取值无效',
+    ]);
     expect(rows[2].errors).toEqual(['登录名已存在']);
     expect(rows[3].errors).toEqual(['登录名与文件中其它行重复']);
     expect(rows.every((r) => !r.input)).toBe(true);

@@ -80,6 +80,8 @@ export default function Alarms() {
       title: t('alarms.falsePositiveConfirm', { id: alarm.id }),
       content: t('alarms.falsePositiveConfirmDesc'),
       okButtonProps: { danger: true },
+      // 危险操作的确认框默认聚焦「取消」，误按回车不会直接放弃修改 / 执行操作
+      autoFocusButton: 'cancel',
       onOk: () => handle(alarm, action).catch(() => undefined),
     });
   };
@@ -104,6 +106,8 @@ export default function Alarms() {
       title: t('alarms.column.type'),
       dataIndex: 'type',
       width: 110,
+      // 手机宽度只留「级别 / 设备 / 状态 / 操作」：八列全展开时操作列在视口外，要横向滚动才能处置
+      responsive: ['md'],
       valueEnum: enums.valueEnum('alarmType', ALARM_TYPE_KEYS),
     },
     {
@@ -127,6 +131,7 @@ export default function Alarms() {
       title: t('alarms.column.location'),
       dataIndex: 'region',
       width: 130,
+      responsive: ['md'],
       valueEnum: enums.valueEnum('region', REGION_KEYS),
       render: (_, alarm) => `${enums.label('region', alarm.region)} · ${alarm.city}`,
     },
@@ -135,6 +140,7 @@ export default function Alarms() {
       dataIndex: 'occurredAt',
       valueType: 'dateTimeRange',
       width: 140,
+      responsive: ['md'],
       search: { transform: ([from, to]: [string, string]) => ({ from, to }) },
       render: (_, alarm) => (
         <Tooltip title={fromNow(alarm.occurredAt, intl.locale)}>
@@ -147,6 +153,7 @@ export default function Alarms() {
       dataIndex: 'recoveredAt',
       search: false,
       width: 130,
+      responsive: ['md'],
       render: (_, alarm) => {
         // 受控演示模式下用演示时钟算「持续中」时长（与「演示时间」口径一致）
         const end = alarm.recoveredAt ? new Date(alarm.recoveredAt).getTime() : nowMs();
@@ -196,7 +203,8 @@ export default function Alarms() {
       title: t('common.actions'),
       valueType: 'option',
       width: 110,
-      fixed: table.fixedRight,
+      // 与用户管理一致：手机上也固定在右侧，处置入口始终可见
+      fixed: table.md ? table.fixedRight : 'right',
       render: (_, alarm) =>
         alarm.status === 'active' && canHandle ? (
           // 点击展开（与顶栏菜单一致）：悬停展开在逐行扫视表格时容易误弹

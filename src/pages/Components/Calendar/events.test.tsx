@@ -10,6 +10,7 @@ type CalendarProps = {
   events: ((info: SourceInfo) => Promise<EventInput[]>) & { version?: number };
   select: (info: SourceInfo & { allDay: boolean; view: { calendar: { unselect: () => void } } }) => void;
   weekends: boolean;
+  eventClick: (info: { event: Record<string, unknown> }) => void;
 };
 
 const captured = vi.hoisted(() => ({ props: undefined as CalendarProps | undefined }));
@@ -103,6 +104,7 @@ vi.mock('antd', () => {
       </label>
     ),
     Col: PassThrough,
+    DatePicker: { RangePicker: () => <div /> },
     Empty: () => <div />,
     Form: Object.assign(({ children }: { children?: ReactNode }) => <form>{children}</form>, {
       useForm: () => [formApi],
@@ -140,6 +142,7 @@ beforeEach(() => {
   );
   services.listEvents.mockReset().mockResolvedValue([]);
   services.createEvent.mockReset().mockResolvedValue({ id: 'new' });
+  services.updateEvent.mockReset().mockResolvedValue({ id: 'e1' });
   formApi.validateFields.mockReset().mockResolvedValue({ title: 'Night shift', type: 'duty' });
   formApi.setFieldsValue.mockReset();
   message.success.mockReset();
@@ -256,6 +259,45 @@ describe('Calendar event source', () => {
     });
     // 关键断言：事件源必须是新引用，否则 FullCalendar 不会重新拉取（保存后日历看不到新日程）
     expect(captured.props?.events).not.toBe(before);
+    harness.unmount();
+  });
+
+  it('edits an existing event from its detail dialog instead of creating a new one', async () => {
+    const harness = mount();
+    await flush();
+    await act(async () => {
+      captured.props?.eventClick({
+        event: {
+          id: 'e1',
+          title: 'Duty',
+          start: new Date('2026-02-01T09:00:00Z'),
+          end: new Date('2026-02-01T10:00:00Z'),
+          allDay: false,
+          extendedProps: { type: 'duty' },
+        },
+      });
+    });
+    const edit = [...harness.host.querySelectorAll('button')].find((button) => button.textContent === 'common.edit');
+    expect(edit).toBeDefined();
+    await act(async () => {
+      edit?.click();
+    });
+    expect(formApi.setFieldsValue).toHaveBeenCalledWith({ title: 'Duty', type: 'duty' });
+    const ok = harness.host.querySelector('[data-modal="calendar.editEvent"] [data-role="ok"]');
+    expect(ok).not.toBeNull();
+    await act(async () => {
+      ok?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await flush();
+
+    expect(services.createEvent).not.toHaveBeenCalled();
+    expect(services.updateEvent).toHaveBeenCalledWith('e1', {
+      title: 'Night shift',
+      type: 'duty',
+      start: '2026-02-01T09:00:00.000Z',
+      end: '2026-02-01T10:00:00.000Z',
+      allDay: false,
+    });
     harness.unmount();
   });
 });

@@ -99,11 +99,11 @@ export default function Screenshot() {
       descriptionId="page.screenshot.desc"
       source="src/pages/Components/Screenshot/index.tsx"
       extra={
-        <Space>
+        // 不提供清空：清空后会回落到默认设备，看起来像「点了没反应」；窄屏允许换行
+        <Space wrap>
           <Select
             className="min-w-56"
             showSearch
-            allowClear
             placeholder={t('screenshot.pickDevice')}
             // 未手动选择时显示默认卡片所属的设备：此前一直显示占位文字，和下方已经出现的卡片对不上
             value={deviceId ?? data?.device?.id}

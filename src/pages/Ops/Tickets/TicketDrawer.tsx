@@ -252,6 +252,8 @@ export default function TicketDrawer({
       content: t('tickets.reworkConfirmDesc'),
       okText: t('tickets.rework'),
       okButtonProps: { danger: true },
+      // 危险操作的确认框默认聚焦「取消」，误按回车不会直接放弃修改 / 执行操作
+      autoFocusButton: 'cancel',
       onOk: async () => {
         try {
           const updated = await reworkTicket(target.id);

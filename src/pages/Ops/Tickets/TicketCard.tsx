@@ -78,7 +78,10 @@ export default function TicketCard({ ticket, dragging }: { ticket: Ticket; dragg
       </div>
       <div className="mt-1 flex items-center justify-between text-xs">
         <Typography.Text type="secondary" className="text-xs">
-          {fromNow(ticket.createdAt, intl.locale)}
+          {/* 已完成列按完成时间排序，卡片也显示完成时间，否则「16 天前」排在「9 小时前」上面看着像乱序 */}
+          {ticket.resolvedAt
+            ? intl.formatMessage({ id: 'tickets.resolvedAgo' }, { time: fromNow(ticket.resolvedAt, intl.locale) })
+            : intl.formatMessage({ id: 'tickets.createdAgo' }, { time: fromNow(ticket.createdAt, intl.locale) })}
         </Typography.Text>
         {ticket.acceptance && (
           <Typography.Text type="success" className="text-xs">

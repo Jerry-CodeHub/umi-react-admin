@@ -92,6 +92,8 @@ export default function Roles() {
       content: t('roles.discardConfirmDesc'),
       okText: t('roles.discard'),
       okButtonProps: { danger: true },
+      // 危险操作的确认框默认聚焦「取消」，误按回车不会直接放弃修改 / 执行操作
+      autoFocusButton: 'cancel',
       onOk: () => setActiveId(id),
     });
   };
@@ -108,6 +110,8 @@ export default function Roles() {
         content: t('roles.leaveConfirmDesc'),
         okText: t('roles.leave'),
         okButtonProps: { danger: true },
+        // 危险操作的确认框默认聚焦「取消」，误按回车不会直接放弃修改 / 执行操作
+        autoFocusButton: 'cancel',
         onOk: () => {
           unblock();
           transition.retry();

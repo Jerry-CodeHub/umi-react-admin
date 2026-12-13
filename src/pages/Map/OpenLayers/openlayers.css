@@ -2,3 +2,47 @@
 .ol-dark .osm-tiles {
   filter: invert(0.92) hue-rotate(180deg) brightness(0.95) contrast(0.9);
 }
+
+/*
+ * 缩放按钮：ol.css 默认是 1.375em 的半透明白色小方块，深色主题下也是亮白，和右上角图例、
+ * 高德页的控件都不像。接到 antd token，尺寸与小号按钮一致（24px 太小不好点，取 28px）。
+ */
+.ol-skin .ol-zoom {
+  top: 12px;
+  left: 12px;
+  padding: 0;
+  background: none;
+  border-radius: var(--ant-border-radius, 6px);
+  box-shadow: var(--ant-box-shadow-secondary, 0 6px 16px rgb(0 0 0 / 8%));
+}
+
+.ol-skin .ol-zoom button {
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  font-size: 16px;
+  color: var(--ant-color-text);
+  background: var(--ant-color-bg-elevated);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 0;
+}
+
+.ol-skin .ol-zoom .ol-zoom-in {
+  border-radius: var(--ant-border-radius, 6px) var(--ant-border-radius, 6px) 0 0;
+}
+
+.ol-skin .ol-zoom .ol-zoom-out {
+  border-top: 0;
+  border-radius: 0 0 var(--ant-border-radius, 6px) var(--ant-border-radius, 6px);
+}
+
+.ol-skin .ol-zoom button:hover,
+.ol-skin .ol-zoom button:focus-visible {
+  color: var(--ant-color-primary);
+  background: var(--ant-color-bg-elevated);
+  outline: none;
+}
+
+.ol-skin .ol-zoom button:focus-visible {
+  box-shadow: 0 0 0 2px var(--ant-color-primary-border);
+}

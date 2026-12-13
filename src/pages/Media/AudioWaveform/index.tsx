@@ -38,7 +38,16 @@ export default function AudioWaveform() {
       barWidth: 3,
       barGap: 2,
       barRadius: 3,
-      plugins: [Timeline.create({ style: { color: chart.textSecondary } })],
+      // 默认刻度只标 0 和 5，且次级标签只有 25% 不透明度几乎看不见；8 秒的片段每秒标一次更好对位
+      plugins: [
+        Timeline.create({
+          timeInterval: 0.5,
+          primaryLabelInterval: 1,
+          secondaryLabelOpacity: 1,
+          formatTimeCallback: (seconds) => `${seconds}s`,
+          style: { color: chart.textSecondary },
+        }),
+      ],
     });
     const round = (value: number) => Math.round(value * 10) / 10;
     const subscriptions = [

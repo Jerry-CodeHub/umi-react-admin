@@ -16,6 +16,8 @@ export default {
   'screenshot.recentAlarms': 'Recent alarms on this device',
   'screenshot.hint': 'Everything inside the dashed frame is exported as an image, tag colours and dark theme included.',
   'calendar.newEvent': 'New event',
+  'calendar.editEvent': 'Edit event',
+  'calendar.time': 'Time',
   'calendar.title': 'Title',
   'calendar.titlePlaceholder': 'e.g. Quarterly inspection, East region',
   'calendar.type': 'Type',
@@ -27,7 +29,7 @@ export default {
   'calendar.saved': 'Event saved',
   'calendar.allDay': 'All day',
   'calendar.hint':
-    'Click "New event" or select a time range to create one; drag or resize events to reschedule. Changes are saved.',
+    'Click "New event" or select a time range to create one; click an event to view or edit it, or drag and resize it to reschedule.',
   'richText.blockFormats': 'Paragraph=p; Heading 1=h1; Heading 2=h2; Heading 3=h3; Quote=blockquote',
   'richText.tinymce.undo': 'Undo',
   'richText.preview': 'Preview',

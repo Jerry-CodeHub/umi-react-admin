@@ -25,7 +25,11 @@ export default function RegionOnline({ data, height }: { data: DashboardOverview
       theme={chart.g2Theme}
       scale={{ y: { domain: [0, 100] } }}
       style={{ fill: chart.color('green'), maxWidth: 18, radiusTopRight: 3, radiusBottomRight: 3 }}
-      axis={{ x: { title: false }, y: { title: false, labelFormatter: (v: number) => `${v}%` } }}
+      // 卡片只有三分之一宽，G2 默认会把 0%~100% 斜放 45°，读起来费劲还多占一截高度：横放并减少刻度
+      axis={{
+        x: { title: false },
+        y: { title: false, tickCount: 5, labelAutoRotate: false, labelFormatter: (v: number) => `${v}%` },
+      }}
       label={{
         text: (d: { rate: number }) => `${d.rate}%`,
         position: 'inside',

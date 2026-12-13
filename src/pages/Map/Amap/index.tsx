@@ -13,7 +13,7 @@ import type { Device } from '@/services/types';
 import { readBuildGlobal } from '@/utils/buildGlobals';
 import { AimOutlined, CloseOutlined } from '@ant-design/icons';
 import { load } from '@pansy/amap-api-loader';
-import { Link, useIntl } from '@umijs/max';
+import { history, useIntl } from '@umijs/max';
 import { Button, Card, Result } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -177,9 +177,9 @@ export default function Amap() {
                 title={t('map.loadFailed', { reason: loadError })}
                 subTitle={t('map.fallbackHint')}
                 extra={
-                  <Link to="/map/openlayers" data-tour="amap-fallback">
-                    <Button type="primary">{t('map.gotoOpenlayers')}</Button>
-                  </Link>
+                  <Button type="primary" onClick={() => history.push('/map/openlayers')}>
+                    {t('map.gotoOpenlayers')}
+                  </Button>
                 }
               />
             </div>

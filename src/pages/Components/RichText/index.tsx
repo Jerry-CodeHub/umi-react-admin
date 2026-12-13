@@ -23,7 +23,12 @@ const loadDraft = async () => {
     getDashboardOverview(),
     listEvents(new Date(now).toISOString(), new Date(now + 7 * DAY).toISOString()),
   ]);
-  return { overview, plans: events.filter((event) => event.type === 'inspection').slice(0, 5) };
+  // 按开始时间排：接口按存储顺序返回，周报里曾出现「12-15、12-17、12-15」
+  const plans = events
+    .filter((event) => event.type === 'inspection')
+    .sort((a, b) => a.start.localeCompare(b.start))
+    .slice(0, 5);
+  return { overview, plans };
 };
 
 export default function RichText() {
@@ -107,8 +112,10 @@ export default function RichText() {
                   'bullist numlist outdent indent | table link | removeformat',
                 // 段落格式下拉的显示名以项目文案为准（语言包只覆盖控件文字）
                 block_formats: t('richText.blockFormats'),
-                // 正文限宽居中，像一页文档：满宽的长行不好读
+                // 正文限宽居中，像一页文档：满宽的长行不好读。
+                // 编辑区是 iframe，不继承外层的 color-scheme：深色主题下滚动条会是一根亮白条，这里单独声明
                 content_style:
+                  `:root { color-scheme: ${dark ? 'dark' : 'light'} } ` +
                   'body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 14px; line-height: 1.7; max-width: 800px; margin: 16px auto; padding: 0 16px }',
               }}
             />

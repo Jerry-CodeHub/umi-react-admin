@@ -66,6 +66,8 @@ export default {
   'tickets.step.accepted': 'Signed off',
   'tickets.signedBy': 'signed by {name}',
   'tickets.moveTo': 'Move to',
+  'tickets.createdAgo': 'Created {time}',
+  'tickets.resolvedAgo': 'Done {time}',
   'tickets.signed': 'Signed off',
   'spectrum.coverage': 'Coverage',
   'spectrum.keyBands': 'Key bands',

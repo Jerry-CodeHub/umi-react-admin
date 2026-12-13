@@ -18,6 +18,7 @@ import {
   FIELDS,
   buildUsersWorkbook,
   downloadWorkbook,
+  resolveEnum,
   restrictRoleColumn,
   toImportRows,
   type ParsedRow,
@@ -375,8 +376,16 @@ export default function Excel() {
               ...FIELDS.map((field) => ({
                 title: t(`users.column.${field}`),
                 key: field,
-                render: (_: unknown, row: ParsedRow) =>
-                  row.values[field] || <Typography.Text type="secondary">—</Typography.Text>,
+                render: (_: unknown, row: ParsedRow) => {
+                  const value = row.values[field];
+                  if (!value) return <Typography.Text type="secondary">—</Typography.Text>;
+                  // 部门 / 角色在表里常写成 key（ops2、lead），预览按界面语言显示名称，和用户列表一致；认不出的原样显示
+                  if (field === 'department' || field === 'role') {
+                    const key = resolveEnum(field, value);
+                    return key ? t(`${field}.${key}`) : value;
+                  }
+                  return value;
+                },
               })),
               {
                 title: t('excel.column.check'),
@@ -386,7 +395,8 @@ export default function Excel() {
                   row.errors.length ? (
                     <Space size={[4, 4]} wrap>
                       {row.errors.map((error) => (
-                        <Tag key={error} color="red">
+                        // 校验说明较长（如登录名规则），Tag 默认不换行会撑出列宽
+                        <Tag key={error} color="red" className="whitespace-normal">
                           {error}
                         </Tag>
                       ))}

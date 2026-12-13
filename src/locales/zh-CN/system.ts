@@ -74,7 +74,8 @@ export default {
   'access.button.deleteUser': '删除用户',
   'access.button.resetPassword': '重置密码',
   'access.button.export': '导出报表',
-  'access.button.hiddenHint': '（无权限时该按钮不渲染）',
+  'access.button.hiddenHint': '「{name}」按钮无权限时不渲染，所以上面看不到它',
+  'access.button.need': '需要权限点 {permission}',
   'access.data.title': '数据级',
   'access.data.desc':
     '同一份设备数据：精确坐标需要 ops.device.coordinate.view，服务端在序列化时就按权限粗化到约 10 公里格网（UI 不参与脱敏）。',
@@ -93,7 +94,7 @@ export default {
   'excel.valid': '有效',
   'excel.error.required': '{field}必填',
   'excel.error.email': '邮箱格式不正确',
-  'excel.error.username': '登录名不合法',
+  'excel.error.username': '登录名需以字母开头，3~32 位字母、数字、点、下划线或连字符',
   'excel.error.enum': '{field}取值无效',
   'excel.error.duplicate': '登录名与文件中其它行重复',
   'excel.error.exists': '登录名已存在',

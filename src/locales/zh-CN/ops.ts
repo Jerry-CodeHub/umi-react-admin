@@ -65,6 +65,8 @@ export default {
   'tickets.step.accepted': '验收签字',
   'tickets.signedBy': '{name} 签字',
   'tickets.moveTo': '流转到',
+  'tickets.createdAgo': '{time}创建',
+  'tickets.resolvedAgo': '{time}完成',
   'tickets.signed': '已验收签字',
   'spectrum.coverage': '监测覆盖',
   'spectrum.keyBands': '重点频段',

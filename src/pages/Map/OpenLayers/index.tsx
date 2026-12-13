@@ -165,7 +165,7 @@ export default function OpenLayersPage() {
       <CoordinatePrecisionNotice devices={devices} />
       <Card styles={{ body: { padding: 0 } }}>
         <div
-          className={`relative h-[calc(100vh-280px)] min-h-[480px] overflow-hidden rounded-lg${dark ? ' ol-dark' : ''}`}
+          className={`ol-skin relative h-[calc(100vh-280px)] min-h-[480px] overflow-hidden rounded-lg${dark ? ' ol-dark' : ''}`}
         >
           <div ref={containerRef} className="absolute inset-0" />
           <div className="absolute top-3 right-3 z-10">

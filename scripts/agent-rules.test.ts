@@ -161,9 +161,14 @@ describe('演示数据', () => {
     const recorded: { storeVersion: number; sha256: string } = JSON.parse(read('src/demo/dataset-fingerprint.json'));
     // 生成器按本地日历播种：固定时区，指纹才与运行机器无关
     const tz = process.env.TZ;
-    process.env.TZ = 'Asia/Shanghai';
-    const dataset = JSON.stringify(generateDataset({ now: new Date(Date.UTC(2026, 8, 23, 12, 15)) }));
-    process.env.TZ = tz;
+    let dataset: string;
+    try {
+      process.env.TZ = 'Asia/Shanghai';
+      dataset = JSON.stringify(generateDataset({ now: new Date(Date.UTC(2026, 8, 23, 12, 15)) }));
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
     const sha256 = createHash('sha256').update(dataset).digest('hex');
     const hint = `生成器输出已变：把 STORE_VERSION 加一（在 src/demo/store.ts 头注释里补一段 v<新版本> 说明改了什么），并把 dataset-fingerprint.json 改成 { "storeVersion": ${STORE_VERSION + (recorded.storeVersion === STORE_VERSION ? 1 : 0)}, "sha256": "${sha256}" }`;
     if (recorded.storeVersion !== STORE_VERSION || recorded.sha256 !== sha256) throw new Error(hint);

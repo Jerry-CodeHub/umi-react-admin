@@ -17,12 +17,10 @@ import { generateDataset, type Dataset, type DemoLocale } from './generate';
 
 export const STORE_VERSION = 4;
 export const STORE_KEY = `umi-react-admin:demo-store:v${STORE_VERSION}`;
-/** 历史版本遗留的存储键（加载时顺手清理） */
-const LEGACY_KEYS = [
+/** 历史版本遗留的存储键（加载时顺手清理）；旧版本键由 STORE_VERSION 推出，升级时不必手动补 */
+export const LEGACY_KEYS = [
   'umi-react-admin-demo-users',
-  'umi-react-admin:demo-store:v1',
-  'umi-react-admin:demo-store:v2',
-  'umi-react-admin:demo-store:v3',
+  ...Array.from({ length: STORE_VERSION - 1 }, (_, i) => `umi-react-admin:demo-store:v${i + 1}`),
 ];
 
 export type CollectionName = 'users' | 'roles' | 'tickets' | 'alarms' | 'logs' | 'events';

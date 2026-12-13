@@ -221,6 +221,20 @@ export default defineConfig(
     rules: { 'local/no-cjk-literal': 'error' },
   },
   {
+    // 列表页（ProTable）不写死 scroll.x：宽屏会出横向滚动、固定列盖住数据列；用 useResponsiveTable（max-content）
+    files: ['src/pages/**/*.tsx'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "JSXOpeningElement[name.name=/^ProTable$/] JSXAttribute[name.name='scroll'] Property[key.name='x'][value.type='Literal']",
+          message: '列表页表格用 useResponsiveTable() 的 scroll（x: max-content），不要写死像素宽度',
+        },
+      ],
+    },
+  },
+  {
     // vitest 规则只作用于单元测试；e2e/ 下是 Playwright 用例（API 不同）
     files: ['**/*.{test,spec}.{ts,tsx,js,jsx}'],
     ignores: ['e2e/**'],

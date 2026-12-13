@@ -4,6 +4,7 @@ import UserAvatar from '@/components/UserAvatar';
 import { LOG_ACTION_KEYS } from '@/constants/enums';
 import type { PresetColor } from '@/constants/semantic';
 import { useEnums } from '@/hooks/useEnums';
+import { useResponsiveTable } from '@/hooks/useResponsiveTable';
 import { listLogs } from '@/services/system';
 import type { LogAction, OperationLog } from '@/services/types';
 import { formatDateTime, fromNow } from '@/utils/format';
@@ -39,6 +40,7 @@ export default function Logs() {
   const intl = useIntl();
   const t = (id: string) => intl.formatMessage({ id });
   const enums = useEnums();
+  const table = useResponsiveTable();
 
   const columns: ProColumns<OperationLog>[] = [
     {
@@ -99,7 +101,7 @@ export default function Logs() {
       <ProTable<OperationLog>
         rowKey="id"
         columns={columns}
-        scroll={{ x: 1000 }}
+        scroll={table.scroll}
         search={{ labelWidth: 'auto' }}
         pagination={{ defaultPageSize: 20, showSizeChanger: true }}
         request={async (params) => {

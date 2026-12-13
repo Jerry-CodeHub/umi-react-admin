@@ -592,7 +592,8 @@ describe('发布产线的扫描接入（F4：Docker 与 Vercel）', { timeout: 3
     expect(vercel.outputDirectory).toBe('dist');
     const commands = vercel.buildCommand.split('&&').map((command) => command.trim());
     expect(commands).toHaveLength(2);
-    expect(commands[0]).toContain('build');
+    // 公开演示：与 Cloudflare Pages 同样用 build:demo。普通 build 是真实模式，没有同源 API 会在 config 阶段直接失败。
+    expect(commands[0]).toBe('pnpm run build:demo');
     expect(commands[1]).toBe('node scripts/check-dist-secrets.mjs dist');
   });
 });

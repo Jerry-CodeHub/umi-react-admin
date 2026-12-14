@@ -1,10 +1,12 @@
 import DemoPage from '@/components/DemoPage';
+import SavedViews from '@/components/SavedViews';
 import SemanticTag from '@/components/SemanticTag';
 import UserAvatar from '@/components/UserAvatar';
 import { LOG_ACTION_KEYS } from '@/constants/enums';
 import type { PresetColor } from '@/constants/semantic';
 import { useEnums } from '@/hooks/useEnums';
 import { useResponsiveTable } from '@/hooks/useResponsiveTable';
+import { useUrlFilters } from '@/hooks/useUrlFilters';
 import { listLogs } from '@/services/system';
 import type { LogAction, OperationLog } from '@/services/types';
 import { formatDateTime, fromNow } from '@/utils/format';
@@ -41,7 +43,12 @@ export default function Logs() {
   const intl = useIntl();
   const t = (id: string) => intl.formatMessage({ id });
   const enums = useEnums();
-  const table = useResponsiveTable();
+  const table = useResponsiveTable('logs');
+  const filters = useUrlFilters({
+    keys: ['keyword', 'action', 'result'],
+    rangeKeys: ['createdAt'],
+    fieldOrder: ['keyword', 'createdAt', 'action', 'result'],
+  });
 
   const columns: ProColumns<OperationLog>[] = [
     {
@@ -102,8 +109,12 @@ export default function Logs() {
       <ProTable<OperationLog>
         rowKey="id"
         columns={columns}
+        {...filters.tableProps}
         scroll={table.scroll}
-        search={{ labelWidth: 'auto' }}
+        sticky={table.sticky}
+        columnsState={table.columnsState}
+        {...table.density}
+        toolBarRender={() => [<SavedViews key="views" pageKey="logs" />]}
         pagination={table.pagination}
         request={async (params) => {
           const page = await listLogs(params);

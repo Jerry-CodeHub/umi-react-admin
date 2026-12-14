@@ -557,3 +557,65 @@ describe('F09 时钟推进与补丁保留', () => {
     expect(storage.data.has(STORE_KEY)).toBe(false);
   });
 });
+
+// ------------------------------------------------ 处置撤销（2026-12 走查：处置后没有「撤销」）
+
+describe('告警处置可在时限内撤销', () => {
+  it('标记恢复 / 误报关闭后撤销：回到活动、恢复时间清空，并记操作日志', () => {
+    const token = loginAs('operator').token;
+    const id = SCENARIO_IDS.falsePositiveAlarm;
+    call('POST', `/api/v1/alarms/${id}/handle`, { token, body: { action: 'falsePositive' } });
+    expect(alarm(id)!.status).toBe('falsePositive');
+    const res = call('POST', `/api/v1/alarms/${id}/undo`, { token });
+    expect(res.body.success).toBe(true);
+    expect(alarm(id)!.status).toBe('active');
+    expect(alarm(id)!.recoveredAt).toBeUndefined();
+    expect(data().logs[0]).toMatchObject({ action: 'alarmUndo', target: id });
+    // 撤销后的告警可以再次处置
+    expect(call('POST', `/api/v1/alarms/${id}/handle`, { token, body: { action: 'recover' } }).body.success).toBe(true);
+  });
+
+  it('转工单后撤销：工单还没开工时一并删除工单', () => {
+    const token = loginAs('operator').token;
+    const id = SCENARIO_IDS.multiAlarm1;
+    const handled = call('POST', `/api/v1/alarms/${id}/handle`, { token, body: { action: 'ticket' } }).body
+      .data as Alarm;
+    const ticketId = handled.ticketId!;
+    expect(ticket(ticketId)).toBeTruthy();
+    expect(call('POST', `/api/v1/alarms/${id}/undo`, { token }).body.success).toBe(true);
+    expect(alarm(id)).toMatchObject({ status: 'active' });
+    expect(alarm(id)!.ticketId).toBeUndefined();
+    expect(ticket(ticketId)).toBeUndefined();
+  });
+
+  it('工单已开工就不能撤销转工单，工单保留', () => {
+    const token = loginAs('operator').token;
+    const id = SCENARIO_IDS.multiAlarm1;
+    const ticketId = (
+      call('POST', `/api/v1/alarms/${id}/handle`, { token, body: { action: 'ticket' } }).body.data as Alarm
+    ).ticketId!;
+    call('PUT', `/api/v1/tickets/${ticketId}`, { token, body: { status: 'doing' } });
+    expect(call('POST', `/api/v1/alarms/${id}/undo`, { token }).status).toBe(409);
+    expect(ticket(ticketId)!.status).toBe('doing');
+    expect(alarm(id)!.status).toBe('ticketed');
+  });
+
+  it('超过 10 分钟不能撤销，返回 409', () => {
+    const token = loginAs('operator').token;
+    const id = SCENARIO_IDS.falsePositiveAlarm;
+    call('POST', `/api/v1/alarms/${id}/handle`, { token, body: { action: 'recover' } });
+    mutableNow = new Date(mutableNow.getTime() + 11 * 60 * 1000);
+    const res = call('POST', `/api/v1/alarms/${id}/undo`, { token });
+    expect(res.status).toBe(409);
+    expect(alarm(id)!.status).toBe('recovered');
+  });
+
+  it('活动告警与没有撤销权限的账号都不能撤销', () => {
+    const operator = loginAs('operator').token;
+    const id = SCENARIO_IDS.multiAlarm2;
+    expect(call('POST', `/api/v1/alarms/${id}/undo`, { token: operator }).status).toBe(409);
+    call('POST', `/api/v1/alarms/${id}/handle`, { token: operator, body: { action: 'recover' } });
+    expect(call('POST', `/api/v1/alarms/${id}/undo`, { token: loginAs('guest').token }).status).toBe(403);
+    expect(alarm(id)!.status).toBe('recovered');
+  });
+});

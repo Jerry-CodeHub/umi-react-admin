@@ -1,10 +1,11 @@
+import RelativeTime from '@/components/RelativeTime';
 import UserAvatar from '@/components/UserAvatar';
 import { USER_STATUS_BADGE } from '@/constants/semantic';
 import { useApi } from '@/hooks/useApi';
 import { useEnums } from '@/hooks/useEnums';
 import type { User } from '@/services/types';
 import { listUserLogs } from '@/services/users';
-import { formatDateTime, fromNow } from '@/utils/format';
+import { formatDateTime } from '@/utils/format';
 import { useIntl } from '@umijs/max';
 import { Badge, Button, Descriptions, Drawer, Empty, Result, Skeleton, Tag, Timeline, Typography } from 'antd';
 
@@ -73,7 +74,7 @@ export default function UserDrawer({ user, onClose }: { user?: User; onClose: ()
                         <span>{enums.label('logAction', log.action)}</span>
                         {log.target && <Typography.Text type="secondary"> · {log.target}</Typography.Text>}
                         <div className="text-xs opacity-60">
-                          {fromNow(log.createdAt, intl.locale)} · {log.ip}
+                          <RelativeTime value={log.createdAt} /> · {log.ip}
                         </div>
                       </div>
                     ),

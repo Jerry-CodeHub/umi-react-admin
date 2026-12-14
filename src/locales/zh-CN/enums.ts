@@ -63,6 +63,7 @@ export default {
   'logAction.userDisable': '停用用户',
   'logAction.userDelete': '删除用户',
   'logAction.alarmHandle': '处置告警',
+  'logAction.alarmUndo': '撤销告警处置',
   'logAction.ticketAssign': '派发工单',
   'logAction.ticketClose': '完成工单',
   'logAction.reportExport': '导出报表',

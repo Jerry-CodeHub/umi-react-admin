@@ -1,6 +1,6 @@
+import RelativeTime from '@/components/RelativeTime';
 import { useChartTheme } from '@/hooks/useChartTheme';
 import type { DashboardOverview } from '@/services/types';
-import { fromNow } from '@/utils/format';
 import { Link, useIntl } from '@umijs/max';
 import { Timeline, Typography } from 'antd';
 
@@ -45,7 +45,7 @@ export default function Activities({ data }: { data: DashboardOverview['activiti
               <Link to={href(item)}>{describe(item)}</Link>
             </div>
             <Typography.Text type="secondary" className="text-xs">
-              {fromNow(item.at, intl.locale)}
+              <RelativeTime value={item.at} />
             </Typography.Text>
           </div>
         ),

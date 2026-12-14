@@ -71,6 +71,7 @@
 | `GET /api/v1/devices`、`/all`、`/:id` | `ops.device.view`；精确经纬度另需 `ops.device.coordinate.view`（缺失时服务端把坐标粗化到 0.1° 格网并标 `coordinatePrecision: 'coarse'`） |
 | `GET /api/v1/alarms` | `ops.alarm.view` |
 | `POST /api/v1/alarms/:id/handle`（转工单 / 标记已恢复 / 误报关闭） | `ops.alarm.handle` |
+| `POST /api/v1/alarms/:id/undo`（处置后 10 分钟内撤销，转工单须尚未开工） | `ops.alarm.handle` |
 | `GET /api/v1/tickets`、`GET /api/v1/tickets/:id` | `ops.ticket.view` |
 | `PUT /api/v1/tickets/:id` | 基线 `ops.ticket.view` + 按动作区分：流转到「待处理」或从「已完成」离开（退回）→ `ops.ticket.assign`；开工（处理中）/ 完成 → `ops.ticket.close`；改派处理人 → `ops.ticket.assign` |
 | `POST /api/v1/tickets/:id/rework`（返工） | `ops.ticket.assign` |

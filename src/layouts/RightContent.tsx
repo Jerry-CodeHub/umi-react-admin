@@ -1,5 +1,6 @@
 import { OPEN_COMMAND_PALETTE_EVENT } from '@/components/CommandPalette';
 import { OPEN_TOUR_EVENT } from '@/components/GuideTour';
+import { OPEN_SHORTCUTS_EVENT } from '@/components/KeyboardShortcuts';
 import { REPO_URL } from '@/constants/repo';
 import { DEMO_MODE } from '@/demo/mode';
 import { useThemeMode } from '@/hooks/useThemeMode';
@@ -12,6 +13,7 @@ import {
   DownOutlined,
   FieldTimeOutlined,
   GithubOutlined,
+  KeyOutlined,
   LogoutOutlined,
   MoonOutlined,
   PlayCircleOutlined,
@@ -123,6 +125,17 @@ const RightContent = () => {
         : []),
       // 导览是帮助入口；指南针留给「地图」菜单，避免同一图标两种含义
       { key: 'tour', icon: <QuestionCircleOutlined />, label: t('tour.menu') },
+      // 快捷键说明的入口：? 本身不可发现，菜单里放一处，右侧标出按键
+      {
+        key: 'shortcuts',
+        icon: <KeyOutlined />,
+        label: (
+          <span className="flex items-center justify-between gap-6">
+            {t('shortcuts.menu')}
+            <kbd className="text-xs opacity-60">?</kbd>
+          </span>
+        ),
+      },
       { type: 'divider' as const },
       { key: 'logout', icon: <LogoutOutlined />, label: t('header.logout') },
     ],
@@ -131,6 +144,7 @@ const RightContent = () => {
       else if (key === 'scenarioEnter') handleScenario('enter');
       else if (key === 'scenarioExit') handleScenario('exit');
       else if (key === 'tour') window.dispatchEvent(new Event(OPEN_TOUR_EVENT));
+      else if (key === 'shortcuts') window.dispatchEvent(new Event(OPEN_SHORTCUTS_EVENT));
       else handleLogout();
     },
   };

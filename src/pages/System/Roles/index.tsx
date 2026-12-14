@@ -1,10 +1,10 @@
 import DemoPage from '@/components/DemoPage';
+import RelativeTime from '@/components/RelativeTime';
 import { PERMISSION_KEYS, PERMISSION_TREE, type PermissionNode } from '@/constants/permissions';
 import { useApi } from '@/hooks/useApi';
 import { useEnums } from '@/hooks/useEnums';
 import { listRoles, resetRolePermissions, updateRolePermissions } from '@/services/system';
 import type { Role, RoleKey } from '@/services/types';
-import { fromNow } from '@/utils/format';
 import { LockOutlined, TeamOutlined } from '@ant-design/icons';
 import { history, useAccess, useIntl, useModel } from '@umijs/max';
 import {
@@ -102,6 +102,7 @@ export default function Roles() {
    * 离开页面同样会丢改动（方案 M3）：点顶栏、页签、浏览器后退时先确认。
    * history.block 在有拦截器时也会注册 beforeunload，刷新 / 关闭标签页由浏览器原生弹窗兜底。
    */
+  const [leaveConfirmed, setLeaveConfirmed] = useState(0);
   useEffect(() => {
     if (!dirty) return undefined;
     const unblock = history.block((transition) => {
@@ -114,12 +115,19 @@ export default function Roles() {
         autoFocusButton: 'cancel',
         onOk: () => {
           unblock();
+          // 只改 query 等仍停在本页的跳转：页面不卸载、dirty 不变，拦截器要重新挂上，否则之后再离开不会再问。
+          // 必须等这次跳转真正生效后再挂：浏览器后退的重试是异步的 popstate，提前挂上会把它再拦一次，
+          // 确认框反复弹出、怎么也退不出去
+          const unlisten = history.listen(() => {
+            unlisten();
+            setLeaveConfirmed((count) => count + 1);
+          });
           transition.retry();
         },
       });
     });
     return unblock;
-  }, [dirty, modal, t]);
+  }, [dirty, modal, t, leaveConfirmed]);
 
   const revert = () => {
     if (active) setChecked(active.permissions);
@@ -209,7 +217,7 @@ export default function Roles() {
             extra={
               active && (
                 <Typography.Text type="secondary" className="text-xs">
-                  {t('roles.updatedAt', { time: fromNow(active.updatedAt, intl.locale) })}
+                  <RelativeTime value={active.updatedAt} format={(time) => t('roles.updatedAt', { time })} />
                 </Typography.Text>
               )
             }

@@ -106,6 +106,7 @@ export type LogAction =
   | 'userImport'
   | 'userRoleAssign'
   | 'alarmHandle'
+  | 'alarmUndo'
   | 'ticketAssign'
   | 'ticketStart'
   | 'ticketReturn'

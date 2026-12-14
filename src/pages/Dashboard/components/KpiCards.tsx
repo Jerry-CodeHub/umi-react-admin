@@ -46,6 +46,9 @@ const KpiCard = ({ title, hint, value, footer, chart, loading, to }: KpiCardProp
   </Card>
 );
 
+/** 昨日同期低于这个数时，「较昨日」用绝对增量而不是百分比 */
+const SMALL_BASE = 20;
+
 /** 四个核心指标：在线设备、今日告警、工单时限达成率、平均响应时长 */
 export default function KpiCards({ kpi, loading }: { kpi?: DashboardOverview['kpi']; loading: boolean }) {
   const intl = useIntl();
@@ -114,9 +117,10 @@ export default function KpiCards({ kpi, loading }: { kpi?: DashboardOverview['kp
       footer: kpi && (
         <Delta
           value={alarmDiff}
-          // 昨日同期为 0 时比率无定义（此前回落成 0.0% 却配上升箭头）：改示绝对增量
+          // 基数小时比率没有意义：昨日 2 条、今日 5 条显示「▲150%」像是出了大事，实际只多了 3 条。
+          // 对标 Datadog / Stripe 的做法，小基数（含 0，比率无定义）改示绝对增量，基数够大才用百分比
           text={
-            kpi.alarmsYesterdaySamePeriod
+            kpi.alarmsYesterdaySamePeriod >= SMALL_BASE
               ? formatPercent(Math.abs(alarmDiffRatio), locale, 0)
               : formatNumber(Math.abs(alarmDiff), locale)
           }

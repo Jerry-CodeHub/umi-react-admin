@@ -1,13 +1,17 @@
+import CopyableId from '@/components/CopyableId';
 import DemoPage from '@/components/DemoPage';
+import RelativeTime from '@/components/RelativeTime';
+import SavedViews from '@/components/SavedViews';
 import SemanticTag from '@/components/SemanticTag';
 import { DEVICE_STATUS_KEYS, REGION_KEYS } from '@/constants/enums';
 import { LEVEL_COLOR } from '@/constants/semantic';
 import { useApi } from '@/hooks/useApi';
 import { useEnums } from '@/hooks/useEnums';
 import { useResponsiveTable } from '@/hooks/useResponsiveTable';
+import { mergeSearch, replaceSearch, useUrlFilters } from '@/hooks/useUrlFilters';
 import { getDevice, listDevices } from '@/services/ops';
 import type { Device } from '@/services/types';
-import { formatDateTime, fromNow } from '@/utils/format';
+import { formatDateTime } from '@/utils/format';
 import { AimOutlined, QuestionCircleOutlined } from '@ant-design/icons';
 import { ProTable, type ProColumns } from '@ant-design/pro-components';
 import { history, Link, useIntl, useLocation } from '@umijs/max';
@@ -61,7 +65,7 @@ const DeviceDrawer = ({ id, onClose }: { id?: string; onClose: () => void }) => 
             <>
               <Descriptions column={1} size="small" bordered>
                 <Descriptions.Item label={t('devices.column.device')}>
-                  {data.name} <Typography.Text type="secondary">{data.id}</Typography.Text>
+                  {data.name} <CopyableId id={data.id} />
                 </Descriptions.Item>
                 <Descriptions.Item label={t('alarms.column.location')}>
                   {enums.label('region', data.region)} · {data.city}
@@ -118,7 +122,7 @@ const DeviceDrawer = ({ id, onClose }: { id?: string; onClose: () => void }) => 
                           · {enums.label('alarmStatus', alarm.status)}
                         </Typography.Text>
                       </span>
-                      <Typography.Text type="secondary">{fromNow(alarm.occurredAt, intl.locale)}</Typography.Text>
+                      <RelativeTime value={alarm.occurredAt} className="shrink-0 text-(--ant-color-text-secondary)" />
                     </div>
                   )}
                 />
@@ -139,13 +143,24 @@ export default function Devices() {
   const { token } = theme.useToken();
   const enums = useEnums();
   const [viewing, setViewing] = useState<string>();
-  const table = useResponsiveTable();
+  const table = useResponsiveTable('devices');
   const location = useLocation();
+  const filters = useUrlFilters({ keys: ['keyword', 'region', 'model', 'status'] });
+  /**
+   * 打开详情 = 往地址栏写 ?focus=（push，对标 Linear / GitHub 的详情面板）：浏览器后退关抽屉、
+   * 链接可以直接发给同事。抽屉的开关仍由下方跟随 location.search 的 effect 统一驱动。
+   * 用真实链接（<a href>）：键盘可 Tab 聚焦、Enter 打开；Ctrl/⌘+点击在新标签页打开同一台设备
+   */
+  const deviceTo = (id: string) => ({
+    pathname: location.pathname,
+    search: mergeSearch(location.search, { focus: id }, ['focus']),
+  });
   // 深链接（告警中心、地图站点卡 → 设备详情）：?focus=DEV-… 直接打开该设备的详情抽屉。
-  // 跟随 location.search：已在本页时再从别处跳来（只变 query）也要生效
+  // 跟随 location.search：已在本页时再从别处跳来（只变 query）也要生效；
+  // 浏览器后退到不带 focus 的地址时一并关掉抽屉，不留着上一台设备
   useEffect(() => {
     const focus = new URLSearchParams(location.search).get('focus');
-    if (focus) setViewing(focus);
+    setViewing(focus || undefined);
   }, [location.search]);
 
   const columns: ProColumns<Device>[] = [
@@ -161,12 +176,12 @@ export default function Devices() {
       search: false,
       width: 180,
       render: (_, device) => (
-        <Typography.Link onClick={() => setViewing(device.id)}>
-          <span className="block">{device.name}</span>
-          <Typography.Text type="secondary" className="text-xs">
-            {device.id}
-          </Typography.Text>
-        </Typography.Link>
+        <div>
+          <Link className="block" to={deviceTo(device.id)}>
+            {device.name}
+          </Link>
+          <CopyableId id={device.id} className="text-xs" />
+        </div>
       ),
     },
     // 大区只作筛选项；表格里与城市合并成一列「位置」（与告警中心一致），省出一列宽度
@@ -243,11 +258,7 @@ export default function Devices() {
       search: false,
       sorter: true,
       width: 120,
-      render: (_, device) => (
-        <Tooltip title={formatDateTime(device.lastHeartbeatAt, 'YYYY-MM-DD HH:mm:ss')}>
-          {fromNow(device.lastHeartbeatAt, intl.locale)}
-        </Tooltip>
-      ),
+      render: (_, device) => <RelativeTime value={device.lastHeartbeatAt} />,
     },
     { title: t('devices.column.firmware'), dataIndex: 'firmware', search: false, width: 90, responsive: ['xxl'] },
   ];
@@ -256,9 +267,13 @@ export default function Devices() {
     <DemoPage descriptionId="page.devices.desc" source="src/pages/Ops/Devices/index.tsx">
       <ProTable<Device>
         rowKey="id"
+        {...filters.tableProps}
         columns={columns}
         scroll={table.scroll}
-        search={{ labelWidth: 'auto' }}
+        sticky={table.sticky}
+        columnsState={table.columnsState}
+        {...table.density}
+        toolBarRender={() => [<SavedViews key="views" pageKey="devices" />]}
         pagination={table.pagination}
         request={async (params, sort) => {
           const [sortField, order] = Object.entries(sort ?? {})[0] ?? [];
@@ -270,8 +285,9 @@ export default function Devices() {
         id={viewing}
         onClose={() => {
           setViewing(undefined);
-          // 关掉深链接打开的抽屉后把 focus 从地址栏去掉：否则刷新又会弹出来
-          if (new URLSearchParams(location.search).has('focus')) history.replace(location.pathname);
+          // 关抽屉时把 focus 从地址栏去掉（否则刷新又会弹出来），只去掉 focus，筛选条件原样保留
+          const { search } = history.location;
+          if (new URLSearchParams(search).has('focus')) replaceSearch(mergeSearch(search, {}, ['focus']));
         }}
       />
     </DemoPage>

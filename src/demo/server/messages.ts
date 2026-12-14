@@ -23,6 +23,10 @@ const MESSAGES = {
     en: 'The administrator role must keep every permission',
   },
   alarmClosed: { zh: '该告警已处置', en: 'This alarm has already been handled' },
+  undoExpired: {
+    zh: '已超过撤销时限，或后续处理已经开始，不能撤销',
+    en: 'This can no longer be undone: the time limit has passed or follow-up work has started',
+  },
   ticketNotDone: { zh: '工单完成后才能验收签字', en: 'A ticket can only be signed off after it is done' },
   ticketAccepted: {
     zh: '该工单已有生效验收，返工后才能重新验收',

@@ -39,6 +39,7 @@ export const LOG_ACTION_KEYS: LogAction[] = [
   'userImport',
   'userRoleAssign',
   'alarmHandle',
+  'alarmUndo',
   'ticketAssign',
   'ticketStart',
   'ticketReturn',

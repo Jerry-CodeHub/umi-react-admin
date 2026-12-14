@@ -1,6 +1,7 @@
 import DemoPage from '@/components/DemoPage';
 import { EVENT_TYPE_KEYS } from '@/constants/enums';
 import { useChartTheme } from '@/hooks/useChartTheme';
+import { useDiscardGuard } from '@/hooks/useDiscardGuard';
 import { useEnums } from '@/hooks/useEnums';
 import { createEvent, deleteEvent, listEvents, updateEvent } from '@/services/events';
 import type { CalendarEvent, EventType } from '@/services/types';
@@ -82,9 +83,11 @@ const EVENT_DOT_DARK: Record<EventType, string> = {
 /** 新建 / 编辑弹窗里的时间段；有 id 即编辑已有日程。全天日程的 end 沿用 FullCalendar 的开区间（结束日次日 0 点） */
 type Draft = { id?: string; start: string; end: string; allDay: boolean };
 
+// 存本地 0 点的 ISO（与种子数据、拖动改期一致）。此前存「2026-12-15」这种纯日期，接口按 UTC 0 点解析，
+// 在东八区等时区会落到前一天，日视图里刚建的全天日程查不出来
 const toAllDay = (start: dayjs.Dayjs, lastDay: dayjs.Dayjs) => ({
-  start: start.format('YYYY-MM-DD'),
-  end: lastDay.startOf('day').add(1, 'day').format('YYYY-MM-DD'),
+  start: start.startOf('day').toISOString(),
+  end: lastDay.startOf('day').add(1, 'day').toISOString(),
 });
 
 /** 「接下来」独立向前查询的天数 */
@@ -114,6 +117,22 @@ export default function Calendar() {
   const [version, setVersion] = useState(0);
   const [weekends, setWeekends] = useState(true);
   const [draft, setDraft] = useState<Draft>();
+  const [form] = Form.useForm<{ title: string; type: EventType }>();
+  /** 打开弹窗时的时间段：关闭前与当前 draft 比较，改过时间也算未保存（时间不在 Form 字段里） */
+  const draftOrigin = useRef<Draft>(undefined);
+  const openDraft = (next: Draft) => {
+    draftOrigin.current = next;
+    setDraft(next);
+  };
+  const guardDiscard = useDiscardGuard();
+  const closeDraft = () => {
+    const origin = draftOrigin.current;
+    const timeChanged =
+      !!draft &&
+      !!origin &&
+      (draft.start !== origin.start || draft.end !== origin.end || draft.allDay !== origin.allDay);
+    guardDiscard(form.isFieldsTouched() || timeChanged, () => setDraft(undefined));
+  };
   const [viewing, setViewing] = useState<EventApi>();
   // 手机上月视图一格只放得下两个字：默认改用按周列表。initialView 只在挂载时读取一次，
   // 所以用同步的 matchMedia 判断（Grid.useBreakpoint 首帧还是空对象）；工具栏则随断点实时切换
@@ -129,7 +148,6 @@ export default function Calendar() {
   const calendarRef = useRef<CalendarRef>(null);
   // 从「接下来」点开的日程：先把日历翻到那一天，事件拉取完成（eventsSet）后再打开详情
   const pendingOpen = useRef<string>(undefined);
-  const [form] = Form.useForm<{ title: string; type: EventType }>();
 
   /** 色点颜色：浅色主题与事件块同色，深色主题换亮档（见 EVENT_DOT_DARK） */
   const dotColor = useCallback(
@@ -186,14 +204,18 @@ export default function Calendar() {
   const handleSelect = (info: DateSelectInfo) => {
     info.view.calendar.unselect();
     form.setFieldsValue({ title: '', type: 'inspection' });
-    setDraft({ start: info.startStr, end: info.endStr, allDay: info.allDay });
+    openDraft(
+      info.allDay
+        ? { allDay: true, ...toAllDay(dayjs(info.start), dayjs(info.end).subtract(1, 'day')) }
+        : { start: info.startStr, end: info.endStr, allDay: false },
+    );
   };
 
   /** 常驻的新建入口（审计 U03：手机上框选手势不易发现）：默认下一个整点起 1 小时 */
   const openCreate = () => {
     form.setFieldsValue({ title: '', type: 'inspection' });
     const start = dayjs().startOf('hour').add(1, 'hour');
-    setDraft({ start: start.toISOString(), end: start.add(1, 'hour').toISOString(), allDay: false });
+    openDraft({ start: start.toISOString(), end: start.add(1, 'hour').toISOString(), allDay: false });
   };
 
   /** 详情里的「编辑」：此前只能删除或拖动改期，改不了标题、类型，也没法精确到分钟 */
@@ -202,7 +224,7 @@ export default function Calendar() {
     const start = dayjs(viewing.start);
     const end = viewing.end ? dayjs(viewing.end) : start.add(1, viewing.allDay ? 'day' : 'hour');
     form.setFieldsValue({ title: viewing.title, type: viewing.extendedProps.type as EventType });
-    setDraft(
+    openDraft(
       viewing.allDay
         ? { id: viewing.id, allDay: true, ...toAllDay(start, end.subtract(1, 'day')) }
         : { id: viewing.id, allDay: false, start: start.toISOString(), end: end.toISOString() },
@@ -215,7 +237,7 @@ export default function Calendar() {
     if (!draft) return;
     const start = dayjs(draft.start);
     if (allDay) {
-      const last = draft.allDay ? dayjs(draft.end).subtract(1, 'day') : dayjs(draft.end).subtract(1, 'minute');
+      const last = draft.allDay ? dayjs(draft.end).subtract(1, 'day') : dayjs(draft.end).subtract(1, 'millisecond');
       setDraft({ ...draft, allDay: true, ...toAllDay(start, last.isBefore(start) ? start : last) });
     } else {
       const from = start.startOf('day').hour(9);
@@ -274,6 +296,7 @@ export default function Calendar() {
     api.gotoDate(event.start);
     const loaded = api.getEventById(event.id);
     if (loaded) {
+      pendingOpen.current = undefined;
       setViewing(loaded);
     } else {
       pendingOpen.current = event.id;
@@ -291,7 +314,11 @@ export default function Calendar() {
   };
 
   /** 点击日程先看详情（此前一点就弹「确认删除」，查看和删除混在一起） */
-  const handleClick = ({ event }: EventClickInfo) => setViewing(event);
+  const handleClick = ({ event }: EventClickInfo) => {
+    // 先点了「接下来」里还没加载的日程、又直接点了日历里的另一条：不再在下次加载时弹出前一条
+    pendingOpen.current = undefined;
+    setViewing(event);
+  };
 
   const handleDelete = async () => {
     if (!viewing) return;
@@ -451,7 +478,7 @@ export default function Calendar() {
         title={t(draft?.id ? 'calendar.editEvent' : 'calendar.newEvent')}
         open={!!draft}
         onOk={handleCreateSafe}
-        onCancel={() => setDraft(undefined)}
+        onCancel={closeDraft}
         destroyOnHidden
       >
         <Form form={form} layout="vertical" preserve={false}>

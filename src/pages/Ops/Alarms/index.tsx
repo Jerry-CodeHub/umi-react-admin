@@ -1,19 +1,24 @@
+import CopyableId from '@/components/CopyableId';
 import DemoPage from '@/components/DemoPage';
+import MeasureRowSafeTitle from '@/components/MeasureRowSafeTitle';
+import RelativeTime from '@/components/RelativeTime';
+import SavedViews from '@/components/SavedViews';
 import SemanticTag from '@/components/SemanticTag';
 import { ALARM_LEVEL_KEYS, ALARM_STATUS_KEYS, ALARM_TYPE_KEYS, REGION_KEYS } from '@/constants/enums';
 import { LEVEL_COLOR } from '@/constants/semantic';
 import { useEnums } from '@/hooks/useEnums';
 import { useResponsiveTable } from '@/hooks/useResponsiveTable';
-import { handleAlarm, listAlarms } from '@/services/ops';
+import { useUndoToast } from '@/hooks/useUndoToast';
+import { mergeSearch, replaceSearch, useUrlFilters } from '@/hooks/useUrlFilters';
+import { handleAlarm, listAlarms, undoAlarm } from '@/services/ops';
 import type { Alarm, AlarmHandleAction } from '@/services/types';
 import { humanizeDuration } from '@/utils/duration';
-import { formatDateTime, fromNow } from '@/utils/format';
 import { nowMs } from '@/utils/now';
 import { DownOutlined } from '@ant-design/icons';
-import { ProTable, type ActionType, type ProColumns, type ProFormInstance } from '@ant-design/pro-components';
-import { Link, useAccess, useIntl, useLocation } from '@umijs/max';
-import { App, Badge, Button, Dropdown, Switch, Tooltip, Typography } from 'antd';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { ProTable, type ActionType, type ProColumns } from '@ant-design/pro-components';
+import { history, Link, useAccess, useIntl, useLocation } from '@umijs/max';
+import { App, Badge, Button, Dropdown, Space, Switch } from 'antd';
+import { useEffect, useRef, useState } from 'react';
 
 const ACTIONS: AlarmHandleAction[] = ['ticket', 'recover', 'falsePositive'];
 
@@ -25,15 +30,29 @@ export default function Alarms() {
   const intl = useIntl();
   const t = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const enums = useEnums();
-  const table = useResponsiveTable();
+  const table = useResponsiveTable('alarms');
   const { message, modal } = App.useApp();
   const access = useAccess();
-  const location = useLocation();
   const actionRef = useRef<ActionType>(undefined);
-  const formRef = useRef<ProFormInstance>(undefined);
-  // 深链接可带初始筛选（工作台动态/演示脚本跳转）：?keyword=ALM-…&unrecovered=1。
-  // 用 useMemo 跟随 location.search：同路由跳转（只变 query）不会重挂载组件，也要能生效
-  const urlQuery = useMemo(() => new URLSearchParams(location.search), [location.search]);
+  const activeOnlyRef = useRef(true);
+  // 筛选条件进地址栏：刷新、分享链接、从设备详情后退都回到同一视图（对标 GitHub Issues / Linear 的可分享视图）
+  const filters = useUrlFilters({
+    keys: ['keyword', 'level', 'type', 'region', 'status'],
+    rangeKeys: ['occurredAt'],
+    fieldOrder: ['keyword', 'level', 'type', 'region', 'occurredAt', 'status'],
+    // 「只看未恢复」没写进地址时按有无编号推断默认值。查询后若开关与推断不符（如默认开着时搜了编号），
+    // 把实际值写进地址，否则刷新后开关会自己变、结果跟着变
+    onWrite: () => {
+      const query = new URLSearchParams(history.location.search);
+      const implicit = !query.get('keyword');
+      const value: Record<string, string> =
+        activeOnlyRef.current === implicit ? {} : { unrecovered: activeOnlyRef.current ? '1' : '0' };
+      const next = mergeSearch(history.location.search, value, ['unrecovered']);
+      if (next !== history.location.search) replaceSearch(next);
+    },
+  });
+  // 深链接可带初始筛选（工作台动态 / 演示脚本跳转）：?keyword=ALM-…&unrecovered=1。
+  // 地址里的筛选由 useUrlFilters 统一回填（含同路由只变 query 的跳转），这里不再单独轮询表单
   // 值班最常看的是「还没恢复的」：默认打开。按编号深链接（?keyword=ALM-…）进来时要能看到已恢复的那条，
   // 默认关闭；?unrecovered=1 / 0 显式指定时以它为准
   const [activeOnly, setActiveOnly] = useState(() => {
@@ -42,31 +61,61 @@ export default function Alarms() {
     if (explicit === '1' || explicit === '0') return explicit === '1';
     return !query.get('keyword');
   });
+  activeOnlyRef.current = activeOnly;
   const canHandle = access.permission('ops.alarm.handle');
-
+  // 地址里的 ?unrecovered= 变了（切换已保存视图、浏览器前进后退）时开关跟着变，表格按新的参数重新查询
+  const { search } = useLocation();
   useEffect(() => {
-    const keyword = urlQuery.get('keyword');
-    if (!keyword) return undefined;
-    // actionRef.reload() 只会沿用上一次提交的参数（不吃表单当前值），要走一次真正的提交才能
-    // 把关键字带上。formRef 在 ProTable 挂载后才可用：轮询到它就绪再填值提交（不依赖固定延时）
-    let tries = 0;
-    const timer = setInterval(() => {
-      tries += 1;
-      if (formRef.current) {
-        formRef.current.setFieldsValue({ keyword });
-        formRef.current.submit();
-        clearInterval(timer);
-      } else if (tries > 50) {
-        clearInterval(timer);
-      }
-    }, 100);
-    return () => clearInterval(timer);
-  }, [urlQuery]);
+    const explicit = new URLSearchParams(search).get('unrecovered');
+    if (explicit === '1' || explicit === '0') setActiveOnly(explicit === '1');
+  }, [search]);
+  const showUndo = useUndoToast();
+
+  // 「只看未恢复」也是视图的一部分：写进地址栏，分享出去的链接与自己看到的一致
+  const toggleActiveOnly = (checked: boolean) => {
+    setActiveOnly(checked);
+    replaceSearch(mergeSearch(history.location.search, { unrecovered: checked ? '1' : '0' }, ['unrecovered']));
+  };
+
+  /** 撤销一批处置：逐条调用撤销接口，汇总结果（超时限 / 已开工的会失败，单独报数） */
+  const undoMany = async (ids: string[]) => {
+    // 静默逐条请求、统一汇总：否则十几条超时限的撤销会弹十几个一样的错误提示
+    const results = await Promise.allSettled(ids.map((id) => undoAlarm(id, { quiet: true })));
+    const failed = results.filter((result) => result.status === 'rejected').length;
+    if (failed) message.warning(t('alarms.undoPartial', { done: ids.length - failed, failed }));
+    else message.success(t('common.undone'));
+    actionRef.current?.reload();
+  };
+
+  /**
+   * 批量处置（对标 PagerDuty / Datadog 的多选 Acknowledge / Resolve）：同一台设备抖动、
+   * 一次停电往往打出一串告警，此前只能逐行点「处置 ▾」。逐条调用处置接口，汇总成功 / 失败条数
+   */
+  const runBatch = async (ids: string[], action: AlarmHandleAction, clear: () => void) => {
+    const results = await Promise.allSettled(ids.map((id) => handleAlarm(id, action)));
+    const handled = ids.filter((_, index) => results[index].status === 'fulfilled');
+    const failed = ids.length - handled.length;
+    clear();
+    actionRef.current?.reload();
+    if (!handled.length) {
+      message.warning(t('alarms.batchPartial', { done: 0, failed }));
+      return;
+    }
+    // 成功的那部分可以撤销：手滑点错「误报关闭」或选多了，不用再一条条去找回来
+    const content = failed
+      ? t('alarms.batchPartial', { done: handled.length, failed })
+      : t('alarms.batchDone', { count: handled.length });
+    showUndo(content, () => undoMany(handled));
+  };
 
   const handle = async (alarm: Alarm, action: AlarmHandleAction) => {
     await handleAlarm(alarm.id, action);
-    message.success(t('alarms.handled'));
     actionRef.current?.reload();
+    showUndo(t('alarms.handled'), async () => {
+      await undoAlarm(alarm.id);
+      message.success(t('common.undone'));
+      actionRef.current?.reload();
+    });
   };
 
   /** 误报关闭会让告警直接离开「未恢复」池、不派生工单，先确认；转工单 / 标记恢复是常规处置，直接执行 */
@@ -121,9 +170,7 @@ export default function Alarms() {
           <Link to={`/ops/devices?focus=${encodeURIComponent(alarm.deviceId)}`} className="block">
             {alarm.deviceName}
           </Link>
-          <Typography.Text type="secondary" className="text-xs">
-            {alarm.id}
-          </Typography.Text>
+          <CopyableId id={alarm.id} className="text-xs" />
         </div>
       ),
     },
@@ -143,9 +190,8 @@ export default function Alarms() {
       responsive: ['md'],
       search: { transform: ([from, to]: [string, string]) => ({ from, to }) },
       render: (_, alarm) => (
-        <Tooltip title={fromNow(alarm.occurredAt, intl.locale)}>
-          {formatDateTime(alarm.occurredAt, 'MM-DD HH:mm:ss')}
-        </Tooltip>
+        // 主显示相对时间（「12 分钟前」比「12-14 09:48:03」更快判断新旧），悬停看精确时间
+        <RelativeTime value={alarm.occurredAt} />
       ),
     },
     {
@@ -158,10 +204,15 @@ export default function Alarms() {
         // 受控演示模式下用演示时钟算「持续中」时长（与「演示时间」口径一致）
         const end = alarm.recoveredAt ? new Date(alarm.recoveredAt).getTime() : nowMs();
         const text = humanizeDuration(end - new Date(alarm.occurredAt).getTime(), t);
+        // 持续中不再整列标橙：打开「只看未恢复」时每一行都是持续中，满屏橙字等于没有强调。
+        // 状态列的红点已经表达「未恢复」，这里只用一个脉动小点提示时长仍在增长
         return alarmRecovered(alarm) ? (
           text
         ) : (
-          <Typography.Text type="warning">{t('alarms.ongoing', { duration: text })}</Typography.Text>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="live-dot" aria-hidden />
+            {t('alarms.ongoing', { duration: text })}
+          </span>
         );
       },
     },
@@ -232,17 +283,65 @@ export default function Alarms() {
       <ProTable<Alarm>
         rowKey="id"
         actionRef={actionRef}
-        formRef={formRef}
+        {...filters.tableProps}
         columns={columns}
         scroll={table.scroll}
-        search={{ labelWidth: 'auto' }}
+        sticky={table.sticky}
+        columnsState={table.columnsState}
+        {...table.density}
         params={{ activeOnly }}
         pagination={table.pagination}
+        rowSelection={
+          canHandle
+            ? {
+                columnTitle: (checkbox) => <MeasureRowSafeTitle>{checkbox}</MeasureRowSafeTitle>,
+                // 只有「活动」告警能处置；已恢复 / 已转单的行不进入勾选，批量操作不会撞上状态冲突
+                getCheckboxProps: (alarm) => ({ disabled: alarm.status !== 'active' }),
+              }
+            : undefined
+        }
+        tableAlertRender={({ selectedRowKeys, onCleanSelected }) => (
+          <Space size={12}>
+            <span className="tabular-nums">{t('table.selected', { count: selectedRowKeys.length })}</span>
+            <Button type="link" size="small" className="px-0" onClick={onCleanSelected}>
+              {t('table.clearSelection')}
+            </Button>
+          </Space>
+        )}
+        tableAlertOptionRender={({ selectedRowKeys, onCleanSelected }) => {
+          const ids = selectedRowKeys as string[];
+          return (
+            <Space>
+              <Button size="small" onClick={() => void runBatch(ids, 'ticket', onCleanSelected)}>
+                {t('alarms.handle.ticket')}
+              </Button>
+              <Button size="small" onClick={() => void runBatch(ids, 'recover', onCleanSelected)}>
+                {t('alarms.handle.recover')}
+              </Button>
+              <Button
+                size="small"
+                danger
+                onClick={() =>
+                  modal.confirm({
+                    title: t('alarms.batchFalsePositiveConfirm', { count: ids.length }),
+                    content: t('alarms.falsePositiveConfirmDesc'),
+                    okButtonProps: { danger: true },
+                    autoFocusButton: 'cancel',
+                    onOk: () => runBatch(ids, 'falsePositive', onCleanSelected),
+                  })
+                }
+              >
+                {t('alarms.handle.falsePositive')}
+              </Button>
+            </Space>
+          );
+        }}
         toolBarRender={() => [
+          <SavedViews key="views" pageKey="alarms" />,
           <label key="active" className="flex items-center gap-2">
             {/* 开关外侧的文字不会成为按钮的可访问名（axe button-name，critical）：button 属于 label 元素，
                 用 <label> 包裹即可建立隐式关联（antd 6 的 SwitchProps 不接受 aria-label，这也顺带让点文字可切换） */}
-            <Switch size="small" checked={activeOnly} onChange={setActiveOnly} />
+            <Switch size="small" checked={activeOnly} onChange={toggleActiveOnly} />
             {t('alarms.activeOnly')}
           </label>,
         ]}

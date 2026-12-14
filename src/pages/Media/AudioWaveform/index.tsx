@@ -84,7 +84,43 @@ export default function AudioWaveform() {
       }
     >
       <Card>
-        <div ref={containerRef} className="min-h-[140px]" />
+        {/* 波形区原来只能鼠标点按定位：补成 slider，Tab 聚焦后 ←/→ 快退快进 1 秒、Home / End 到首尾、空格播放暂停 */}
+        <div
+          ref={containerRef}
+          className="min-h-[140px] rounded"
+          role="slider"
+          tabIndex={surfer ? 0 : -1}
+          aria-label={t('audio.waveform')}
+          aria-keyshortcuts="ArrowLeft ArrowRight Home End Space"
+          aria-valuemin={0}
+          aria-valuemax={position.total}
+          aria-valuenow={position.current}
+          aria-valuetext={t('audio.position', {
+            current: position.current.toFixed(1),
+            total: position.total.toFixed(1),
+          })}
+          onKeyDown={(event) => {
+            if (!surfer) return;
+            const duration = surfer.getDuration();
+            const current = surfer.getCurrentTime();
+            if (event.key === ' ' || event.key === 'Enter') {
+              event.preventDefault();
+              void surfer.playPause();
+              return;
+            }
+            const next = {
+              ArrowLeft: current - 1,
+              ArrowDown: current - 1,
+              ArrowRight: current + 1,
+              ArrowUp: current + 1,
+              Home: 0,
+              End: duration,
+            }[event.key];
+            if (next === undefined) return;
+            event.preventDefault();
+            surfer.setTime(Math.min(Math.max(0, next), duration));
+          }}
+        />
         <div className="mt-6 flex items-center justify-between">
           <Space>
             <Button

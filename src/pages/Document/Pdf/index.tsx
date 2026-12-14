@@ -322,8 +322,9 @@ export default function Pdf() {
     urlRef.current.add(url);
     const link = document.createElement('a');
     link.href = url;
-    // 文件名带生成日期：多次下载的月报在下载目录里能区分开，不再是一串 monthly-report (1).pdf
-    link.download = `monitoring-report-${formatDateTime(Date.now(), 'YYYY-MM-DD')}.pdf`;
+    // 文件名带生成日期：多次下载的月报在下载目录里能区分开，不再是一串 monthly-report (1).pdf。
+    // 取报表自己的生成时间（与封面一致），而不是点下载的那一刻：跨零点下载时两者会差一天
+    link.download = `monitoring-report-${formatDateTime(overview?.generatedAt ?? Date.now(), 'YYYY-MM-DD')}.pdf`;
     link.click();
     setTimeout(() => {
       URL.revokeObjectURL(url);

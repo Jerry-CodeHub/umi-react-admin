@@ -96,6 +96,11 @@
   border-radius: 4px;
 }
 
+/* 指针离开地图时没有坐标，空框在暗色底图上会露出一个灰块 */
+.ol-skin .ol-mouse-position:empty {
+  display: none;
+}
+
 .ol-skin .ol-attribution {
   font-size: 11px;
 }

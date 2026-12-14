@@ -16,6 +16,7 @@ export default {
   'map.basemap.dark': 'Dark',
   'map.basemap.osm': 'Standard',
   'map.heat.label': 'Issue density heatmap',
+  'map.heat.unsupported': 'This browser has WebGL turned off, so the heatmap is unavailable.',
   'map.share.copy': 'Copy view link',
   'map.share.copied': 'Link copied: it opens this same map view',
   'map.coverage': 'Coverage radius ~{km} km, {count} other stations inside ({anomalies} with issues)',

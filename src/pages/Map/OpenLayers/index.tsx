@@ -17,7 +17,7 @@ import { listAllDevices } from '@/services/ops';
 import type { Device } from '@/services/types';
 import { AimOutlined, CloseOutlined, LinkOutlined } from '@ant-design/icons';
 import { useIntl } from '@umijs/max';
-import { App, Button, Card, Segmented, Space, Switch, theme } from 'antd';
+import { App, Button, Card, Segmented, Space, Switch, Tooltip, theme } from 'antd';
 import Feature, { type FeatureLike } from 'ol/Feature';
 import Map from 'ol/Map';
 import Overlay from 'ol/Overlay';
@@ -76,6 +76,17 @@ const FOCUS_ZOOM = 11;
 const CHINA_CENTER = [108.5, 34.5];
 
 /** 异常密度热力的权重：只看「问题集中在哪里」，在线站几乎不贡献热度 */
+// OL 10 的热力图层走 WebGL；没有 WebGL 的浏览器（远程桌面、关了硬件加速）里一旦显示它，
+// 整张地图的渲染循环都会卡住，所以先探测，不支持就不建这一层
+const supportsWebGL = () => {
+  try {
+    const canvas = document.createElement('canvas');
+    return Boolean(canvas.getContext('webgl2') ?? canvas.getContext('webgl'));
+  } catch {
+    return false;
+  }
+};
+
 const HEAT_WEIGHT: Record<Device['status'], number> = { fault: 1, offline: 0.6, online: 0.04 };
 
 const prefersReducedMotion = () =>
@@ -99,7 +110,8 @@ export default function OpenLayersPage() {
   const [basemap, setBasemap] = useState<Basemap | undefined>(initial.basemap);
   const activeBasemap = basemap ?? defaultBasemap;
   const [filter, setFilter] = useState<StatusFilter>(initial.status ?? 'all');
-  const [heat, setHeat] = useState(Boolean(initial.heat));
+  const [heatSupported] = useState(supportsWebGL);
+  const [heat, setHeat] = useState(() => heatSupported && Boolean(initial.heat));
   const [selected, setSelected] = useState<Device>();
   const [hoveredId, setHoveredId] = useState<string>();
   const [tooltip, setTooltip] = useState<string>();
@@ -151,15 +163,17 @@ export default function OpenLayersPage() {
         return clusterStyle(countByStatus(members.map((m) => m.get('device') as Device)), isDark);
       },
     });
-    const heatLayer = new HeatmapLayer({
-      source: points,
-      blur: 22,
-      radius: 9,
-      weight: (feature) => HEAT_WEIGHT[(feature.get('device') as Device).status],
-      gradient: ['rgba(255,229,143,0)', '#ffd666', '#ffa940', '#ff4d4f', '#a8071a'],
-      opacity: 0.85,
-      visible: false,
-    });
+    const heatLayer = heatSupported
+      ? new HeatmapLayer({
+          source: points,
+          blur: 22,
+          radius: 9,
+          weight: (feature) => HEAT_WEIGHT[(feature.get('device') as Device).status],
+          gradient: ['rgba(255,229,143,0)', '#ffd666', '#ffa940', '#ff4d4f', '#a8071a'],
+          opacity: 0.85,
+          visible: false,
+        })
+      : undefined;
     heatLayerRef.current = heatLayer;
     const highlightLayer = new VectorLayer({ source: highlight, zIndex: 20 });
     // 三种底图外观共用一份瓦片，切换只改外层 data-basemap 上的滤镜，不重新请求
@@ -188,7 +202,9 @@ export default function OpenLayersPage() {
     });
     const map = new Map({
       target: containerRef.current,
-      layers: [baseLayer, heatLayer, clusterLayer, highlightLayer],
+      layers: heatLayer
+        ? [baseLayer, heatLayer, clusterLayer, highlightLayer]
+        : [baseLayer, clusterLayer, highlightLayer],
       overlays: [popup, tip],
       controls: defaultControls({ attributionOptions: { collapsible: true, collapsed: true } }).extend([
         new ScaleLine({ className: 'ol-scale-line' }),
@@ -196,7 +212,7 @@ export default function OpenLayersPage() {
           coordinateFormat: createStringXY(4),
           projection: 'EPSG:4326',
           className: 'ol-mouse-position',
-          placeholder: ' ',
+          placeholder: '',
         }),
         new FullScreen({ source: containerRef.current.parentElement ?? undefined }),
       ]),
@@ -523,10 +539,14 @@ export default function OpenLayersPage() {
                       label: t(`map.basemap.${value}`),
                     }))}
                   />
-                  <label className="flex cursor-pointer items-center justify-between gap-3 text-xs">
-                    {t('map.heat.label')}
-                    <Switch size="small" checked={heat} onChange={setHeat} />
-                  </label>
+                  <Tooltip title={heatSupported ? undefined : t('map.heat.unsupported')}>
+                    <label
+                      className={`flex items-center justify-between gap-3 text-xs ${heatSupported ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}`}
+                    >
+                      {t('map.heat.label')}
+                      <Switch size="small" checked={heat} disabled={!heatSupported} onChange={setHeat} />
+                    </label>
+                  </Tooltip>
                 </Space>
               </Card>
             </div>

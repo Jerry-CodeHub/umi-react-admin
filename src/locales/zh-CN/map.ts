@@ -16,6 +16,7 @@ export default {
   'map.basemap.dark': '暗色',
   'map.basemap.osm': '标准',
   'map.heat.label': '异常密度热力',
+  'map.heat.unsupported': '当前浏览器未开启 WebGL，无法显示热力图',
   'map.share.copy': '复制视图链接',
   'map.share.copied': '链接已复制：打开后是同一个地图视图',
   'map.coverage': '监测半径约 {km} km，圈内另有 {count} 个站（其中异常 {anomalies} 个）',

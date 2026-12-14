@@ -202,7 +202,7 @@ GPL / AGPL 项目只参考交互思路，没有复制任何代码。
 
 - 数据：`scripts/build-map-data.mjs`（新）生成 `src/demo/deviceSites.ts`、`src/pages/Map/Cesium/urbanStations.ts`、`src/pages/Map/Cesium/yangtzeReach.ts`；`src/demo/generate.ts`、`scenarios.ts` 改用真实站址；`STORE_VERSION` 升到 5（浏览器里的旧演示数据会自动重建）。
 - Cesium：`stationFleet.ts`（建成区站网 + 胡焕庸线大圆判定）、`patrolModel.ts`（长江巡检）、`situationModel.ts`（航线、船旗、航司）、`GeoHash.tsx`（胡焕庸线与占比）、`Situation.tsx`（详情卡加船名与船旗）、`Trajectory.tsx`（视角与基站）。
-- OpenLayers：页面重写；新增 `basemaps.ts`、`clusterStyle.ts`、`viewState.ts`。
+- OpenLayers：页面重写；新增 `basemaps.ts`、`clusterStyle.ts`、`viewState.ts`。浏览器没有 WebGL 时不创建热力图层、开关置灰并提示原因（OL 10 的热力图层走 WebGL，强行显示会让整张地图停止重绘）。
 - 共用：`src/pages/Map/components/StationList.tsx`、`stationGeo.ts`（覆盖半径、邻站、异常排序与跳转、搜索）。
 - 高德：接入站点列表、J / K 巡检、悬停联动、比例尺与缩放条、浅色低饱和样式。
 - 测试：新增 `patrolModel`、`viewState`、`clusterStyle`、`stationGeo` 单测；`stationFleet`、`situationModel`、`generate` 单测按新数据重写；端到端「OpenLayers 底图瓦片加载」照常检查 OSM 瓦片。

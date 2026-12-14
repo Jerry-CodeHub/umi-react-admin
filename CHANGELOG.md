@@ -23,6 +23,7 @@ Maintained in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) forma
 - **Unsaved form guard**: closing the user form or the calendar event dialog after editing asks before discarding (Keep editing is focused)
 - **Shaped loading skeletons**: route loading now matches the target page (list: filter card + rows + pagination; dashboard: KPI cards + charts; map: full canvas)
 - **Table density** is remembered per list page
+- **Fix: Reset kept filters from a shared link**: list pages opened from a URL with filters (for example `/ops/alarms?level=critical`) used those values as the form's initial values, so Reset and "Clear filters" restored them and the URL never cleared. Managed fields are now emptied explicitly
 
 ### Static assets from a CDN on GitHub Pages (2026-12-12)
 

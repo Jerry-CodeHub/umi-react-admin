@@ -93,6 +93,11 @@ export const useUrlFilters = ({ keys, rangeKeys = [], visibleFields = 2, fieldOr
     if (next !== search) replaceSearch(next);
   };
 
+  // 表单的 initialValues 是进页时地址里的条件，resetFields 会退回它们而不是清空：
+  // 「重置」与「清除筛选」得把受管字段显式置空，否则从带筛选的链接进来后怎么也清不掉
+  const blankManaged = () =>
+    formRef.current?.setFieldsValue(Object.fromEntries(managed.map((key) => [key, undefined])));
+
   // 反向同步：地址变了而页面没重挂载（浏览器前进后退、站内带参数跳到当前页，如告警编号深链）时，
   // 把地址里的条件灌回表单并重新查询。自己 write 出去的地址与表单一致，比较后不会再触发
   const { search } = useLocation();
@@ -109,7 +114,7 @@ export const useUrlFilters = ({ keys, rangeKeys = [], visibleFields = 2, fieldOr
       JSON.stringify(serializeFilters(fromUrl, keys, rangeKeys)) ===
       JSON.stringify(serializeFilters(form.getFieldsValue?.() ?? {}, keys, rangeKeys));
     if (same) return;
-    form.resetFields(managed);
+    blankManaged();
     form.setFieldsValue(fromUrl);
     form.submit();
     // keys / rangeKeys 是调用方的字面量，只跟随地址变化
@@ -118,6 +123,7 @@ export const useUrlFilters = ({ keys, rangeKeys = [], visibleFields = 2, fieldOr
 
   const clear = () => {
     formRef.current?.resetFields();
+    blankManaged();
     formRef.current?.submit();
   };
 
@@ -131,7 +137,12 @@ export const useUrlFilters = ({ keys, rangeKeys = [], visibleFields = 2, fieldOr
       formRef,
       form: { initialValues },
       onSubmit: () => write(formRef.current?.getFieldsValue?.() ?? {}),
-      onReset: () => write({}),
+      onReset: () => {
+        // 表格已按退回的初值发出一次查询；置空后再提交一次，结果与地址都回到无筛选
+        if (Object.keys(initialValues).length === 0) return write({});
+        blankManaged();
+        formRef.current?.submit();
+      },
       search: { labelWidth: 'auto' as const, defaultCollapsed: !hiddenActive },
       locale: { emptyText: <TableEmpty activeFilters={activeCount} onClear={clear} /> },
     },

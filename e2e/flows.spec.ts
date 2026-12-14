@@ -156,3 +156,14 @@ test('版本文件与页脚构建信息一致 @smoke', async ({ page, request })
   await signIn(page);
   await expect(page.locator('footer')).toContainText(version.sha.slice(0, 7));
 });
+
+test('从带筛选的链接进入列表后，「重置」能清空筛选与地址', async ({ page }) => {
+  await signIn(page);
+  await navigate(page, '/ops/alarms?level=critical');
+  const level = page.locator('.ant-form-item').filter({ hasText: '级别' }).locator('.ant-select');
+  await expect(level).toContainText('严重');
+  await page.getByRole('button', { name: /重\s*置/ }).click();
+  await expect(page).not.toHaveURL(/level=/);
+  await expect(level).not.toContainText('严重');
+  await expect(page.locator('.ant-table-row').filter({ hasNotText: '严重' }).first()).toBeVisible();
+});

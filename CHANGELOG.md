@@ -14,6 +14,9 @@ Maintained in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) forma
 - **Keyboard shortcuts**: `?` opens the shortcut sheet (also in the account menu), `/` focuses the page search, `g` then a letter jumps to a page; ignored while typing, with modifier keys or when a dialog is open, and limited to pages the user may open
 - **Consistency**: `CopyableId` (monospace, copy on hover / focus, always shown on touch) and `RelativeTime` (follows the demo clock, exact time on hover) replace ad-hoc IDs and "x minutes ago" text; relative time no longer drifts from durations when the demo clock is frozen
 - **Signals**: the dashboard "vs yesterday" shows an absolute change when yesterday had fewer than 20 alarms; ticket SLA under 2 hours left is amber, overdue red; ongoing alarm durations use a pulsing dot instead of amber text on every row
+- **Fix: GitHub Pages filters went to a 404**: writing filters, the "Unrecovered only" switch and closing the device drawer passed Umi's `history.location.pathname` (which already includes `/umi-react-admin/`) back to `history.replace`, which added the base again. `replaceSearch` now changes only the query string
+- **Fix: audio player silent when opened directly**: the spectrum analyser's AudioContext starts suspended without a prior user gesture; it is now resumed on play
+- **Bulk selection bar** reads "2 selected" with a "Clear selection" link; device names are real links (focusable, Ctrl / ⌘-click opens a new tab) and user names open with Enter / Space
 - **Media accessibility**: xgplayer controls get roles, state-aware names (play / pause, mute / unmute, full screen) and Enter / Space; the progress bar and the audio waveform are sliders with arrow-key seeking
 
 ### Static assets from a CDN on GitHub Pages (2026-12-12)

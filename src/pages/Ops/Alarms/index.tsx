@@ -7,7 +7,7 @@ import { ALARM_LEVEL_KEYS, ALARM_STATUS_KEYS, ALARM_TYPE_KEYS, REGION_KEYS } fro
 import { LEVEL_COLOR } from '@/constants/semantic';
 import { useEnums } from '@/hooks/useEnums';
 import { useResponsiveTable } from '@/hooks/useResponsiveTable';
-import { mergeSearch, useUrlFilters } from '@/hooks/useUrlFilters';
+import { mergeSearch, replaceSearch, useUrlFilters } from '@/hooks/useUrlFilters';
 import { handleAlarm, listAlarms } from '@/services/ops';
 import type { Alarm, AlarmHandleAction } from '@/services/types';
 import { humanizeDuration } from '@/utils/duration';
@@ -53,8 +53,7 @@ export default function Alarms() {
   // 「只看未恢复」也是视图的一部分：写进地址栏，分享出去的链接与自己看到的一致
   const toggleActiveOnly = (checked: boolean) => {
     setActiveOnly(checked);
-    const { pathname, search } = history.location;
-    history.replace({ pathname, search: mergeSearch(search, { unrecovered: checked ? '1' : '0' }, ['unrecovered']) });
+    replaceSearch(mergeSearch(history.location.search, { unrecovered: checked ? '1' : '0' }, ['unrecovered']));
   };
 
   /**
@@ -257,6 +256,14 @@ export default function Alarms() {
               }
             : undefined
         }
+        tableAlertRender={({ selectedRowKeys, onCleanSelected }) => (
+          <Space size={12}>
+            <span className="tabular-nums">{t('table.selected', { count: selectedRowKeys.length })}</span>
+            <Button type="link" size="small" className="px-0" onClick={onCleanSelected}>
+              {t('table.clearSelection')}
+            </Button>
+          </Space>
+        )}
         tableAlertOptionRender={({ selectedRowKeys, onCleanSelected }) => {
           const ids = selectedRowKeys as string[];
           return (

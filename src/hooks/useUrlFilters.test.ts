@@ -7,7 +7,8 @@ vi.mock('@umijs/max', () => ({
 }));
 vi.mock('@/components/TableEmpty', () => ({ default: () => null }));
 
-import { mergeSearch, parseFilters, serializeFilters } from './useUrlFilters';
+import { history } from '@umijs/max';
+import { mergeSearch, parseFilters, replaceSearch, serializeFilters } from './useUrlFilters';
 
 describe('列表筛选与地址栏互转', () => {
   it('只写声明过的非空字段，时间范围写成「起~止」', () => {
@@ -58,5 +59,12 @@ describe('列表筛选与地址栏互转', () => {
       '?focus=DEV-1&keyword=new',
     );
     expect(mergeSearch('?keyword=old', {}, ['keyword'])).toBe('');
+  });
+});
+
+describe('只换查询串', () => {
+  it('pathname 留空：Umi 会给 pathname 再补一次部署前缀，GitHub Pages 上会跳到 404', () => {
+    replaceSearch('?status=online');
+    expect(history.replace).toHaveBeenCalledWith({ pathname: '', search: '?status=online' });
   });
 });

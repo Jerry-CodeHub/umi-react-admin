@@ -53,6 +53,13 @@ export const mergeSearch = (search: string, filters: Record<string, string>, man
   return next ? `?${next}` : '';
 };
 
+/**
+ * 只换查询串、留在当前页。不要传 pathname：Umi 的 history.location.pathname 带部署前缀
+ * （GitHub Pages 的 /umi-react-admin/），而 history.replace 会再补一次前缀，地址变成
+ * /umi-react-admin/umi-react-admin/… 落到 404。pathname 留空时 Umi 沿用当前完整路径
+ */
+export const replaceSearch = (search: string) => history.replace({ pathname: '', search });
+
 type Options = {
   /** 普通筛选字段（文本 / 单选），按查询表单中的顺序 */
   keys: string[];
@@ -81,9 +88,9 @@ export const useUrlFilters = ({ keys, rangeKeys = [], visibleFields = 2, fieldOr
   const write = (values: Values) => {
     const filters = serializeFilters(values, keys, rangeKeys);
     setActiveCount(Object.keys(filters).length);
-    const { pathname, search } = history.location;
+    const { search } = history.location;
     const next = mergeSearch(search, filters, managed);
-    if (next !== search) history.replace({ pathname, search: next });
+    if (next !== search) replaceSearch(next);
   };
 
   // 反向同步：地址变了而页面没重挂载（浏览器前进后退、站内带参数跳到当前页，如告警编号深链）时，

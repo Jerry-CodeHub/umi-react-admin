@@ -7,7 +7,7 @@ import { LEVEL_COLOR } from '@/constants/semantic';
 import { useApi } from '@/hooks/useApi';
 import { useEnums } from '@/hooks/useEnums';
 import { useResponsiveTable } from '@/hooks/useResponsiveTable';
-import { mergeSearch, useUrlFilters } from '@/hooks/useUrlFilters';
+import { mergeSearch, replaceSearch, useUrlFilters } from '@/hooks/useUrlFilters';
 import { getDevice, listDevices } from '@/services/ops';
 import type { Device } from '@/services/types';
 import { formatDateTime } from '@/utils/format';
@@ -147,12 +147,13 @@ export default function Devices() {
   const filters = useUrlFilters({ keys: ['keyword', 'region', 'model', 'status'] });
   /**
    * 打开详情 = 往地址栏写 ?focus=（push，对标 Linear / GitHub 的详情面板）：浏览器后退关抽屉、
-   * 链接可以直接发给同事。抽屉的开关仍由下方跟随 location.search 的 effect 统一驱动
+   * 链接可以直接发给同事。抽屉的开关仍由下方跟随 location.search 的 effect 统一驱动。
+   * 用真实链接（<a href>）：键盘可 Tab 聚焦、Enter 打开；Ctrl/⌘+点击在新标签页打开同一台设备
    */
-  const openDevice = (id: string) => {
-    const { pathname, search } = history.location;
-    history.push({ pathname, search: mergeSearch(search, { focus: id }, ['focus']) });
-  };
+  const deviceTo = (id: string) => ({
+    pathname: location.pathname,
+    search: mergeSearch(location.search, { focus: id }, ['focus']),
+  });
   // 深链接（告警中心、地图站点卡 → 设备详情）：?focus=DEV-… 直接打开该设备的详情抽屉。
   // 跟随 location.search：已在本页时再从别处跳来（只变 query）也要生效；
   // 浏览器后退到不带 focus 的地址时一并关掉抽屉，不留着上一台设备
@@ -175,9 +176,9 @@ export default function Devices() {
       width: 180,
       render: (_, device) => (
         <div>
-          <Typography.Link className="block" onClick={() => openDevice(device.id)}>
+          <Link className="block" to={deviceTo(device.id)}>
             {device.name}
-          </Typography.Link>
+          </Link>
           <CopyableId id={device.id} className="text-xs" />
         </div>
       ),
@@ -282,9 +283,8 @@ export default function Devices() {
         onClose={() => {
           setViewing(undefined);
           // 关抽屉时把 focus 从地址栏去掉（否则刷新又会弹出来），只去掉 focus，筛选条件原样保留
-          const { pathname, search } = history.location;
-          if (new URLSearchParams(search).has('focus'))
-            history.replace({ pathname, search: mergeSearch(search, {}, ['focus']) });
+          const { search } = history.location;
+          if (new URLSearchParams(search).has('focus')) replaceSearch(mergeSearch(search, {}, ['focus']));
         }}
       />
     </DemoPage>

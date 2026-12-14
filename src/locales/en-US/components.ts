@@ -89,7 +89,7 @@ export default {
   'player.exitCssFullscreen': 'Exit fill window',
   'player.pip': 'Picture in picture',
   'player.progress': 'Playback position',
-  'audio.waveform': 'Audio waveform (←/→ seek 1 second, Space to play or pause)',
+  'audio.waveform': 'Audio waveform',
   'audio.play': 'Play',
   'audio.pause': 'Pause',
   'audio.switch': 'Switch clip',

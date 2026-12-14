@@ -46,6 +46,8 @@ export default {
   'shortcuts.then': 'then',
   'table.emptyFiltered': 'No results match the current filters ({count})',
   'table.clearFilters': 'Clear filters',
+  'table.selected': '{count} selected',
+  'table.clearSelection': 'Clear selection',
   'palette.placeholder': 'Search pages by name or path…',
   'palette.empty': 'No matching pages',
   'palette.hint': '↑↓ Navigate · Enter Open · Esc Close · {mod} anytime',

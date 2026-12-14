@@ -46,6 +46,8 @@ export default {
   'shortcuts.then': '然后',
   'table.emptyFiltered': '没有符合当前 {count} 个筛选条件的结果',
   'table.clearFilters': '清除筛选',
+  'table.selected': '已选 {count} 项',
+  'table.clearSelection': '取消选择',
   'palette.placeholder': '搜索页面，按名称或路径…',
   'palette.empty': '没有匹配的页面',
   'palette.hint': '↑↓ 选择 · Enter 打开 · Esc 关闭 · {mod} 随时唤起',

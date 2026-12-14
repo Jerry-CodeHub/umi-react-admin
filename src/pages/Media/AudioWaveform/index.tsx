@@ -91,6 +91,7 @@ export default function AudioWaveform() {
           role="slider"
           tabIndex={surfer ? 0 : -1}
           aria-label={t('audio.waveform')}
+          aria-keyshortcuts="ArrowLeft ArrowRight Home End Space"
           aria-valuemin={0}
           aria-valuemax={position.total}
           aria-valuenow={position.current}

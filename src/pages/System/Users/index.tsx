@@ -72,7 +72,16 @@ export default function Users() {
       width: 220,
       // 点姓名/邮箱看字段摘要（详情抽屉）：与设备页一致的链接样式，手机上这是主要入口
       render: (_, user) => (
-        <Typography.Link onClick={() => setViewing(user)}>
+        <Typography.Link
+          role="button"
+          tabIndex={0}
+          onClick={() => setViewing(user)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            setViewing(user);
+          }}
+        >
           <UserAvatar name={user.name} description={user.email} />
         </Typography.Link>
       ),

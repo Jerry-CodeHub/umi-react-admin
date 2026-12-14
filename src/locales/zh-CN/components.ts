@@ -87,7 +87,7 @@ export default {
   'player.exitCssFullscreen': '退出网页全屏',
   'player.pip': '画中画',
   'player.progress': '播放进度',
-  'audio.waveform': '音频波形（←/→ 快退快进 1 秒，空格播放 / 暂停）',
+  'audio.waveform': '音频波形',
   'audio.play': '播放',
   'audio.pause': '暂停',
   'audio.switch': '切换音频',

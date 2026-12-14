@@ -1,33 +1,22 @@
 import DemoPage from '@/components/DemoPage';
+import MeasureRowSafeTitle from '@/components/MeasureRowSafeTitle';
+import RelativeTime from '@/components/RelativeTime';
 import UserAvatar from '@/components/UserAvatar';
 import { DEPARTMENT_KEYS, USER_STATUS_KEYS } from '@/constants/enums';
 import { canManageAccount, PROTECTED_USERNAMES, ROLE_KEYS } from '@/constants/permissions';
 import { useEnums } from '@/hooks/useEnums';
 import { useResponsiveTable } from '@/hooks/useResponsiveTable';
+import { useUrlFilters } from '@/hooks/useUrlFilters';
 import type { User, UserBatchAction, UserCreateInput } from '@/services/types';
 import { assignUserRole, batchUsers, createUser, deleteUser, listUsers, updateUser } from '@/services/users';
-import { formatDateTime, fromNow } from '@/utils/format';
+import { formatDateTime } from '@/utils/format';
 import { ImportOutlined, LockOutlined, MoreOutlined, PlusOutlined } from '@ant-design/icons';
 import { ProTable, type ActionType, type ProColumns } from '@ant-design/pro-components';
 import { history, useIntl, useModel } from '@umijs/max';
 import { App, Button, Dropdown, Grid, Popconfirm, Space, Tag, Tooltip, Typography } from 'antd';
-import TableMeasureRowContext from 'antd/es/table/TableMeasureRowContext';
-import { cloneElement, isValidElement, useContext, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useRef, useState, type ReactElement } from 'react';
 import UserDrawer from './UserDrawer';
 import UserForm from './UserForm';
-
-/**
- * 无障碍（Q5）：rc-table 的「测量行」会把每列的 title 克隆一份量宽，而 rowSelection 的选择列 title 是
- * antd 的「全选」复选框，于是 `<tr aria-hidden="true" class="ant-table-measure-row">` 里出现可 Tab 聚焦的
- * `<input type="checkbox">`（axe aria-hidden-focus，serious）。antd 6 在测量行里提供
- * TableMeasureRowContext（外部为 false），据此只在测量行内把复选框置为 disabled：disabled 元素不参与
- * Tab 序列，盒子尺寸不变（列宽测量与对齐不受影响），表头里的全选复选框仍是可交互的原件。
- */
-const MeasureRowSafeTitle = ({ children }: { children: ReactNode }) => {
-  const inMeasureRow = useContext(TableMeasureRowContext);
-  if (!inMeasureRow || !isValidElement(children)) return <>{children}</>;
-  return <>{cloneElement(children as ReactElement<{ disabled?: boolean }>, { disabled: true })}</>;
-};
 
 export default function Users() {
   const intl = useIntl();
@@ -43,7 +32,8 @@ export default function Users() {
   const actionRef = useRef<ActionType>(undefined);
   const [editing, setEditing] = useState<User | null | undefined>(undefined);
   const [viewing, setViewing] = useState<User>();
-  const table = useResponsiveTable();
+  const table = useResponsiveTable('users');
+  const filters = useUrlFilters({ keys: ['keyword', 'department', 'role', 'status'] });
   // 手机上只留「用户 + 状态 + 操作」三列（审计 U02：其余字段靠详情抽屉看，操作不再要横滚去找）
   const { md } = Grid.useBreakpoint();
 
@@ -128,12 +118,7 @@ export default function Users() {
       sorter: true,
       width: 130,
       responsive: ['md'],
-      render: (_, user) =>
-        user.lastLoginAt ? (
-          <Tooltip title={formatDateTime(user.lastLoginAt)}>{fromNow(user.lastLoginAt, intl.locale)}</Tooltip>
-        ) : (
-          t('common.none')
-        ),
+      render: (_, user) => (user.lastLoginAt ? <RelativeTime value={user.lastLoginAt} /> : t('common.none')),
     },
     {
       title: t('users.column.createdAt'),
@@ -315,9 +300,11 @@ export default function Users() {
       <ProTable<User>
         rowKey="id"
         actionRef={actionRef}
+        {...filters.tableProps}
         columns={columns}
         scroll={table.scroll}
-        search={{ labelWidth: 'auto' }}
+        sticky={table.sticky}
+        columnsState={table.columnsState}
         pagination={table.pagination}
         rowSelection={{
           columnTitle: (checkbox) => <MeasureRowSafeTitle>{checkbox}</MeasureRowSafeTitle>,

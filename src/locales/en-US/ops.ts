@@ -31,6 +31,9 @@ export default {
   'alarms.handle.recover': 'Mark recovered',
   'alarms.handle.falsePositive': 'Close as false positive',
   'alarms.handled': 'Handled',
+  'alarms.batchDone': 'Alarms handled: {count}',
+  'alarms.batchPartial': '{done} handled, {failed} failed',
+  'alarms.batchFalsePositiveConfirm': 'Close the {count} selected alarms as false positives?',
   'alarms.falsePositiveConfirm': 'Close {id} as a false positive?',
   'alarms.falsePositiveConfirmDesc':
     'It will leave the unrecovered pool and no ticket will be created. The action is recorded in the audit log.',

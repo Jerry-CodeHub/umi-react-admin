@@ -6,12 +6,18 @@ import { useEffect, useRef, useState } from 'react';
 import Player from 'xgplayer';
 
 import 'xgplayer/dist/index.min.css';
+import { enhancePlayerA11y } from '../playerA11y';
 import '../xgplayer-brand.css';
 
 export default function Video() {
   const intl = useIntl();
-  const t = (id: string) => intl.formatMessage({ id });
+  const t = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const containerRef = useRef<HTMLDivElement>(null);
+  // 播放器只随语言重建；无障碍文案经 ref 读最新的翻译函数，不把每次渲染都变的 t 放进依赖
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  });
   const [failed, setFailed] = useState(false);
   // 重试 = 销毁后在同一容器重建播放器（重新请求视频源）
   const [attempt, setAttempt] = useState(0);
@@ -30,7 +36,11 @@ export default function Video() {
       ignores: ['error'],
     });
     player.on('error', () => setFailed(true));
-    return () => player.destroy();
+    const releaseA11y = enhancePlayerA11y(player, containerRef.current, (id, values) => tRef.current(id, values));
+    return () => {
+      releaseA11y();
+      player.destroy();
+    };
   }, [intl.locale, attempt]);
 
   return (

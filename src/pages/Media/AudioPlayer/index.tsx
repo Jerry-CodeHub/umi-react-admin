@@ -7,6 +7,7 @@ import Player from 'xgplayer';
 import MusicPreset, { Analyze, Lyric } from 'xgplayer-music';
 import 'xgplayer-music/dist/index.min.css';
 import 'xgplayer/dist/index.min.css';
+import { enhancePlayerA11y } from '../playerA11y';
 import '../xgplayer-brand.css';
 import './AudioPlayer.css';
 
@@ -27,8 +28,13 @@ type PlayerWithMode = Player & { mode: number };
 
 export default function AudioPlayer() {
   const intl = useIntl();
-  const t = (id: string) => intl.formatMessage({ id });
+  const t = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const playerRef = useRef<HTMLDivElement>(null);
+  // 播放器只随语言重建；无障碍文案经 ref 读最新的翻译函数，不把每次渲染都变的 t 放进依赖
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  });
   const lyricsRef = useRef<HTMLDivElement>(null);
   const spectrumRef = useRef<HTMLCanvasElement>(null);
   const analyzeRef = useRef<InstanceType<typeof Analyze>>(undefined);
@@ -76,8 +82,10 @@ export default function AudioPlayer() {
     });
     player.on('pause', () => setPlaying(false));
     player.on('ended', () => setPlaying(false));
+    const releaseA11y = enhancePlayerA11y(player, playerRef.current, (id, values) => tRef.current(id, values));
 
     return () => {
+      releaseA11y();
       observer.disconnect();
       // Analyze 有自调度的 rAF 渲染循环，只有它的 destroy()（内部 stop()）会取消；
       // player.destroy() 只关 AudioContext，不先销毁 Analyze 的话循环会在卸载后一直画

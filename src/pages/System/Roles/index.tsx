@@ -1,10 +1,10 @@
 import DemoPage from '@/components/DemoPage';
+import RelativeTime from '@/components/RelativeTime';
 import { PERMISSION_KEYS, PERMISSION_TREE, type PermissionNode } from '@/constants/permissions';
 import { useApi } from '@/hooks/useApi';
 import { useEnums } from '@/hooks/useEnums';
 import { listRoles, resetRolePermissions, updateRolePermissions } from '@/services/system';
 import type { Role, RoleKey } from '@/services/types';
-import { fromNow } from '@/utils/format';
 import { LockOutlined, TeamOutlined } from '@ant-design/icons';
 import { history, useAccess, useIntl, useModel } from '@umijs/max';
 import {
@@ -212,7 +212,7 @@ export default function Roles() {
             extra={
               active && (
                 <Typography.Text type="secondary" className="text-xs">
-                  {t('roles.updatedAt', { time: fromNow(active.updatedAt, intl.locale) })}
+                  <RelativeTime value={active.updatedAt} format={(time) => t('roles.updatedAt', { time })} />
                 </Typography.Text>
               )
             }

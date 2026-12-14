@@ -174,3 +174,79 @@ header.ant-layout-header:has(+ header[data-testid='pro-layout-header']) {
 .ant-pro-top-nav-header-menu .ant-menu-horizontal > li.ant-menu-overflow-item::after {
   inset-inline: 10px;
 }
+
+/*
+ * 表格数字等宽（对标 Stripe / Linear 的数据表）：时间、编号、计数、百分比逐行对齐，
+ * 扫一列数字时不会因为 1 比 8 窄而左右抖动。只作用于表格与统计数值，正文仍用比例字宽。
+ */
+.ant-table,
+.ant-statistic-content,
+.ant-pagination {
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * 业务编号（CopyableId）：等宽小字，复制按钮平时隐去，行悬停 / 键盘聚焦 / 刚复制成功时出现；
+ * 触屏没有悬停，始终显示。选择器带元素名压过 antd 的单类规则
+ */
+span.copyable-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+span.copyable-id .ant-typography-copy {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+span.copyable-id:hover .ant-typography-copy,
+tr:hover span.copyable-id .ant-typography-copy,
+span.copyable-id .ant-typography-copy:focus-visible,
+span.copyable-id .ant-typography-copy-success {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  span.copyable-id .ant-typography-copy {
+    opacity: 1;
+  }
+}
+
+/* 细滚动条（看板列、抽屉内长列表）：系统默认的粗灰条在卡片之间很抢眼 */
+.thin-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ant-color-fill-secondary, rgb(0 0 0 / 15%)) transparent;
+}
+
+/* 键盘焦点环统一（对标 Linear / Vercel）：只在键盘导航时出现，鼠标点击不留框 */
+:where(a, [role='button'], [tabindex]):focus-visible {
+  outline: 2px solid var(--ant-color-primary, #1677ff);
+  outline-offset: 2px;
+}
+
+/* 持续中的告警时长前的脉动小点：提示「这个数字还在涨」，不靠整列标色。减少动效偏好下保持静止 */
+.live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--ant-color-error, #ff4d4f);
+  flex: none;
+  animation: live-dot-pulse 2s ease-in-out infinite;
+}
+
+@keyframes live-dot-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-dot {
+    animation: none;
+  }
+}

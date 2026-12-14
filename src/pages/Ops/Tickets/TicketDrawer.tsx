@@ -1,3 +1,4 @@
+import CopyableId from '@/components/CopyableId';
 import SemanticTag from '@/components/SemanticTag';
 import UserAvatar from '@/components/UserAvatar';
 import { TICKET_STATUS_KEYS } from '@/constants/enums';
@@ -8,7 +9,7 @@ import { listUsers } from '@/services/users';
 import { humanizeDuration } from '@/utils/duration';
 import { formatDateTime } from '@/utils/format';
 import { safeSignature } from '@/utils/signature';
-import { useAccess, useIntl } from '@umijs/max';
+import { Link, useAccess, useIntl } from '@umijs/max';
 import { App, Button, Descriptions, Drawer, Segmented, Select, Space, Steps, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { useSla } from './TicketCard';
@@ -142,10 +143,16 @@ const TicketDetail = ({ ticket }: { ticket: Ticket }) => {
         {ticket.title}
       </Typography.Title>
       <Descriptions column={1} size="small" bordered className="mt-4">
+        {/* 关联对象可直达（对标 Linear / Jira 的关联链接）：此前设备与告警只是纯文本，要复制名字再去别的页搜 */}
         <Descriptions.Item label={t('tickets.field.device')}>
-          {ticket.deviceName} · {ticket.city}
+          <Link to={`/ops/devices?focus=${encodeURIComponent(ticket.deviceId)}`}>{ticket.deviceName}</Link> ·{' '}
+          {ticket.city}
         </Descriptions.Item>
-        {ticket.alarmId && <Descriptions.Item label={t('tickets.field.alarm')}>{ticket.alarmId}</Descriptions.Item>}
+        {ticket.alarmId && (
+          <Descriptions.Item label={t('tickets.field.alarm')}>
+            <Link to={`/ops/alarms?keyword=${encodeURIComponent(ticket.alarmId)}`}>{ticket.alarmId}</Link>
+          </Descriptions.Item>
+        )}
         <Descriptions.Item label={t('tickets.field.assignee')}>
           <UserAvatar name={ticket.assigneeName} size={22} />
         </Descriptions.Item>
@@ -153,7 +160,7 @@ const TicketDetail = ({ ticket }: { ticket: Ticket }) => {
           {humanizeDuration(ticket.slaHours * HOUR, t)}
           <Typography.Text type="secondary"> · {t('tickets.field.deadline')} </Typography.Text>
           {formatDateTime(sla.deadline, 'MM-DD HH:mm')}
-          <Typography.Text type={sla.danger ? 'danger' : 'secondary'} className="ml-2">
+          <Typography.Text type={sla.tone} className="ml-2">
             {sla.text}
           </Typography.Text>
         </Descriptions.Item>
@@ -275,9 +282,7 @@ export default function TicketDrawer({
       title={
         <Space>
           {intl.formatMessage({ id: 'tickets.detail' })}
-          <Typography.Text type="secondary" className="font-normal">
-            {ticket?.id}
-          </Typography.Text>
+          {ticket && <CopyableId id={ticket.id} className="font-normal" />}
         </Space>
       }
       destroyOnHidden

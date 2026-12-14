@@ -1,8 +1,8 @@
+import RelativeTime from '@/components/RelativeTime';
 import { DEVICE_STATUS_KEYS } from '@/constants/enums';
 import { DEVICE_STATUS_CSS as STATUS_CSS } from '@/constants/semantic';
 import { useEnums } from '@/hooks/useEnums';
 import type { Device, DeviceStatus } from '@/services/types';
-import { fromNow } from '@/utils/format';
 import { Link, useAccess, useIntl } from '@umijs/max';
 import { Alert, Badge, Card, Segmented, Space } from 'antd';
 
@@ -74,7 +74,7 @@ export const StationCard = ({ device }: { device: Device }) => {
         {t('map.device.uptime')}: {device.uptime30d}%
       </div>
       <div>
-        {t('map.device.heartbeat')}: {fromNow(device.lastHeartbeatAt, intl.locale)}
+        {t('map.device.heartbeat')}: <RelativeTime value={device.lastHeartbeatAt} />
       </div>
       {/* 站点卡不是终点：故障 / 离线站最常见的下一步是看它的告警，其次是看设备档案。
           地图页不限权限，两个入口按目标页的权限显示，免得点进去是「无权访问」 */}

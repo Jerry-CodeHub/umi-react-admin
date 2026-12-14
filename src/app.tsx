@@ -7,6 +7,7 @@ import CommandPalette from '@/components/CommandPalette';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import GroupNav from '@/components/GroupNav';
 import GuideTour from '@/components/GuideTour';
+import KeyboardShortcuts from '@/components/KeyboardShortcuts';
 import PageTransition from '@/components/PageTransition';
 import { InLayoutContext } from '@/constants/layoutContext';
 import { REPO_URL as REPO } from '@/constants/repo';
@@ -202,6 +203,7 @@ export const layout: RunTimeLayoutConfig = (initialState) => {
             <PageTransition>{children}</PageTransition>
             <GuideTour />
             <CommandPalette />
+            <KeyboardShortcuts />
           </AuthGuard>
         </ErrorBoundary>
       </InLayoutContext.Provider>

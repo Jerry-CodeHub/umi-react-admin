@@ -8,8 +8,8 @@ import { useEffect, useRef } from 'react';
  * 贴在内容区顶部（sticky 于 56px 顶栏之下），取代原 mix 布局的双层导航壳。
  * - 权限过滤与 ProLayout 菜单同口径（canAccessRoute）：access 键为 false 或在 useAccess 里缺失都不渲染；
  * - 文案复用菜单同一套 menu.<组>.<名> 键（scripts/routes.test.ts 把关）；
- * - 尾部常驻组名小字：滚动后语境只剩页签，弱化的组名标签保留「我在哪个区」；
- *   放右端是为保住左缘参考线——页签与页面内容共用 40px 对齐（组名占左端会把页签顶偏）
+ * - 不再在右端放组名小字：顶栏同样吸顶、已高亮当前分组，右端灰字只是重复（走查 M4）。
+ *   组名仍作为 <nav> 的可访问名，读屏用户能知道这排页签属于哪个分组
  * - 横向不放「···」收纳（选中项被收进去会丢当前位置），改为整排横滚并自动滚到选中项；
  * - 切页签时滚动复位：内容页多为长表格，带着旧偏移落页像"没刷新"；
  * - antd Menu horizontal 自带键盘导航；<nav aria-label> 补页面地标。
@@ -95,12 +95,6 @@ export default function GroupNav() {
           />
         </ConfigProvider>
       </div>
-      <span
-        className="hidden self-center text-xs font-medium tracking-wider whitespace-nowrap uppercase md:inline"
-        style={{ color: token.colorTextTertiary, marginInlineStart: 'auto' }}
-      >
-        {groupLabel}
-      </span>
     </nav>
   );
 }

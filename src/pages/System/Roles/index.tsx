@@ -6,7 +6,7 @@ import { listRoles, resetRolePermissions, updateRolePermissions } from '@/servic
 import type { Role, RoleKey } from '@/services/types';
 import { fromNow } from '@/utils/format';
 import { LockOutlined, TeamOutlined } from '@ant-design/icons';
-import { useAccess, useIntl, useModel } from '@umijs/max';
+import { history, useAccess, useIntl, useModel } from '@umijs/max';
 import {
   Alert,
   App,
@@ -92,9 +92,34 @@ export default function Roles() {
       content: t('roles.discardConfirmDesc'),
       okText: t('roles.discard'),
       okButtonProps: { danger: true },
+      // 危险操作的确认框默认聚焦「取消」，误按回车不会直接放弃修改 / 执行操作
+      autoFocusButton: 'cancel',
       onOk: () => setActiveId(id),
     });
   };
+
+  /**
+   * 离开页面同样会丢改动（方案 M3）：点顶栏、页签、浏览器后退时先确认。
+   * history.block 在有拦截器时也会注册 beforeunload，刷新 / 关闭标签页由浏览器原生弹窗兜底。
+   */
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const unblock = history.block((transition) => {
+      modal.confirm({
+        title: t('roles.discardConfirm'),
+        content: t('roles.leaveConfirmDesc'),
+        okText: t('roles.leave'),
+        okButtonProps: { danger: true },
+        // 危险操作的确认框默认聚焦「取消」，误按回车不会直接放弃修改 / 执行操作
+        autoFocusButton: 'cancel',
+        onOk: () => {
+          unblock();
+          transition.retry();
+        },
+      });
+    });
+    return unblock;
+  }, [dirty, modal, t]);
 
   const revert = () => {
     if (active) setChecked(active.permissions);

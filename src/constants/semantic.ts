@@ -13,16 +13,24 @@ export const LEVEL_COLOR: Record<AlarmLevel, PresetColor> = {
 
 /**
  * 告警类型：固定映射（此前按数量排名从分类色板取色，同一类型会随数据换色）。
- * 「设备离线」与设备离线状态同为灰；不用绿色——全站绿色表示正常 / 在线 / 已恢复
+ * 「设备离线」与设备离线状态同为灰；不用绿色——全站绿色表示正常 / 在线 / 已恢复。
+ * 只用冷色系：红 / 橙 / 金留给告警级别（LEVEL_COLOR），工作台上类型环图与级别趋势图并排，
+ * 此前「温度过高」火山橙、「电源告警」金色会被读成严重程度（走查 L1）
  */
 export const ALARM_TYPE_COLOR: Record<AlarmType, PresetColor> = {
   signal: 'blue',
   link: 'cyan',
   interference: 'purple',
   offline: 'grey',
-  power: 'gold',
-  temperature: 'volcano',
+  power: 'magenta',
+  temperature: 'geekblue',
 };
+
+/**
+ * 冷色只有蓝、青、紫、洋红四个色相够分，第五类「温度过高」用浅一档的极客蓝（色阶 3），
+ * 与相邻扇区的「信号异常」蓝、「干扰超标」紫拉开明度差；未列出的类型用标准色阶 6
+ */
+export const ALARM_TYPE_SHADE: Partial<Record<AlarmType, 3>> = { temperature: 3 };
 
 export const DEVICE_STATUS_COLOR: Record<DeviceStatus, PresetColor> = {
   online: 'green',

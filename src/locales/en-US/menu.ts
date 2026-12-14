@@ -11,7 +11,7 @@ export default {
   'menu.ops.devices': 'Devices',
   'menu.ops.alarms': 'Alarms',
   'menu.ops.tickets': 'Ticket board',
-  'menu.ops.spectrum': 'Spectrum',
+  'menu.ops.spectrum': 'Band coverage',
   'menu.map': 'Maps',
   'menu.map.amap': 'AMap',
   'menu.map.openlayers': 'OpenLayers',

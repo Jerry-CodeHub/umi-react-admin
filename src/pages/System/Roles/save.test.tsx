@@ -28,7 +28,21 @@ vi.mock('@/services/system', () => services);
 
 /** 当前会话：默认是持有全部权限的管理员；用例可改成定制角色 */
 const session = vi.hoisted(() => ({ roleKey: 'admin', held: undefined as Set<string> | undefined }));
+/** history.block：记录拦截器与解除函数，用例里模拟一次被拦下的跳转 */
+const nav = vi.hoisted(() => ({
+  blockers: [] as ((transition: { retry: () => void }) => void)[],
+  unblock: vi.fn(),
+}));
 vi.mock('@umijs/max', () => ({
+  history: {
+    block: (blocker: (transition: { retry: () => void }) => void) => {
+      nav.blockers.push(blocker);
+      return () => {
+        nav.unblock();
+        nav.blockers = nav.blockers.filter((item) => item !== blocker);
+      };
+    },
+  },
   useIntl: () => ({ locale: 'zh-CN', formatMessage: ({ id }: { id: string }) => id }),
   useAccess: () => ({ permission: (key: string) => session.held?.has(key) ?? true }),
   useModel: () => ({ initialState: { roleKey: session.roleKey } }),
@@ -109,6 +123,8 @@ beforeEach(() => {
   message.success.mockReset();
   modal.confirm.mockReset();
   api.reload.mockReset();
+  nav.blockers = [];
+  nav.unblock.mockReset();
   session.roleKey = 'admin';
   session.held = undefined;
 });
@@ -210,6 +226,25 @@ describe('Roles unsaved-change guard', () => {
     // 确认后切到只读的 admin
     expect(harness.button('common.save')).toBeUndefined();
     harness.unmount();
+  });
+
+  it('guards leaving the page while changes are unsaved, and lets the navigation through on confirm', async () => {
+    const harness = mount();
+    expect(nav.blockers).toHaveLength(0);
+    await click(harness.host.querySelector('[data-role="check"]'));
+    expect(nav.blockers).toHaveLength(1);
+
+    const retry = vi.fn();
+    await act(async () => nav.blockers[0]!({ retry }));
+    expect(modal.confirm).toHaveBeenCalledTimes(1);
+    expect(retry).not.toHaveBeenCalled();
+
+    await act(async () => {
+      modal.confirm.mock.calls[0]![0].onOk();
+    });
+    expect(retry).toHaveBeenCalledTimes(1);
+    harness.unmount();
+    expect(nav.blockers).toHaveLength(0);
   });
 
   it('switches straight away when nothing changed', async () => {

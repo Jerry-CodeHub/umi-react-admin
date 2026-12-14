@@ -8,7 +8,7 @@ import { listDevices } from '@/services/ops';
 import { BizError } from '@/utils/BizError';
 import { CheckCircleFilled, LockFilled, SwapOutlined } from '@ant-design/icons';
 import { Access, Link, useAccess, useIntl, useModel } from '@umijs/max';
-import { Alert, App, Button, Card, Col, Listy, Row, Space, Table, Tag, Typography, theme } from 'antd';
+import { Alert, App, Button, Card, Col, Listy, Row, Space, Table, Tag, Tooltip, Typography, theme } from 'antd';
 
 /**
  * 数据范围演示（审查 F12）：精确坐标的判定口径与服务端一致——都看 ops.device.coordinate.view。
@@ -122,20 +122,31 @@ export default function AccessDemo() {
                 {withCode('access.button.desc', '<Access accessible={…}>')}
               </Typography.Paragraph>
               <Space wrap>
-                <Button disabled={!canExportReport}>{t('access.button.export')}</Button>
+                {/* 置灰按钮要说清缺哪个权限点；置灰按钮不派发悬停事件，外面套一层 span 接住 */}
+                <Tooltip title={canExportReport ? undefined : t('access.button.need', { permission: 'doc.export' })}>
+                  <span className="inline-block">
+                    <Button disabled={!canExportReport}>{t('access.button.export')}</Button>
+                  </span>
+                </Tooltip>
                 <Access accessible={canDeleteUser}>
                   <Button danger>{t('access.button.deleteUser')}</Button>
                 </Access>
                 <Access
                   accessible={canDeleteUser}
-                  fallback={<Button disabled>{t('access.button.resetPassword')}</Button>}
+                  fallback={
+                    <Tooltip title={t('access.button.need', { permission: 'system.user.delete' })}>
+                      <span className="inline-block">
+                        <Button disabled>{t('access.button.resetPassword')}</Button>
+                      </span>
+                    </Tooltip>
+                  }
                 >
                   <Button>{t('access.button.resetPassword')}</Button>
                 </Access>
               </Space>
               {!canDeleteUser && (
                 <Typography.Paragraph type="secondary" className="mt-3 text-xs">
-                  {t('access.button.deleteUser')} {t('access.button.hiddenHint')}
+                  {t('access.button.hiddenHint', { name: t('access.button.deleteUser') })}
                 </Typography.Paragraph>
               )}
               <Typography.Paragraph type="secondary" className="mt-3 text-xs">

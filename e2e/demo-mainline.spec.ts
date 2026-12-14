@@ -181,7 +181,7 @@ for (const round of [1, 2]) {
     // ---------- E07 PDF 与截图（当前演示对象） ----------
     await navigate(page, '/document/pdf');
     await expect(page.locator('.react-pdf__Page').first()).toBeVisible({ timeout: 45_000 });
-    await expect(page.getByRole('button', { name: /下载 PDF/ })).toBeEnabled();
+    await expect(page.getByRole('button', { name: /下载月报 PDF/ })).toBeEnabled();
     await navigate(page, '/components/screenshot');
     // 可搜索下拉：输入设备编号过滤后回车选中（虚拟列表不适合直接点选项）
     await page.getByRole('combobox').first().click();

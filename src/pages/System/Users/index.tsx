@@ -150,7 +150,8 @@ export default function Users() {
       // 英文「Edit / Disable / Delete」比中文宽，按英文留足，避免最后一个按钮被截断；
       // 手机上收成一个「···」菜单（md 以下），不用横向滚动去找操作列
       width: md ? 210 : 56,
-      fixed: table.fixedRight,
+      // 手机上「···」只有 56px，固定在右侧不挤数据列；不固定时 500px 宽仍会被挤出视口，要横向滚动才找得到
+      fixed: md ? table.fixedRight : 'right',
       render: (_, user) => {
         // scopeLocked：调用者无权维护这一行（admin / lead 账号且自己不是管理员角色），连编辑与启用一起置灰
         const scopeLocked = !manageable(user);
@@ -170,8 +171,9 @@ export default function Users() {
         const editReason = scopeLocked ? lockReason : undefined;
         const withReason = (node: ReactElement, reason: string | undefined, key: string) =>
           reason ? (
+            // 置灰按钮不派发悬停事件，且中间隔着 Popconfirm，Tooltip 直接包会永远不弹；外面套一层 span 接住悬停
             <Tooltip key={key} title={reason}>
-              {node}
+              <span className="inline-block">{node}</span>
             </Tooltip>
           ) : (
             node
@@ -219,6 +221,8 @@ export default function Users() {
                     modal.confirm({
                       title: t('users.deleteConfirm', { name: user.name }),
                       okButtonProps: { danger: true },
+                      // 危险操作的确认框默认聚焦「取消」，误按回车不会直接放弃修改 / 执行操作
+                      autoFocusButton: 'cancel',
                       onOk: async () => {
                         await deleteUser(user.id);
                         message.success(t('common.deleted'));
@@ -312,7 +316,7 @@ export default function Users() {
         columns={columns}
         scroll={table.scroll}
         search={{ labelWidth: 'auto' }}
-        pagination={{ defaultPageSize: 10, showSizeChanger: true }}
+        pagination={table.pagination}
         rowSelection={{
           columnTitle: (checkbox) => <MeasureRowSafeTitle>{checkbox}</MeasureRowSafeTitle>,
           // 批量接口对混入的 admin / lead 账号整批 403：无权维护的行不进入勾选
@@ -335,6 +339,8 @@ export default function Users() {
                   modal.confirm({
                     title: t('users.batchDeleteConfirm', { count: ids.length }),
                     okButtonProps: { danger: true },
+                    // 危险操作的确认框默认聚焦「取消」，误按回车不会直接放弃修改 / 执行操作
+                    autoFocusButton: 'cancel',
                     onOk: () => runBatch(ids, 'delete', onCleanSelected),
                   })
                 }

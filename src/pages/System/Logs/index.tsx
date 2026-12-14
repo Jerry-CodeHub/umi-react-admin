@@ -9,8 +9,9 @@ import { listLogs } from '@/services/system';
 import type { LogAction, OperationLog } from '@/services/types';
 import { formatDateTime, fromNow } from '@/utils/format';
 import { ProTable, type ProColumns } from '@ant-design/pro-components';
-import { Link, useIntl } from '@umijs/max';
+import { useIntl } from '@umijs/max';
 import { Tooltip } from 'antd';
+import LogTarget from './LogTarget';
 
 /** 操作类别着色：登录类中性、管理类蓝、处置类紫、导出绿（SemanticTag 负责浅色主题下的文字对比度） */
 const ACTION_COLOR: Partial<Record<LogAction, PresetColor>> = {
@@ -35,19 +36,6 @@ const ACTION_COLOR: Partial<Record<LogAction, PresetColor>> = {
   scheduleDelete: 'orange',
   demoClock: 'magenta',
 };
-
-/**
- * 日志对象是告警 / 工单编号时直接给链接（走查 M：工作台动态里能点，日志里却只能复制再去搜）。
- * 只认完整的编号，其它对象（用户名、角色等）照原样显示。
- */
-const ALARM_ID = /^ALM-[\w-]+$/;
-const TICKET_ID = /^WO-[\w-]+$/;
-function LogTarget({ target, empty }: { target?: string; empty: string }) {
-  if (!target) return <>{empty}</>;
-  if (ALARM_ID.test(target)) return <Link to={`/ops/alarms?keyword=${encodeURIComponent(target)}`}>{target}</Link>;
-  if (TICKET_ID.test(target)) return <Link to={`/ops/tickets?focus=${encodeURIComponent(target)}`}>{target}</Link>;
-  return <>{target}</>;
-}
 
 export default function Logs() {
   const intl = useIntl();
@@ -95,7 +83,7 @@ export default function Logs() {
       dataIndex: 'target',
       search: false,
       ellipsis: true,
-      render: (_, log) => <LogTarget target={log.target} empty={t('common.none')} />,
+      render: (_, log) => <LogTarget target={log.target} action={log.action} empty={t('common.none')} />,
     },
     {
       title: t('logs.column.result'),
@@ -116,7 +104,7 @@ export default function Logs() {
         columns={columns}
         scroll={table.scroll}
         search={{ labelWidth: 'auto' }}
-        pagination={{ defaultPageSize: 20, showSizeChanger: true }}
+        pagination={table.pagination}
         request={async (params) => {
           const page = await listLogs(params);
           return { data: page.list, total: page.total, success: true };

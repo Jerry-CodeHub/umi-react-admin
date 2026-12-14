@@ -13,8 +13,8 @@ import type { Device } from '@/services/types';
 import { readBuildGlobal } from '@/utils/buildGlobals';
 import { AimOutlined, CloseOutlined } from '@ant-design/icons';
 import { load } from '@pansy/amap-api-loader';
-import { Link, useIntl } from '@umijs/max';
-import { Alert, Button, Card } from 'antd';
+import { history, useIntl } from '@umijs/max';
+import { Button, Card, Result } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -94,7 +94,9 @@ export default function Amap() {
         markersRef.current = devices.map((device) => {
           const marker = new AMapApi.CircleMarker({
             center: new AMapApi.LngLat(device.lng, device.lat),
-            radius: 5,
+            radius: device.status === 'online' ? 5 : 6,
+            // 异常站叠在正常站上面（与 OpenLayers 页一致），密集处不被绿点盖住
+            zIndex: { online: 10, offline: 11, fault: 12 }[device.status],
             fillColor: DEVICE_STATUS_CSS[device.status],
             fillOpacity: 0.9,
             strokeColor: '#ffffff',
@@ -134,47 +136,58 @@ export default function Amap() {
     );
   }, [filter, mapEpoch]);
 
+  // 当前打开的站点被筛掉了：信息窗还悬在空处，一并关掉
+  useEffect(() => {
+    if (selected && filter !== 'all' && selected.status !== filter) {
+      infoWindowRef.current?.close();
+      setSelected(undefined);
+    }
+  }, [filter, selected]);
+
   return (
     <DemoPage
       descriptionId="page.amap.desc"
       source="src/pages/Map/Amap/index.tsx"
       extra={
-        <>
-          {devices && <StatusFilterBar devices={devices} value={filter} onChange={setFilter} />}
-          <Button
-            icon={<AimOutlined />}
-            disabled={!mapRef.current}
-            onClick={() => mapRef.current?.setZoomAndCenter(CHINA_ZOOM, CHINA_CENTER)}
-          >
-            {t('map.reset')}
-          </Button>
-        </>
+        // 地图没加载出来时，过滤和复位都无处生效：不显示，避免「点了没反应」
+        loadError ? undefined : (
+          <>
+            {devices && <StatusFilterBar devices={devices} value={filter} onChange={setFilter} />}
+            <Button
+              icon={<AimOutlined />}
+              disabled={!mapRef.current}
+              onClick={() => mapRef.current?.setZoomAndCenter(CHINA_ZOOM, CHINA_CENTER)}
+            >
+              {t('map.reset')}
+            </Button>
+          </>
+        )
       }
     >
-      {loadError && (
-        <Alert
-          type="error"
-          showIcon
-          className="mb-4"
-          title={t('map.loadFailed', { reason: loadError })}
-          // 缺 Key 时给明确的替代入口（默认地图已在运行期切到 OpenLayers，见 /map 入口）
-          action={
-            !readBuildGlobal('AMAP_KEY') ? (
-              <Link to="/map/openlayers" data-tour="amap-fallback">
-                {t('map.gotoOpenlayers')}
-              </Link>
-            ) : undefined
-          }
-        />
-      )}
       {/* F12：没有精确坐标权限时明确降级说明，避免粗化后的位置被当成真实定位 */}
       <CoordinatePrecisionNotice devices={devices} />
       <Card styles={{ body: { padding: 0 } }}>
         <div className="relative h-[calc(100vh-280px)] min-h-[480px] overflow-hidden rounded-lg">
           <div ref={containerRef} className="absolute inset-0" />
-          <div className="absolute top-3 right-3 z-10">
-            <StatusLegend />
-          </div>
+          {loadError ? (
+            // 加载失败时地图区只剩空白画布：原地给出原因和可用的替代地图，而不是页面顶部一条红条 + 下方一大块白
+            <div className="absolute inset-0 z-10 flex items-center justify-center bg-[var(--ant-color-bg-container)]">
+              <Result
+                status="warning"
+                title={t('map.loadFailed', { reason: loadError })}
+                subTitle={t('map.fallbackHint')}
+                extra={
+                  <Button type="primary" onClick={() => history.push('/map/openlayers')}>
+                    {t('map.gotoOpenlayers')}
+                  </Button>
+                }
+              />
+            </div>
+          ) : (
+            <div className="absolute top-3 right-3 z-10">
+              <StatusLegend />
+            </div>
+          )}
         </div>
       </Card>
       {selected &&

@@ -20,7 +20,7 @@ const navTarget = () => {
 };
 
 /**
- * 首次登录后的四步导览：菜单分组 → 主题与语言 → 账户菜单（重置演示数据）→ 查看源码。
+ * 首次登录后的导览：菜单分组 →（组内导航）→ 搜索页面 → 主题与语言 → 账户菜单（重置演示数据）→ 查看源码。
  * 只在工作台自动出现一次；之后可从头像菜单重新打开。
  */
 export default function GuideTour() {
@@ -71,7 +71,8 @@ export default function GuideTour() {
           },
         ]
       : []),
-    { title: t('tour.theme.title'), description: t('tour.theme.desc'), target: target('[data-tour="theme"]') },
+    { title: t('tour.search.title'), description: t('tour.search.desc'), target: target('[data-tour="search"]') },
+    { title: t('tour.theme.title'), description: t('tour.theme.desc'), target: target('[data-tour="prefs"]') },
     { title: t('tour.account.title'), description: t('tour.account.desc'), target: target('[data-tour="account"]') },
     { title: t('tour.source.title'), description: t('tour.source.desc'), target: target('[data-tour="source"]') },
   ];

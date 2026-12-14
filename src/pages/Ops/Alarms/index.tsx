@@ -34,9 +34,14 @@ export default function Alarms() {
   // 深链接可带初始筛选（工作台动态/演示脚本跳转）：?keyword=ALM-…&unrecovered=1。
   // 用 useMemo 跟随 location.search：同路由跳转（只变 query）不会重挂载组件，也要能生效
   const urlQuery = useMemo(() => new URLSearchParams(location.search), [location.search]);
-  const [activeOnly, setActiveOnly] = useState(
-    () => new URLSearchParams(window.location.search).get('unrecovered') === '1',
-  );
+  // 值班最常看的是「还没恢复的」：默认打开。按编号深链接（?keyword=ALM-…）进来时要能看到已恢复的那条，
+  // 默认关闭；?unrecovered=1 / 0 显式指定时以它为准
+  const [activeOnly, setActiveOnly] = useState(() => {
+    const query = new URLSearchParams(window.location.search);
+    const explicit = query.get('unrecovered');
+    if (explicit === '1' || explicit === '0') return explicit === '1';
+    return !query.get('keyword');
+  });
   const canHandle = access.permission('ops.alarm.handle');
 
   useEffect(() => {
@@ -75,6 +80,8 @@ export default function Alarms() {
       title: t('alarms.falsePositiveConfirm', { id: alarm.id }),
       content: t('alarms.falsePositiveConfirmDesc'),
       okButtonProps: { danger: true },
+      // 危险操作的确认框默认聚焦「取消」，误按回车不会直接放弃修改 / 执行操作
+      autoFocusButton: 'cancel',
       onOk: () => handle(alarm, action).catch(() => undefined),
     });
   };
@@ -99,6 +106,8 @@ export default function Alarms() {
       title: t('alarms.column.type'),
       dataIndex: 'type',
       width: 110,
+      // 手机宽度只留「级别 / 设备 / 状态 / 操作」：八列全展开时操作列在视口外，要横向滚动才能处置
+      responsive: ['md'],
       valueEnum: enums.valueEnum('alarmType', ALARM_TYPE_KEYS),
     },
     {
@@ -108,7 +117,10 @@ export default function Alarms() {
       width: 190,
       render: (_, alarm) => (
         <div>
-          <div>{alarm.deviceName}</div>
+          {/* 设备名直达设备台账的详情抽屉：看站点型号、在线率和同站其他告警，不用复制名字再去搜 */}
+          <Link to={`/ops/devices?focus=${encodeURIComponent(alarm.deviceId)}`} className="block">
+            {alarm.deviceName}
+          </Link>
           <Typography.Text type="secondary" className="text-xs">
             {alarm.id}
           </Typography.Text>
@@ -119,6 +131,7 @@ export default function Alarms() {
       title: t('alarms.column.location'),
       dataIndex: 'region',
       width: 130,
+      responsive: ['md'],
       valueEnum: enums.valueEnum('region', REGION_KEYS),
       render: (_, alarm) => `${enums.label('region', alarm.region)} · ${alarm.city}`,
     },
@@ -127,6 +140,7 @@ export default function Alarms() {
       dataIndex: 'occurredAt',
       valueType: 'dateTimeRange',
       width: 140,
+      responsive: ['md'],
       search: { transform: ([from, to]: [string, string]) => ({ from, to }) },
       render: (_, alarm) => (
         <Tooltip title={fromNow(alarm.occurredAt, intl.locale)}>
@@ -139,6 +153,7 @@ export default function Alarms() {
       dataIndex: 'recoveredAt',
       search: false,
       width: 130,
+      responsive: ['md'],
       render: (_, alarm) => {
         // 受控演示模式下用演示时钟算「持续中」时长（与「演示时间」口径一致）
         const end = alarm.recoveredAt ? new Date(alarm.recoveredAt).getTime() : nowMs();
@@ -188,7 +203,8 @@ export default function Alarms() {
       title: t('common.actions'),
       valueType: 'option',
       width: 110,
-      fixed: table.fixedRight,
+      // 与用户管理一致：手机上也固定在右侧，处置入口始终可见
+      fixed: table.md ? table.fixedRight : 'right',
       render: (_, alarm) =>
         alarm.status === 'active' && canHandle ? (
           // 点击展开（与顶栏菜单一致）：悬停展开在逐行扫视表格时容易误弹
@@ -221,7 +237,7 @@ export default function Alarms() {
         scroll={table.scroll}
         search={{ labelWidth: 'auto' }}
         params={{ activeOnly }}
-        pagination={{ defaultPageSize: 20, showSizeChanger: true }}
+        pagination={table.pagination}
         toolBarRender={() => [
           <label key="active" className="flex items-center gap-2">
             {/* 开关外侧的文字不会成为按钮的可访问名（axe button-name，critical）：button 属于 label 元素，

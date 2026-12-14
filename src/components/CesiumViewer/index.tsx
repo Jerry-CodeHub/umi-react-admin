@@ -1,5 +1,5 @@
 import { readBuildGlobal } from '@/utils/buildGlobals';
-import { useIntl } from '@umijs/max';
+import { history, useIntl } from '@umijs/max';
 import { Alert, Button, Grid, Result, Spin, Tooltip, theme } from 'antd';
 import * as Cesium from 'cesium';
 import CesiumNavigation from 'cesium-navigation-es6';
@@ -187,6 +187,12 @@ export const CesiumInitError = () => {
       status="warning"
       title={intl.formatMessage({ id: 'error.webgl.title' })}
       subTitle={intl.formatMessage({ id: 'error.webgl.subTitle' })}
+      // 三维场景起不来时给一条能用的路：二维地图展示同一批站点，不依赖 WebGL
+      extra={
+        <Button type="primary" onClick={() => history.push('/map/openlayers')}>
+          {intl.formatMessage({ id: 'error.webgl.fallback' })}
+        </Button>
+      }
     />
   );
 };

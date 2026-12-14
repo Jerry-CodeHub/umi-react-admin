@@ -234,9 +234,20 @@ export default function Signature() {
                     <Descriptions.Item label={t('signature.completedAt')}>
                       {formatDateTime(ticket.resolvedAt!, 'YYYY-MM-DD HH:mm')}
                     </Descriptions.Item>
-                    <Descriptions.Item label="SLA">
+                    {/* 与工单看板同一说法「处理时限」，并直接给出是否按时完成（验收人最关心的结论） */}
+                    <Descriptions.Item label={t('tickets.field.sla')}>
                       <Tag color={PRIORITY_COLOR[ticket.priority]}>{ticket.priority}</Tag>
                       {ticket.slaHours} h
+                      {(() => {
+                        const met =
+                          new Date(ticket.resolvedAt!).getTime() <=
+                          new Date(ticket.createdAt).getTime() + ticket.slaHours * 3_600_000;
+                        return (
+                          <Typography.Text type={met ? 'secondary' : 'danger'} className="ml-2">
+                            {t(met ? 'tickets.sla.met' : 'tickets.sla.missed')}
+                          </Typography.Text>
+                        );
+                      })()}
                     </Descriptions.Item>
                   </Descriptions>
                 )}
@@ -319,10 +330,11 @@ export default function Signature() {
                         { value: 'eraser', icon: <ClearOutlined />, label: t('signature.eraser') },
                       ]}
                     />
-                    <Button icon={<UndoOutlined />} onClick={undo}>
+                    {/* 画布为空时撤销 / 清空无事可做：置灰，和「提交」的可用态一致地反映画布状态 */}
+                    <Button icon={<UndoOutlined />} disabled={empty} onClick={undo}>
                       {t('signature.undo')}
                     </Button>
-                    <Button icon={<DeleteOutlined />} onClick={clear}>
+                    <Button icon={<DeleteOutlined />} disabled={empty} onClick={clear}>
                       {t('signature.clear')}
                     </Button>
                   </Space>

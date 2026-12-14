@@ -42,6 +42,10 @@ const enumAliases = <K extends string>(prefix: string, keys: readonly K[]) =>
 const DEPARTMENTS = enumAliases<DepartmentKey>('department', DEPARTMENT_KEYS);
 const ROLES = enumAliases<RoleKey>('role', ROLE_KEYS);
 
+/** 把表里的部门 / 角色写法（key、中文名、英文名）认成 key；认不出返回 undefined */
+export const resolveEnum = (field: 'department' | 'role', value: string): DepartmentKey | RoleKey | undefined =>
+  (field === 'department' ? DEPARTMENTS : ROLES).get(value.trim().toLowerCase());
+
 export type ParsedRow = {
   key: string;
   row: number;

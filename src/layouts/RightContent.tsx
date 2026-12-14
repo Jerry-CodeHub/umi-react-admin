@@ -165,24 +165,28 @@ const RightContent = () => {
       )}
       <Tooltip title={searchLabel}>
         <Button
+          data-tour="search"
           aria-label={searchLabel}
           type="text"
           icon={<SearchOutlined />}
           onClick={() => window.dispatchEvent(new Event(OPEN_COMMAND_PALETTE_EVENT))}
         />
       </Tooltip>
-      <Tooltip title={themeLabel}>
-        <Button
-          data-tour="theme"
-          aria-label={themeLabel}
-          type="text"
-          icon={dark ? <SunOutlined /> : <MoonOutlined />}
-          onClick={toggleTheme}
-        />
-      </Tooltip>
-      <Dropdown menu={localeMenu} placement="bottomRight" trigger={['click']}>
-        <Button aria-label={t('header.language')} type="text" icon={<TranslationOutlined />} />
-      </Dropdown>
+      {/* 主题与语言是导览的同一步，包一层让高亮框同时框住两个按钮（走查 M10） */}
+      <span data-tour="prefs" className="inline-flex items-center gap-2">
+        <Tooltip title={themeLabel}>
+          <Button
+            data-tour="theme"
+            aria-label={themeLabel}
+            type="text"
+            icon={dark ? <SunOutlined /> : <MoonOutlined />}
+            onClick={toggleTheme}
+          />
+        </Tooltip>
+        <Dropdown menu={localeMenu} placement="bottomRight" trigger={['click']}>
+          <Button aria-label={t('header.language')} type="text" icon={<TranslationOutlined />} />
+        </Dropdown>
+      </span>
       <Tooltip title={t('header.github')}>
         <Button
           aria-label={t('header.github')}

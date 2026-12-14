@@ -1,6 +1,5 @@
 import DemoPage from '@/components/DemoPage';
 import { EVENT_TYPE_KEYS } from '@/constants/enums';
-import type { PresetColor } from '@/constants/semantic';
 import { useChartTheme } from '@/hooks/useChartTheme';
 import { useEnums } from '@/hooks/useEnums';
 import { createEvent, deleteEvent, listEvents, updateEvent } from '@/services/events';
@@ -8,6 +7,7 @@ import type { CalendarEvent, EventType } from '@/services/types';
 import { formatDateTime } from '@/utils/format';
 import { PlusOutlined } from '@ant-design/icons';
 import FullCalendar, {
+  type CalendarRef,
   type DateSelectInfo,
   type EventApi,
   type EventChangeInfo,
@@ -30,6 +30,7 @@ import {
   Card,
   Checkbox,
   Col,
+  DatePicker,
   Empty,
   Form,
   Grid,
@@ -42,28 +43,19 @@ import {
   Typography,
 } from 'antd';
 import dayjs from 'dayjs';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import '@fullcalendar/react/skeleton.css';
 import '@fullcalendar/react/themes/classic/palette.css';
 import '@fullcalendar/react/themes/classic/theme.css';
 import './calendar.css';
 
-/** 日程类型色：与全站分类色板一致 */
-export const EVENT_COLOR: Record<EventType, PresetColor> = {
-  duty: 'blue',
-  inspection: 'green',
-  review: 'purple',
-  training: 'cyan',
-  maintenance: 'orange',
-  release: 'magenta',
-};
-
 /**
  * 无障碍（Q5）：FullCalendar 事件块是「深底 + 白字」，而 antd 预设色给的是中间调
  * （#52c41a 白字 2.26:1、#13c2c2 2.20:1、#fa8c16 2.37:1，axe color-contrast serious）。
  * 这里取同一色系的深档作为事件背景：白字 5.43~9.85:1，明暗两套主题都成立
- * （深色主题下事件块落在 #141414 上，非文本对比度也 ≥3:1）。图例圆点仍用 chart.color 的亮色。
+ * （深色主题下事件块落在 #141414 上，非文本对比度也 ≥3:1）。
+ * 图例、「接下来」与详情里的色点也用这一套：此前用 chart.color 的亮色，和日历里的事件块对不上色。
  */
 const EVENT_BACKGROUND: Record<EventType, string> = {
   duty: '#0958d9', // 白字 6.16:1
@@ -74,7 +66,26 @@ const EVENT_BACKGROUND: Record<EventType, string> = {
   release: '#a50044', // 7.83:1
 };
 
-type Draft = { start: string; end: string; allDay: boolean };
+/**
+ * 深色主题下的色点：上面的深档落在 #141414 上只有 1.7~3:1（紫、品红几乎看不见），
+ * 图例、「接下来」和月视图里定时日程的圆点改用同色系的亮档；事件块的白字背景仍用深档。
+ */
+const EVENT_DOT_DARK: Record<EventType, string> = {
+  duty: '#4096ff',
+  inspection: '#73d13d',
+  review: '#9254de',
+  training: '#36cfc9',
+  maintenance: '#ffa940',
+  release: '#f759ab',
+};
+
+/** 新建 / 编辑弹窗里的时间段；有 id 即编辑已有日程。全天日程的 end 沿用 FullCalendar 的开区间（结束日次日 0 点） */
+type Draft = { id?: string; start: string; end: string; allDay: boolean };
+
+const toAllDay = (start: dayjs.Dayjs, lastDay: dayjs.Dayjs) => ({
+  start: start.format('YYYY-MM-DD'),
+  end: lastDay.startOf('day').add(1, 'day').format('YYYY-MM-DD'),
+});
 
 /** 「接下来」独立向前查询的天数 */
 const UPCOMING_DAYS = 14;
@@ -115,7 +126,16 @@ export default function Calendar() {
   const [mounted, setMounted] = useState(false);
   useLayoutEffect(() => setMounted(true), []);
   const [upcoming, setUpcoming] = useState<CalendarEvent[]>([]);
+  const calendarRef = useRef<CalendarRef>(null);
+  // 从「接下来」点开的日程：先把日历翻到那一天，事件拉取完成（eventsSet）后再打开详情
+  const pendingOpen = useRef<string>(undefined);
   const [form] = Form.useForm<{ title: string; type: EventType }>();
+
+  /** 色点颜色：浅色主题与事件块同色，深色主题换亮档（见 EVENT_DOT_DARK） */
+  const dotColor = useCallback(
+    (type: EventType) => (chart.dark ? EVENT_DOT_DARK[type] : EVENT_BACKGROUND[type]),
+    [chart.dark],
+  );
 
   const toInput = useCallback(
     (event: CalendarEvent): EventInput => ({
@@ -124,11 +144,13 @@ export default function Calendar() {
       start: event.start,
       end: event.end,
       allDay: event.allDay,
-      // 事件块用白字，背景必须够深（见 EVENT_BACKGROUND）；此处的颜色不随主题变，故 toInput 不再依赖 chart
+      // 事件块用白字，背景必须够深（见 EVENT_BACKGROUND）
       color: EVENT_BACKGROUND[event.type],
+      // 月视图里定时日程只画一个圆点，用的是边框色：深色主题下换亮档才看得见（切换主题会重新拉取一次，本地数据无成本）
+      borderColor: dotColor(event.type),
       extendedProps: { type: event.type },
     }),
-    [],
+    [dotColor],
   );
 
   /**
@@ -174,9 +196,51 @@ export default function Calendar() {
     setDraft({ start: start.toISOString(), end: start.add(1, 'hour').toISOString(), allDay: false });
   };
 
+  /** 详情里的「编辑」：此前只能删除或拖动改期，改不了标题、类型，也没法精确到分钟 */
+  const openEdit = () => {
+    if (!viewing?.start) return;
+    const start = dayjs(viewing.start);
+    const end = viewing.end ? dayjs(viewing.end) : start.add(1, viewing.allDay ? 'day' : 'hour');
+    form.setFieldsValue({ title: viewing.title, type: viewing.extendedProps.type as EventType });
+    setDraft(
+      viewing.allDay
+        ? { id: viewing.id, allDay: true, ...toAllDay(start, end.subtract(1, 'day')) }
+        : { id: viewing.id, allDay: false, start: start.toISOString(), end: end.toISOString() },
+    );
+    setViewing(undefined);
+  };
+
+  /** 弹窗里的「全天」开关：切到全天按日期取整，切回来默认当天 9:00 起 1 小时 */
+  const toggleAllDay = (allDay: boolean) => {
+    if (!draft) return;
+    const start = dayjs(draft.start);
+    if (allDay) {
+      const last = draft.allDay ? dayjs(draft.end).subtract(1, 'day') : dayjs(draft.end).subtract(1, 'minute');
+      setDraft({ ...draft, allDay: true, ...toAllDay(start, last.isBefore(start) ? start : last) });
+    } else {
+      const from = start.startOf('day').hour(9);
+      setDraft({ ...draft, allDay: false, start: from.toISOString(), end: from.add(1, 'hour').toISOString() });
+    }
+  };
+
+  const changeRange = (range: [dayjs.Dayjs | null, dayjs.Dayjs | null] | null) => {
+    const [from, to] = range ?? [];
+    if (!draft || !from || !to) return;
+    setDraft(
+      draft.allDay
+        ? { ...draft, ...toAllDay(from, to) }
+        : { ...draft, start: from.toISOString(), end: (to.isAfter(from) ? to : from.add(1, 'hour')).toISOString() },
+    );
+  };
+
   const handleCreate = async () => {
     const values = await form.validateFields();
-    await createEvent({ ...values, start: draft!.start, end: draft!.end, allDay: draft!.allDay });
+    const input = { ...values, start: draft!.start, end: draft!.end, allDay: draft!.allDay };
+    if (draft!.id) {
+      await updateEvent(draft!.id, input);
+    } else {
+      await createEvent(input);
+    }
     message.success(t('calendar.saved'));
     setDraft(undefined);
     refetch();
@@ -203,6 +267,29 @@ export default function Calendar() {
     }
   };
 
+  /** 「接下来」里的日程可点：日历跳到那一天并打开详情（此前只能看，想改期还得自己翻日历找） */
+  const openUpcoming = (event: CalendarEvent) => {
+    const api = calendarRef.current?.getApi();
+    if (!api) return;
+    api.gotoDate(event.start);
+    const loaded = api.getEventById(event.id);
+    if (loaded) {
+      setViewing(loaded);
+    } else {
+      pendingOpen.current = event.id;
+    }
+  };
+
+  const handleEventsSet = () => {
+    const id = pendingOpen.current;
+    if (!id) return;
+    const loaded = calendarRef.current?.getApi().getEventById(id);
+    if (loaded) {
+      pendingOpen.current = undefined;
+      setViewing(loaded);
+    }
+  };
+
   /** 点击日程先看详情（此前一点就弹「确认删除」，查看和删除混在一起） */
   const handleClick = ({ event }: EventClickInfo) => setViewing(event);
 
@@ -222,7 +309,21 @@ export default function Calendar() {
   };
 
   return (
-    <DemoPage descriptionId="page.calendar.desc" source="src/pages/Components/Calendar/index.tsx">
+    <DemoPage
+      descriptionId="page.calendar.desc"
+      source="src/pages/Components/Calendar/index.tsx"
+      // 新建按钮常驻（审计 U03：手机上只能靠框选新建，入口不可见）。放进页头操作区：此前单独占日历卡片顶上一整行
+      extra={
+        <Button
+          type="primary"
+          icon={<PlusOutlined />}
+          aria-label={narrow ? t('calendar.newEvent') : undefined}
+          onClick={openCreate}
+        >
+          {narrow ? null : t('calendar.newEvent')}
+        </Button>
+      }
+    >
       <Row gutter={[16, 16]}>
         {/* 窄屏上日历在前、侧栏（说明 / 图例 / 接下来）在后 */}
         <Col xs={{ span: 24, order: 2 }} xl={{ span: 6, order: 1 }}>
@@ -236,7 +337,7 @@ export default function Calendar() {
             </Typography.Title>
             <div className="grid grid-cols-2 gap-2">
               {EVENT_TYPE_KEYS.map((type) => (
-                <Badge key={type} color={chart.color(EVENT_COLOR[type])} text={enums.label('eventType', type)} />
+                <Badge key={type} color={dotColor(type)} text={enums.label('eventType', type)} />
               ))}
             </div>
             <Typography.Title level={5} className="mt-6">
@@ -248,14 +349,18 @@ export default function Calendar() {
                 rowKey="id"
                 styles={{ item: { paddingBlock: 8, paddingInline: 0 } }}
                 itemRender={(event) => (
-                  <div className="min-w-0">
-                    <Badge color={chart.color(EVENT_COLOR[event.type])} text={event.title} className="truncate" />
+                  <button
+                    type="button"
+                    className="block w-full min-w-0 cursor-pointer rounded border-0 bg-transparent p-0 text-left hover:bg-[var(--ant-color-fill-tertiary)]"
+                    onClick={() => openUpcoming(event)}
+                  >
+                    <Badge color={dotColor(event.type)} text={event.title} className="truncate" />
                     <Typography.Text type="secondary" className="block pl-3.5 text-xs">
                       {event.allDay
                         ? `${formatDateTime(event.start, 'MM-DD')} · ${t('calendar.allDay')}`
                         : formatDateTime(event.start, 'MM-DD HH:mm')}
                     </Typography.Text>
-                  </div>
+                  </button>
                 )}
               />
             ) : (
@@ -265,21 +370,12 @@ export default function Calendar() {
         </Col>
         <Col xs={{ span: 24, order: 1 }} xl={{ span: 18, order: 2 }}>
           <Card>
-            {/* 新建按钮常驻（审计 U03：手机上只能靠框选新建，入口不可见）；窄屏收成图标按钮省宽度 */}
-            <div className="mb-2 flex justify-end">
-              <Button
-                type="primary"
-                icon={<PlusOutlined />}
-                aria-label={narrow ? t('calendar.newEvent') : undefined}
-                onClick={openCreate}
-              >
-                {narrow ? null : t('calendar.newEvent')}
-              </Button>
-            </div>
             {/* v7 经典主题的调色板按祖先 [data-color-scheme] 切换暗色变量；calendar-skin 再把颜色接到 antd token */}
             <div className="calendar-skin" data-color-scheme={chart.dark ? 'dark' : 'light'}>
               {mounted && (
                 <FullCalendar
+                  ref={calendarRef}
+                  eventsSet={handleEventsSet}
                   locale={intl.locale === 'en-US' ? 'en' : zhLocale}
                   plugins={[
                     classicTheme,
@@ -333,15 +429,18 @@ export default function Calendar() {
           >
             <Button danger>{t('common.delete')}</Button>
           </Popconfirm>,
-          <Button key="close" type="primary" onClick={() => setViewing(undefined)}>
-            {t('common.confirm')}
+          <Button key="close" onClick={() => setViewing(undefined)}>
+            {t('common.close')}
+          </Button>,
+          <Button key="edit" type="primary" onClick={openEdit}>
+            {t('common.edit')}
           </Button>,
         ]}
       >
         {viewing && (
           <div className="flex flex-col gap-2">
             <Badge
-              color={chart.color(EVENT_COLOR[viewing.extendedProps.type as EventType])}
+              color={dotColor(viewing.extendedProps.type as EventType)}
               text={enums.label('eventType', viewing.extendedProps.type as EventType)}
             />
             <Typography.Text type="secondary">{describeTime(viewing, t('calendar.allDay'))}</Typography.Text>
@@ -349,7 +448,7 @@ export default function Calendar() {
         )}
       </Modal>
       <Modal
-        title={t('calendar.newEvent')}
+        title={t(draft?.id ? 'calendar.editEvent' : 'calendar.newEvent')}
         open={!!draft}
         onOk={handleCreateSafe}
         onCancel={() => setDraft(undefined)}
@@ -362,6 +461,24 @@ export default function Calendar() {
           <Form.Item name="type" label={t('calendar.type')} rules={[{ required: true }]}>
             <Select options={enums.options('eventType', EVENT_TYPE_KEYS)} />
           </Form.Item>
+          {/* 时间段此前只能靠框选决定，点「新建日程」按钮只会落在下一个整点，弹窗里也看不到时间 */}
+          {draft && (
+            <Form.Item label={t('calendar.time')} required>
+              <div className="flex flex-col gap-2">
+                <DatePicker.RangePicker
+                  className="w-full"
+                  allowClear={false}
+                  value={[dayjs(draft.start), draft.allDay ? dayjs(draft.end).subtract(1, 'day') : dayjs(draft.end)]}
+                  showTime={draft.allDay ? false : { format: 'HH:mm', minuteStep: 15 }}
+                  format={draft.allDay ? 'YYYY-MM-DD' : 'YYYY-MM-DD HH:mm'}
+                  onChange={changeRange}
+                />
+                <Checkbox checked={draft.allDay} onChange={(e) => toggleAllDay(e.target.checked)}>
+                  {t('calendar.allDay')}
+                </Checkbox>
+              </div>
+            </Form.Item>
+          )}
         </Form>
       </Modal>
     </DemoPage>

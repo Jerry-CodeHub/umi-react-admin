@@ -6,7 +6,7 @@ import { getDashboardOverview } from '@/services/ops';
 import { EyeOutlined } from '@ant-design/icons';
 import { Editor } from '@tinymce/tinymce-react';
 import { useIntl } from '@umijs/max';
-import { Button, Card, Result, Skeleton, Typography } from 'antd';
+import { Button, Card, Modal, Result, Skeleton, Typography } from 'antd';
 import DOMPurify from 'dompurify';
 import { useRef, useState } from 'react';
 import type { Editor as TinyMCEEditor } from 'tinymce';
@@ -23,7 +23,12 @@ const loadDraft = async () => {
     getDashboardOverview(),
     listEvents(new Date(now).toISOString(), new Date(now + 7 * DAY).toISOString()),
   ]);
-  return { overview, plans: events.filter((event) => event.type === 'inspection').slice(0, 5) };
+  // 按开始时间排：接口按存储顺序返回，周报里曾出现「12-15、12-17、12-15」
+  const plans = events
+    .filter((event) => event.type === 'inspection')
+    .sort((a, b) => a.start.localeCompare(b.start))
+    .slice(0, 5);
+  return { overview, plans };
 };
 
 export default function RichText() {
@@ -34,16 +39,27 @@ export default function RichText() {
   const [preview, setPreview] = useState('');
   const { data, error, loading, reload } = useApi(loadDraft);
 
-  // 皮肤只能在初始化时指定：切换主题时按 key 重建编辑器。重建前（本次渲染、旧编辑器尚未卸载）
-  // 直接从旧实例取最新内容作为新编辑器的初始值——不依赖 change/keyup 事件是否已触发
+  // 皮肤、界面语言只能在初始化时指定：切换主题或语言时按 key 重建编辑器。重建前（本次渲染、旧编辑器尚未卸载）
+  // 直接从旧实例取最新内容作为新编辑器的初始值——不依赖 change/keyup 事件是否已触发。
+  // 此前只在切主题时取内容，切语言会把已编辑的内容整个丢掉、换回初稿。
+  // 切语言且用户还没改过：按新语言重新生成初稿（否则英文界面里是一份中文周报）
   const draftRef = useRef<string | undefined>(undefined);
-  const renderedDarkRef = useRef(dark);
+  const editedRef = useRef(false);
+  const editorKey = `${dark ? 'dark' : 'light'}-${intl.locale}`;
+  const renderedKeyRef = useRef(editorKey);
+  const renderedLocaleRef = useRef(intl.locale);
   if (data && draftRef.current === undefined) {
     draftRef.current = buildWeeklyReport(data.overview, data.plans, t, intl.locale);
   }
-  if (renderedDarkRef.current !== dark) {
-    draftRef.current = editorRef.current?.getContent() ?? draftRef.current;
-    renderedDarkRef.current = dark;
+  if (renderedKeyRef.current !== editorKey) {
+    const localeChanged = renderedLocaleRef.current !== intl.locale;
+    if (localeChanged && !editedRef.current && data) {
+      draftRef.current = buildWeeklyReport(data.overview, data.plans, t, intl.locale);
+    } else {
+      draftRef.current = editorRef.current?.getContent() ?? draftRef.current;
+    }
+    renderedKeyRef.current = editorKey;
+    renderedLocaleRef.current = intl.locale;
   }
 
   return (
@@ -78,9 +94,10 @@ export default function RichText() {
         ) : (
           <Skeleton active loading={!draftRef.current} paragraph={{ rows: 12 }}>
             <Editor
-              key={`${dark ? 'dark' : 'light'}-${intl.locale}`}
+              key={editorKey}
               licenseKey="gpl"
               onInit={(_evt, editor) => (editorRef.current = editor)}
+              onDirty={() => (editedRef.current = true)}
               initialValue={draftRef.current}
               init={{
                 height: 560,
@@ -95,22 +112,30 @@ export default function RichText() {
                   'bullist numlist outdent indent | table link | removeformat',
                 // 段落格式下拉的显示名以项目文案为准（语言包只覆盖控件文字）
                 block_formats: t('richText.blockFormats'),
-                // 正文限宽居中，像一页文档：满宽的长行不好读
+                // 正文限宽居中，像一页文档：满宽的长行不好读。
+                // 编辑区是 iframe，不继承外层的 color-scheme：深色主题下滚动条会是一根亮白条，这里单独声明
                 content_style:
+                  `:root { color-scheme: ${dark ? 'dark' : 'light'} } ` +
                   'body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 14px; line-height: 1.7; max-width: 800px; margin: 16px auto; padding: 0 16px }',
               }}
             />
           </Skeleton>
         )}
       </Card>
-      {preview && (
-        <Card className="mt-4" title={t('richText.previewTitle')}>
-          {/* 回显内容已经 DOMPurify 消毒（见上方预览按钮），此注入点安全 */}
-          <Typography>
-            <div dangerouslySetInnerHTML={{ __html: preview }} />
-          </Typography>
-        </Card>
-      )}
+      {/* 预览放在弹窗里：此前渲染在 560px 高的编辑器下方，点了按钮首屏看不到任何变化 */}
+      <Modal
+        open={!!preview}
+        title={t('richText.previewTitle')}
+        onCancel={() => setPreview('')}
+        footer={null}
+        width={860}
+        destroyOnHidden
+      >
+        {/* 回显内容已经 DOMPurify 消毒（见上方预览按钮），此注入点安全 */}
+        <Typography>
+          <div dangerouslySetInnerHTML={{ __html: preview }} />
+        </Typography>
+      </Modal>
     </DemoPage>
   );
 }

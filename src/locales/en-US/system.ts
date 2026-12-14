@@ -56,6 +56,9 @@ export default {
   'roles.discardConfirm': 'Discard unsaved changes?',
   'roles.discardConfirmDesc': "This role's permission changes are not saved yet and will be lost if you switch.",
   'roles.discard': 'Discard and switch',
+  'roles.leave': 'Discard and leave',
+  'roles.leaveConfirmDesc':
+    'The permission changes for this role are not saved. They will be lost if you leave this page.',
   'logs.column.time': 'Time',
   'logs.column.actor': 'User',
   'logs.column.action': 'Action',
@@ -78,7 +81,8 @@ export default {
   'access.button.deleteUser': 'Delete user',
   'access.button.resetPassword': 'Reset password',
   'access.button.export': 'Export report',
-  'access.button.hiddenHint': '(not rendered without permission)',
+  'access.button.hiddenHint': '"{name}" is not rendered without permission, so it is missing above',
+  'access.button.need': 'Requires the {permission} permission',
   'access.data.title': 'Data level',
   'access.data.desc':
     'Same device data: exact coordinates require ops.device.coordinate.view. The server coarsens to a ~10 km grid while serializing, so the UI does no masking.',
@@ -98,7 +102,7 @@ export default {
   'excel.valid': 'Valid',
   'excel.error.required': '{field} is required',
   'excel.error.email': 'Invalid email',
-  'excel.error.username': 'Invalid username',
+  'excel.error.username': 'Username must start with a letter; 3–32 letters, digits, dots, underscores or hyphens',
   'excel.error.enum': 'Invalid {field}',
   'excel.error.duplicate': 'Username repeats another row in the file',
   'excel.error.exists': 'Username already exists',

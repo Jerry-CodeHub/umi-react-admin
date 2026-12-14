@@ -4,9 +4,10 @@ import './pdfjsPolyfills.mjs';
 import DemoPage from '@/components/DemoPage';
 import { useApi } from '@/hooks/useApi';
 import { getDashboardOverview } from '@/services/ops';
+import { formatDateTime } from '@/utils/format';
 import { DownloadOutlined, FileSyncOutlined, FolderOpenOutlined } from '@ant-design/icons';
 import { useIntl } from '@umijs/max';
-import { Alert, Button, Card, Space, Spin, Upload } from 'antd';
+import { Alert, Button, Card, Space, Spin, Typography, Upload } from 'antd';
 import html2canvas from 'html2canvas';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -321,7 +322,8 @@ export default function Pdf() {
     urlRef.current.add(url);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'monthly-report.pdf';
+    // 文件名带生成日期：多次下载的月报在下载目录里能区分开，不再是一串 monthly-report (1).pdf
+    link.download = `monitoring-report-${formatDateTime(Date.now(), 'YYYY-MM-DD')}.pdf`;
     link.click();
     setTimeout(() => {
       URL.revokeObjectURL(url);
@@ -354,10 +356,10 @@ export default function Pdf() {
           <Alert showIcon type="warning" className="mb-4" title={t('pdf.loadFailed')} description={loadError} />
         )}
         {!file && !loadError ? (
-          <div className="flex min-h-[480px] items-center justify-center">
-            <Spin description={t('pdf.generating')}>
-              <div className="h-24 w-64" />
-            </Spin>
+          // 嵌套式 Spin 的说明文字被限在很窄的一栏里，「月报 PDF…」会折成两行；改成转圈 + 下方一行说明
+          <div className="flex min-h-[480px] flex-col items-center justify-center gap-3" role="status">
+            <Spin size="large" />
+            <Typography.Text type="secondary">{t('pdf.generating')}</Typography.Text>
           </div>
         ) : (
           <>

@@ -46,6 +46,7 @@ vi.mock('antd', () => ({
   Card: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Space: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Spin: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Typography: { Text: ({ children }: { children: ReactNode }) => <span>{children}</span> },
   Upload: ({ children, beforeUpload }: { children: ReactNode; beforeUpload: (file: File) => unknown }) => {
     callbacks.open = beforeUpload;
     return <>{children}</>;

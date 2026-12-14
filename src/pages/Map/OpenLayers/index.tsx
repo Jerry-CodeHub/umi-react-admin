@@ -30,12 +30,23 @@ import {
 } from '../components/StationUi';
 import './openlayers.css';
 
+/**
+ * 叠放顺序：故障在最上、离线其次、在线垫底。站点密集处几百个绿点会把少数红点整片盖住，
+ * 而地图页存在的意义恰恰是一眼找到异常站。
+ */
+const STATUS_Z_INDEX: Record<string, number> = { online: 1, offline: 2, fault: 3 };
+
 /** 每种状态一个共享样式对象（OpenLayers 推荐复用 Style，避免每个要素各建一份） */
 const STYLES = Object.fromEntries(
   Object.entries(DEVICE_STATUS_CSS).map(([status, color]) => [
     status,
     new Style({
-      image: new Circle({ radius: 5, fill: new Fill({ color }), stroke: new Stroke({ color: '#fff', width: 1 }) }),
+      image: new Circle({
+        radius: status === 'online' ? 5 : 6,
+        fill: new Fill({ color }),
+        stroke: new Stroke({ color: '#fff', width: 1 }),
+      }),
+      zIndex: STATUS_Z_INDEX[status],
     }),
   ]),
 );
@@ -52,6 +63,14 @@ export default function OpenLayersPage() {
   const popupRefOl = useRef<Overlay>(undefined);
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [selected, setSelected] = useState<Device>();
+  // 当前打开的站点被筛掉了：详情卡还悬在空处，一并关掉
+  useEffect(() => {
+    if (selected && filter !== 'all' && selected.status !== filter) {
+      setSelected(undefined);
+      popupRefOl.current?.setPosition(undefined);
+    }
+  }, [filter, selected]);
+
   // 深链接定位（E03：设备详情 → 地图）：?focus=DEV-… 定位到站点并打开详情卡
   const [focusId] = useState(() => new URLSearchParams(window.location.search).get('focus') ?? undefined);
 
@@ -90,6 +109,20 @@ export default function OpenLayersPage() {
     mapRef.current = map;
     return () => map.setTarget(undefined);
   }, []);
+
+  // 默认缩放按钮只有“+ / –”两个字符，读屏和悬停都看不出用途；切换语言时跟着更新
+  useEffect(() => {
+    const root = mapRef.current?.getTargetElement();
+    for (const [cls, id] of [
+      ['.ol-zoom-in', 'map.zoomIn'],
+      ['.ol-zoom-out', 'map.zoomOut'],
+    ] as const) {
+      const button = root?.querySelector(cls);
+      const label = intl.formatMessage({ id });
+      button?.setAttribute('aria-label', label);
+      button?.setAttribute('title', label);
+    }
+  }, [intl]);
 
   // 按状态筛选重建要素
   useEffect(() => {
@@ -146,7 +179,7 @@ export default function OpenLayersPage() {
       <CoordinatePrecisionNotice devices={devices} />
       <Card styles={{ body: { padding: 0 } }}>
         <div
-          className={`relative h-[calc(100vh-280px)] min-h-[480px] overflow-hidden rounded-lg${dark ? ' ol-dark' : ''}`}
+          className={`ol-skin relative h-[calc(100vh-280px)] min-h-[480px] overflow-hidden rounded-lg${dark ? ' ol-dark' : ''}`}
         >
           <div ref={containerRef} className="absolute inset-0" />
           <div className="absolute top-3 right-3 z-10">

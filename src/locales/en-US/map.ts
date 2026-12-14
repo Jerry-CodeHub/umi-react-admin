@@ -3,6 +3,8 @@ export default {
   'map.keyRequired': 'Configure an origin-restricted AMap Web Key to load the map',
   'map.legend.status': 'Device status',
   'map.reset': 'Back to national view',
+  'map.zoomIn': 'Zoom in',
+  'map.zoomOut': 'Zoom out',
   'map.clear': 'Clear layers',
   'map.stations': '{count} stations',
   'map.clickHint': 'Click a station for details',
@@ -11,6 +13,8 @@ export default {
   'map.device.model': 'Model',
   'map.device.uptime': 'Uptime',
   'map.device.heartbeat': 'Heartbeat',
+  'map.device.alarms': 'Open alarms',
+  'map.device.detail': 'Device details',
   'map.coarseCoordinates':
     'This account lacks ops.device.coordinate.view: the server coarsened station positions to a ~10 km grid. The map shows an approximate distribution and must not be used for pinpointing.',
 
@@ -157,7 +161,8 @@ export default {
   'cesium.situation.ev.enter': 'entered',
   'cesium.situation.ev.exit': 'left',
 
-  'map.gotoOpenlayers': 'Open OpenLayers map →',
+  'map.gotoOpenlayers': 'Use the OpenLayers map',
+  'map.fallbackHint': 'The OpenLayers map shows the same stations and statuses and needs no extra setup.',
   'cesium.basemapFailed.title': 'Basemap tiles failed to load',
   'cesium.basemapFailed.desc':
     'The online basemap (dark tiles with OpenStreetMap fallback) is unreachable: the device may be offline, the network restricted, or the requests blocked by security policy. Business layers still render but lack geographic context; retry or refresh after checking the network.',

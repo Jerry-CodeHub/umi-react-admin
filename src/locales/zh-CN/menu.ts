@@ -11,7 +11,7 @@ export default {
   'menu.ops.devices': '设备台账',
   'menu.ops.alarms': '告警中心',
   'menu.ops.tickets': '工单看板',
-  'menu.ops.spectrum': '频谱占用',
+  'menu.ops.spectrum': '频段覆盖',
   'menu.map': '地图',
   'menu.map.amap': '高德地图',
   'menu.map.openlayers': 'OpenLayers',

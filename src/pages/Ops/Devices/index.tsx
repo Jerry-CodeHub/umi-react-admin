@@ -8,9 +8,9 @@ import { useResponsiveTable } from '@/hooks/useResponsiveTable';
 import { getDevice, listDevices } from '@/services/ops';
 import type { Device } from '@/services/types';
 import { formatDateTime, fromNow } from '@/utils/format';
-import { AimOutlined } from '@ant-design/icons';
+import { AimOutlined, QuestionCircleOutlined } from '@ant-design/icons';
 import { ProTable, type ProColumns } from '@ant-design/pro-components';
-import { history, Link, useIntl } from '@umijs/max';
+import { history, Link, useIntl, useLocation } from '@umijs/max';
 import {
   Badge,
   Button,
@@ -25,7 +25,7 @@ import {
   Tooltip,
   Typography,
 } from 'antd';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 const MODELS = ['MX-200', 'MX-300', 'RX-500'];
 
@@ -140,6 +140,13 @@ export default function Devices() {
   const enums = useEnums();
   const [viewing, setViewing] = useState<string>();
   const table = useResponsiveTable();
+  const location = useLocation();
+  // 深链接（告警中心、地图站点卡 → 设备详情）：?focus=DEV-… 直接打开该设备的详情抽屉。
+  // 跟随 location.search：已在本页时再从别处跳来（只变 query）也要生效
+  useEffect(() => {
+    const focus = new URLSearchParams(location.search).get('focus');
+    if (focus) setViewing(focus);
+  }, [location.search]);
 
   const columns: ProColumns<Device>[] = [
     {
@@ -198,7 +205,15 @@ export default function Devices() {
       })),
     },
     {
-      title: t('devices.column.uptime'),
+      // 进度条按阈值变色，表头给出阈值说明，否则颜色差异无从解读
+      title: (
+        <span className="inline-flex items-center gap-1">
+          {t('devices.column.uptime')}
+          <Tooltip title={t('devices.uptimeLegend')}>
+            <QuestionCircleOutlined className="cursor-help opacity-60" aria-label={t('devices.uptimeLegend')} />
+          </Tooltip>
+        </span>
+      ),
       dataIndex: 'uptime30d',
       search: false,
       sorter: true,
@@ -244,14 +259,21 @@ export default function Devices() {
         columns={columns}
         scroll={table.scroll}
         search={{ labelWidth: 'auto' }}
-        pagination={{ defaultPageSize: 10, showSizeChanger: true }}
+        pagination={table.pagination}
         request={async (params, sort) => {
           const [sortField, order] = Object.entries(sort ?? {})[0] ?? [];
           const page = await listDevices({ ...params, sortField, sortOrder: order ?? undefined });
           return { data: page.list, total: page.total, success: true };
         }}
       />
-      <DeviceDrawer id={viewing} onClose={() => setViewing(undefined)} />
+      <DeviceDrawer
+        id={viewing}
+        onClose={() => {
+          setViewing(undefined);
+          // 关掉深链接打开的抽屉后把 focus 从地址栏去掉：否则刷新又会弹出来
+          if (new URLSearchParams(location.search).has('focus')) history.replace(location.pathname);
+        }}
+      />
     </DemoPage>
   );
 }

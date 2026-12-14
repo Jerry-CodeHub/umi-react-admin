@@ -3,7 +3,7 @@ import { DEVICE_STATUS_CSS as STATUS_CSS } from '@/constants/semantic';
 import { useEnums } from '@/hooks/useEnums';
 import type { Device, DeviceStatus } from '@/services/types';
 import { fromNow } from '@/utils/format';
-import { useIntl } from '@umijs/max';
+import { Link, useIntl } from '@umijs/max';
 import { Alert, Badge, Card, Segmented, Space } from 'antd';
 
 export type StatusFilter = 'all' | DeviceStatus;
@@ -73,6 +73,15 @@ export const StationCard = ({ device }: { device: Device }) => {
       </div>
       <div>
         {t('map.device.heartbeat')}: {fromNow(device.lastHeartbeatAt, intl.locale)}
+      </div>
+      {/* 站点卡不是终点：故障 / 离线站最常见的下一步是看它的告警，其次是看设备档案 */}
+      <div className="mt-2 flex gap-3 border-t border-[var(--ant-color-split)] pt-2">
+        {device.status !== 'online' && (
+          <Link to={`/ops/alarms?keyword=${encodeURIComponent(device.name)}&unrecovered=1`}>
+            {t('map.device.alarms')}
+          </Link>
+        )}
+        <Link to={`/ops/devices?focus=${encodeURIComponent(device.id)}`}>{t('map.device.detail')}</Link>
       </div>
     </div>
   );

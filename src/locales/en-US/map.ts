@@ -20,6 +20,7 @@ export default {
   'map.share.copy': 'Copy view link',
   'map.share.copied': 'Link copied: it opens this same map view',
   'map.coverage': 'Coverage radius ~{km} km, {count} other stations inside ({anomalies} with issues)',
+  'map.colocated': '{count} more stations at this exact spot:',
   'map.clear': 'Clear layers',
   'map.stations': '{count} stations',
   'map.clickHint': 'Click a station for details',

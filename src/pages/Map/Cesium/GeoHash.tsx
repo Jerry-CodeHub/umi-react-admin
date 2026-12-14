@@ -139,6 +139,8 @@ export default function GeoHashPage() {
       label: {
         ...tagLabel({ font: '12px system-ui, sans-serif' }),
         text: t('cesium.geohash.huLine'),
+        // tagLabel 默认 1200 km 外隐藏；本页从 5600 km 的全国视角打开，胡焕庸线标注要一直可见
+        distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, Number.POSITIVE_INFINITY),
         disableDepthTestDistance: Number.POSITIVE_INFINITY,
       },
     });

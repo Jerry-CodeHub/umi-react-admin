@@ -19,6 +19,9 @@ export interface MapViewState {
 const STATUSES: readonly DeviceStatus[] = ['online', 'offline', 'fault'];
 const BASEMAPS: readonly Basemap[] = ['light', 'dark', 'osm'];
 
+/** Web Mercator 的纬度上限：地图能停到这里，地址栏就得能还原到这里 */
+const MERCATOR_MAX_LAT = 85.0511287798;
+
 const inRange = (value: number, min: number, max: number) => Number.isFinite(value) && value >= min && value <= max;
 
 export const parseViewState = (search: string): MapViewState => {
@@ -30,8 +33,12 @@ export const parseViewState = (search: string): MapViewState => {
   if (status && (STATUSES as readonly string[]).includes(status)) state.status = status as DeviceStatus;
   const zoom = Number(params.get('z'));
   if (params.has('z') && inRange(zoom, 2, 20)) state.zoom = zoom;
-  const [lng, lat] = (params.get('c') ?? '').split(',').map(Number);
-  if (inRange(lng, -180, 180) && inRange(lat, -85, 85)) state.center = [lng, lat];
+  // 必须恰好两个非空分量：`?c=116,` 不能被 Number('') 读成赤道上的 [116, 0]
+  const parts = (params.get('c') ?? '').split(',');
+  if (parts.length === 2 && parts.every((part) => part.trim() !== '')) {
+    const [lng, lat] = parts.map(Number);
+    if (inRange(lng, -180, 180) && inRange(lat, -MERCATOR_MAX_LAT, MERCATOR_MAX_LAT)) state.center = [lng, lat];
+  }
   const basemap = params.get('basemap');
   if (basemap && (BASEMAPS as readonly string[]).includes(basemap)) state.basemap = basemap as Basemap;
   if (params.get('heat') === '1') state.heat = true;

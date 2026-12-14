@@ -43,7 +43,8 @@ test('OpenLayers 底图瓦片加载（img-src）', async ({ page, health }) => {
     if (TILE_HOSTS.test(response.url())) tiles.push(response.status());
   });
   await navigate(page, '/map/openlayers');
-  await expect.poll(() => tiles.length, { timeout: 30_000 }).toBeGreaterThan(0);
+  // 至少一块瓦片真正成功（200）才算加载；失败响应不计数
+  await expect.poll(() => tiles.filter((status) => status === 200).length, { timeout: 30_000 }).toBeGreaterThan(0);
   expect(await health.csp()).toEqual([]);
 });
 

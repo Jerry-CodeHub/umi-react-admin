@@ -15,7 +15,7 @@ import { AimOutlined, CloseOutlined } from '@ant-design/icons';
 import { load } from '@pansy/amap-api-loader';
 import { history, useIntl } from '@umijs/max';
 import { Button, Card, Result } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { StationList } from '../components/StationList';
 import {
@@ -157,7 +157,11 @@ export default function Amap() {
   const focusRef = useRef(focusDevice);
   focusRef.current = focusDevice;
 
-  const filtered = (devices ?? []).filter((device) => filter === 'all' || device.status === filter);
+  // 记忆化：悬停只改 hoveredId，不能连带重建数组，否则列表会把已滚出视野的选中行又滚回来
+  const filtered = useMemo(
+    () => (devices ?? []).filter((device) => filter === 'all' || device.status === filter),
+    [devices, filter],
+  );
   const filteredRef = useRef(filtered);
   filteredRef.current = filtered;
   const selectedRef = useRef(selected);

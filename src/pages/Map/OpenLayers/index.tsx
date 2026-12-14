@@ -45,7 +45,7 @@ import {
   StatusLegend,
   type StatusFilter,
 } from '../components/StationUi';
-import { countByStatus, coverageKm, neighboursWithin, stepAnomaly } from '../components/stationGeo';
+import { countByStatus, coverageKm, neighboursWithin, stepAnomaly, triageSort } from '../components/stationGeo';
 import { createBasemapSource } from './basemaps';
 import { clusterStyle } from './clusterStyle';
 import './openlayers.css';
@@ -137,6 +137,14 @@ export default function OpenLayersPage() {
     () => (devices?.length ? boundingExtent(devices.map((d) => fromLonLat([d.lng, d.lat]))) : undefined),
     [devices],
   );
+  // 与选中站坐标完全重合的其它站（粗化坐标下同一网格）：详情卡里列出，否则地图上点不到它们
+  const colocated = useMemo(
+    () =>
+      selected
+        ? triageSort(filtered.filter((d) => d.id !== selected.id && d.lng === selected.lng && d.lat === selected.lat))
+        : [],
+    [selected, filtered],
+  );
   const neighbours = useMemo(
     () => (selected && devices ? neighboursWithin(selected, devices) : []),
     [selected, devices],
@@ -214,16 +222,21 @@ export default function OpenLayersPage() {
           className: 'ol-mouse-position',
           placeholder: '',
         }),
-        new FullScreen({ source: containerRef.current.parentElement ?? undefined }),
+        // 全屏的是「列表 + 地图」整块（.ol-frame），而不只是地图画布
+        new FullScreen({ source: (containerRef.current.closest('.ol-frame') as HTMLElement | null) ?? undefined }),
       ]),
       view,
     });
 
-    // 故障站脉冲光环：在聚合图层之上逐帧画扩散圈。即使故障站被聚进一簇，光环也照样指出位置
-    const still = prefersReducedMotion();
+    // 故障站脉冲光环：在聚合图层之上逐帧画扩散圈。即使故障站被聚进一簇，光环也照样指出位置。
+    // 「减少动态效果」每帧现读：地图打开期间切换系统设置也立即改成静态外环
+    const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const onMotionChange = () => map.render();
+    motionQuery?.addEventListener?.('change', onMotionChange);
     clusterLayer.on('postrender', (event) => {
       const coords = faultCoordsRef.current;
       if (coords.length === 0) return;
+      const still = Boolean(motionQuery?.matches);
       const ctx = getVectorContext(event);
       const phase = still ? 0.55 : ((event.frameState?.time ?? 0) % 1600) / 1600;
       const style = new Style({
@@ -256,7 +269,11 @@ export default function OpenLayersPage() {
     });
 
     mapRef.current = map;
-    return () => map.setTarget(undefined);
+    // dispose 而不是只 setTarget(undefined)：控件（全屏挂在 document 上的监听）、交互、覆盖物一并释放
+    return () => {
+      motionQuery?.removeEventListener?.('change', onMotionChange);
+      map.dispose();
+    };
     // 地图只建一次；初始视图来自挂载时的地址栏
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -283,8 +300,13 @@ export default function OpenLayersPage() {
       const members = feature?.get('features') as Feature[] | undefined;
       if (!members) return select(undefined);
       if (members.length === 1) return select(members[0].get('device') as Device);
+      const coords = members.map((m) => (m.getGeometry() as Point).getCoordinates());
+      const extent = boundingExtent(coords);
+      // 簇内站点坐标完全重合（无精确坐标权限时按 0.1° 网格粗化，同格站点落在一点）：再怎么放大也分不开，
+      // 直接打开最需要处理的那一个，同位置的其余站点在详情卡里列出可点
+      if (extent[0] === extent[2] && extent[1] === extent[3])
+        return select(triageSort(members.map((m) => m.get('device') as Device))[0]);
       // 点簇：缩放到簇内全部站点的范围；范围太小（同一栋楼的几台）就直接放大两级
-      const extent = boundingExtent(members.map((m) => (m.getGeometry() as Point).getCoordinates()));
       const view = map.getView();
       const duration = prefersReducedMotion() ? 0 : 450;
       if (extent[2] - extent[0] < 500 && extent[3] - extent[1] < 500)
@@ -307,6 +329,9 @@ export default function OpenLayersPage() {
   useEffect(() => {
     const source = pointsRef.current;
     if (!source) return;
+    // 悬停中的点可能被这次筛选去掉：旧提示不能留在原处
+    setTooltip(undefined);
+    tooltipOverlayRef.current?.setPosition(undefined);
     source.clear();
     source.addFeatures(
       filtered.map((device) => new Feature({ geometry: new Point(fromLonLat([device.lng, device.lat])), device })),
@@ -394,13 +419,16 @@ export default function OpenLayersPage() {
       select(device);
     } else if (!initial.center && chinaExtent) {
       map.getView().fit(chinaExtent, { padding: [40, 40, 40, 40] });
+      // 链接只带了缩放：中心取全部站点的范围中心，缩放保留链接里的值
+      if (initial.zoom !== undefined) map.getView().setZoom(initial.zoom);
     }
   }, [devices, chinaExtent, initial, filter, select]);
 
   /* ---------------- 视图状态写回地址栏 ---------------- */
-  const writeUrl = useCallback(() => {
+  /** 写回地址栏并返回完整链接；站点数据还没到（初始视图未定）时返回 undefined，不产生过期链接 */
+  const writeUrl = useCallback((): string | undefined => {
     const map = mapRef.current;
-    if (!map || !focusedRef.current) return;
+    if (!map || !focusedRef.current) return undefined;
     const view = map.getView();
     const center = view.getCenter();
     const query = serializeViewState(
@@ -408,7 +436,9 @@ export default function OpenLayersPage() {
         focus: selected?.id,
         status: filter === 'all' ? undefined : filter,
         zoom: view.getZoom(),
-        center: center ? (toLonLat(center) as [number, number]) : undefined,
+        // 选中站点时只写站点编号、不写中心：坐标受权限控制（无权限者拿到的是粗化坐标），
+        // 收到链接的人按自己有权看到的坐标定位，链接本身不携带精确位置
+        center: center && !selected ? (toLonLat(center) as [number, number]) : undefined,
         basemap,
         heat,
       },
@@ -417,14 +447,18 @@ export default function OpenLayersPage() {
     const url = `${window.location.pathname}${query}${window.location.hash}`;
     if (url !== `${window.location.pathname}${window.location.search}${window.location.hash}`)
       window.history.replaceState(window.history.state, '', url);
+    return `${window.location.origin}${url}`;
   }, [selected, filter, basemap, heat, defaultBasemap]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return undefined;
-    writeUrl();
-    map.on('moveend', writeUrl);
-    return () => map.un('moveend', writeUrl);
+    const onMoveEnd = () => {
+      writeUrl();
+    };
+    onMoveEnd();
+    map.on('moveend', onMoveEnd);
+    return () => map.un('moveend', onMoveEnd);
   }, [writeUrl]);
 
   /* ---------------- 键盘：J / K 异常站巡检，Esc 关闭 ---------------- */
@@ -469,12 +503,13 @@ export default function OpenLayersPage() {
   };
 
   const copyLink = async () => {
-    writeUrl();
+    const href = writeUrl();
+    if (!href) return;
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      await navigator.clipboard.writeText(href);
       message.success(t('map.share.copied'));
     } catch {
-      message.info(window.location.href);
+      message.info(href);
     }
   };
 
@@ -499,7 +534,7 @@ export default function OpenLayersPage() {
       extra={
         <>
           {devices && <StatusFilterBar devices={devices} value={filter} onChange={setFilter} />}
-          <Button icon={<LinkOutlined />} onClick={copyLink}>
+          <Button icon={<LinkOutlined />} onClick={copyLink} disabled={!devices}>
             {t('map.share.copy')}
           </Button>
           <Button icon={<AimOutlined />} onClick={resetView}>
@@ -572,6 +607,20 @@ export default function OpenLayersPage() {
                       anomalies: neighbours.filter((n) => n.device.status !== 'online').length,
                     })}
                   </div>
+                  {colocated.length > 0 && (
+                    <div className="mt-2 border-t border-[var(--ant-color-split)] pt-1.5 text-xs">
+                      <div className="mb-0.5 text-[var(--ant-color-text-tertiary)]">
+                        {t('map.colocated', { count: colocated.length })}
+                      </div>
+                      <div className="flex max-h-24 flex-col items-start overflow-y-auto">
+                        {colocated.map((d) => (
+                          <Button key={d.id} type="link" size="small" className="h-auto px-0" onClick={() => select(d)}>
+                            {d.name} · {enums.label('deviceStatus', d.status)}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </Card>
               )}
             </div>

@@ -25,6 +25,12 @@ describe('viewState', () => {
   it('ignores malformed or out-of-range values', () => {
     expect(parseViewState('?status=broken&z=99&c=500,1&basemap=sat&heat=yes')).toEqual({});
     expect(parseViewState('?c=abc')).toEqual({});
+    expect(parseViewState('?c=116,')).toEqual({});
+    expect(parseViewState('?c=,39')).toEqual({});
+    expect(parseViewState('?c=116,39,1')).toEqual({});
+    expect(parseViewState('?c=116,0')).toEqual({ center: [116, 0] });
+    expect(parseViewState('?c=0,85.02')).toEqual({ center: [0, 85.02] });
+    expect(parseViewState('?c=0,85.06')).toEqual({});
   });
 
   it('accepts the legacy deep link shape from the device page', () => {

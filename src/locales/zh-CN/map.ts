@@ -20,6 +20,7 @@ export default {
   'map.share.copy': '复制视图链接',
   'map.share.copied': '链接已复制：打开后是同一个地图视图',
   'map.coverage': '监测半径约 {km} km，圈内另有 {count} 个站（其中异常 {anomalies} 个）',
+  'map.colocated': '同一位置还有 {count} 个站：',
   'map.clear': '清除图层',
   'map.stations': '{count} 个监测站',
   'map.clickHint': '点击站点查看详情',

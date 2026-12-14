@@ -1,6 +1,7 @@
 import DemoPage from '@/components/DemoPage';
 import { EVENT_TYPE_KEYS } from '@/constants/enums';
 import { useChartTheme } from '@/hooks/useChartTheme';
+import { useDiscardGuard } from '@/hooks/useDiscardGuard';
 import { useEnums } from '@/hooks/useEnums';
 import { createEvent, deleteEvent, listEvents, updateEvent } from '@/services/events';
 import type { CalendarEvent, EventType } from '@/services/types';
@@ -116,6 +117,22 @@ export default function Calendar() {
   const [version, setVersion] = useState(0);
   const [weekends, setWeekends] = useState(true);
   const [draft, setDraft] = useState<Draft>();
+  const [form] = Form.useForm<{ title: string; type: EventType }>();
+  /** 打开弹窗时的时间段：关闭前与当前 draft 比较，改过时间也算未保存（时间不在 Form 字段里） */
+  const draftOrigin = useRef<Draft>(undefined);
+  const openDraft = (next: Draft) => {
+    draftOrigin.current = next;
+    setDraft(next);
+  };
+  const guardDiscard = useDiscardGuard();
+  const closeDraft = () => {
+    const origin = draftOrigin.current;
+    const timeChanged =
+      !!draft &&
+      !!origin &&
+      (draft.start !== origin.start || draft.end !== origin.end || draft.allDay !== origin.allDay);
+    guardDiscard(form.isFieldsTouched() || timeChanged, () => setDraft(undefined));
+  };
   const [viewing, setViewing] = useState<EventApi>();
   // 手机上月视图一格只放得下两个字：默认改用按周列表。initialView 只在挂载时读取一次，
   // 所以用同步的 matchMedia 判断（Grid.useBreakpoint 首帧还是空对象）；工具栏则随断点实时切换
@@ -131,7 +148,6 @@ export default function Calendar() {
   const calendarRef = useRef<CalendarRef>(null);
   // 从「接下来」点开的日程：先把日历翻到那一天，事件拉取完成（eventsSet）后再打开详情
   const pendingOpen = useRef<string>(undefined);
-  const [form] = Form.useForm<{ title: string; type: EventType }>();
 
   /** 色点颜色：浅色主题与事件块同色，深色主题换亮档（见 EVENT_DOT_DARK） */
   const dotColor = useCallback(
@@ -188,7 +204,7 @@ export default function Calendar() {
   const handleSelect = (info: DateSelectInfo) => {
     info.view.calendar.unselect();
     form.setFieldsValue({ title: '', type: 'inspection' });
-    setDraft(
+    openDraft(
       info.allDay
         ? { allDay: true, ...toAllDay(dayjs(info.start), dayjs(info.end).subtract(1, 'day')) }
         : { start: info.startStr, end: info.endStr, allDay: false },
@@ -199,7 +215,7 @@ export default function Calendar() {
   const openCreate = () => {
     form.setFieldsValue({ title: '', type: 'inspection' });
     const start = dayjs().startOf('hour').add(1, 'hour');
-    setDraft({ start: start.toISOString(), end: start.add(1, 'hour').toISOString(), allDay: false });
+    openDraft({ start: start.toISOString(), end: start.add(1, 'hour').toISOString(), allDay: false });
   };
 
   /** 详情里的「编辑」：此前只能删除或拖动改期，改不了标题、类型，也没法精确到分钟 */
@@ -208,7 +224,7 @@ export default function Calendar() {
     const start = dayjs(viewing.start);
     const end = viewing.end ? dayjs(viewing.end) : start.add(1, viewing.allDay ? 'day' : 'hour');
     form.setFieldsValue({ title: viewing.title, type: viewing.extendedProps.type as EventType });
-    setDraft(
+    openDraft(
       viewing.allDay
         ? { id: viewing.id, allDay: true, ...toAllDay(start, end.subtract(1, 'day')) }
         : { id: viewing.id, allDay: false, start: start.toISOString(), end: end.toISOString() },
@@ -462,7 +478,7 @@ export default function Calendar() {
         title={t(draft?.id ? 'calendar.editEvent' : 'calendar.newEvent')}
         open={!!draft}
         onOk={handleCreateSafe}
-        onCancel={() => setDraft(undefined)}
+        onCancel={closeDraft}
         destroyOnHidden
       >
         <Form form={form} layout="vertical" preserve={false}>

@@ -1,6 +1,7 @@
 import CopyableId from '@/components/CopyableId';
 import DemoPage from '@/components/DemoPage';
 import RelativeTime from '@/components/RelativeTime';
+import SavedViews from '@/components/SavedViews';
 import SemanticTag from '@/components/SemanticTag';
 import { DEVICE_STATUS_KEYS, REGION_KEYS } from '@/constants/enums';
 import { LEVEL_COLOR } from '@/constants/semantic';
@@ -271,6 +272,8 @@ export default function Devices() {
         scroll={table.scroll}
         sticky={table.sticky}
         columnsState={table.columnsState}
+        {...table.density}
+        toolBarRender={() => [<SavedViews key="views" pageKey="devices" />]}
         pagination={table.pagination}
         request={async (params, sort) => {
           const [sortField, order] = Object.entries(sort ?? {})[0] ?? [];

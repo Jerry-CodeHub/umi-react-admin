@@ -18,6 +18,11 @@ Maintained in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) forma
 - **Fix: audio player silent when opened directly**: the spectrum analyser's AudioContext starts suspended without a prior user gesture; it is now resumed on play
 - **Bulk selection bar** reads "2 selected" with a "Clear selection" link; device names are real links (focusable, Ctrl / ⌘-click opens a new tab) and user names open with Enter / Space
 - **Media accessibility**: xgplayer controls get roles, state-aware names (play / pause, mute / unmute, full screen) and Enter / Space; the progress bar and the audio waveform are sliders with arrow-key seeking
+- **Undo for alarm handling**: the success toast after handling one or many alarms has an Undo button (8 s). The demo backend adds `POST /api/v1/alarms/:id/undo` (same permission as handling): within 10 minutes, recovered / false-positive alarms return to active, and a ticket created from an alarm is removed if nobody has started it; otherwise 409. Undo is written to the audit log
+- **Saved views**: Alarms, Devices, Users and Audit log have a "Views" menu that saves the current URL filters under a name (stored in this browser, same name updates, up to 12) and switches back in one click; the "Unrecovered only" switch follows the URL
+- **Unsaved form guard**: closing the user form or the calendar event dialog after editing asks before discarding (Keep editing is focused)
+- **Shaped loading skeletons**: route loading now matches the target page (list: filter card + rows + pagination; dashboard: KPI cards + charts; map: full canvas)
+- **Table density** is remembered per list page
 
 ### Static assets from a CDN on GitHub Pages (2026-12-12)
 

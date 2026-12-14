@@ -63,6 +63,7 @@ export default {
   'logAction.userDisable': 'Disable user',
   'logAction.userDelete': 'Delete user',
   'logAction.alarmHandle': 'Handle alarm',
+  'logAction.alarmUndo': 'Undo alarm handling',
   'logAction.ticketAssign': 'Assign ticket',
   'logAction.ticketClose': 'Complete ticket',
   'logAction.reportExport': 'Export report',

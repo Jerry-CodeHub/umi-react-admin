@@ -1,4 +1,5 @@
 import DemoPage from '@/components/DemoPage';
+import SavedViews from '@/components/SavedViews';
 import SemanticTag from '@/components/SemanticTag';
 import UserAvatar from '@/components/UserAvatar';
 import { LOG_ACTION_KEYS } from '@/constants/enums';
@@ -112,6 +113,8 @@ export default function Logs() {
         scroll={table.scroll}
         sticky={table.sticky}
         columnsState={table.columnsState}
+        {...table.density}
+        toolBarRender={() => [<SavedViews key="views" pageKey="logs" />]}
         pagination={table.pagination}
         request={async (params) => {
           const page = await listLogs(params);

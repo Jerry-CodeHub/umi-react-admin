@@ -33,6 +33,7 @@ export default {
   'alarms.handled': 'Handled',
   'alarms.batchDone': 'Alarms handled: {count}',
   'alarms.batchPartial': '{done} handled, {failed} failed',
+  'alarms.undoPartial': '{done} undone, {failed} could not be undone (time limit passed or work started)',
   'alarms.batchFalsePositiveConfirm': 'Close the {count} selected alarms as false positives?',
   'alarms.falsePositiveConfirm': 'Close {id} as a false positive?',
   'alarms.falsePositiveConfirmDesc':

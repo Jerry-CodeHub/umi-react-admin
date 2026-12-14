@@ -51,3 +51,7 @@ export const signTicket = (id: string, signature: string) => {
 /** 告警转工单（可显式指定处理人） */
 export const handleAlarm = (id: string, action: AlarmHandleAction, assigneeId?: string) =>
   api<Alarm>(`/api/v1/alarms/${encodeURIComponent(id)}/handle`, { method: 'POST', data: { action, assigneeId } });
+
+/** 撤销处置：限时内退回活动状态（转工单的会一并删掉尚未开工的工单） */
+export const undoAlarm = (id: string, { quiet = false }: { quiet?: boolean } = {}) =>
+  api<Alarm>(`/api/v1/alarms/${encodeURIComponent(id)}/undo`, { method: 'POST', skipErrorHandler: quiet });

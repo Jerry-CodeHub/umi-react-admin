@@ -33,6 +33,7 @@ export default {
   'alarms.handled': '已处置',
   'alarms.batchDone': '已处置 {count} 条告警',
   'alarms.batchPartial': '已处置 {done} 条，{failed} 条失败',
+  'alarms.undoPartial': '已撤销 {done} 条，{failed} 条已超过撤销时限或已开始处理',
   'alarms.batchFalsePositiveConfirm': '将选中的 {count} 条告警作为误报关闭？',
   'alarms.falsePositiveConfirm': '将 {id} 作为误报关闭？',
   'alarms.falsePositiveConfirmDesc': '关闭后该告警不再计入未恢复，也不会派生工单；操作会记入操作日志。',

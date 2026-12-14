@@ -2,21 +2,23 @@ import CopyableId from '@/components/CopyableId';
 import DemoPage from '@/components/DemoPage';
 import MeasureRowSafeTitle from '@/components/MeasureRowSafeTitle';
 import RelativeTime from '@/components/RelativeTime';
+import SavedViews from '@/components/SavedViews';
 import SemanticTag from '@/components/SemanticTag';
 import { ALARM_LEVEL_KEYS, ALARM_STATUS_KEYS, ALARM_TYPE_KEYS, REGION_KEYS } from '@/constants/enums';
 import { LEVEL_COLOR } from '@/constants/semantic';
 import { useEnums } from '@/hooks/useEnums';
 import { useResponsiveTable } from '@/hooks/useResponsiveTable';
+import { useUndoToast } from '@/hooks/useUndoToast';
 import { mergeSearch, replaceSearch, useUrlFilters } from '@/hooks/useUrlFilters';
-import { handleAlarm, listAlarms } from '@/services/ops';
+import { handleAlarm, listAlarms, undoAlarm } from '@/services/ops';
 import type { Alarm, AlarmHandleAction } from '@/services/types';
 import { humanizeDuration } from '@/utils/duration';
 import { nowMs } from '@/utils/now';
 import { DownOutlined } from '@ant-design/icons';
 import { ProTable, type ActionType, type ProColumns } from '@ant-design/pro-components';
-import { history, Link, useAccess, useIntl } from '@umijs/max';
+import { history, Link, useAccess, useIntl, useLocation } from '@umijs/max';
 import { App, Badge, Button, Dropdown, Space, Switch } from 'antd';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const ACTIONS: AlarmHandleAction[] = ['ticket', 'recover', 'falsePositive'];
 
@@ -49,11 +51,28 @@ export default function Alarms() {
     return !query.get('keyword');
   });
   const canHandle = access.permission('ops.alarm.handle');
+  // 地址里的 ?unrecovered= 变了（切换已保存视图、浏览器前进后退）时开关跟着变，表格按新的参数重新查询
+  const { search } = useLocation();
+  useEffect(() => {
+    const explicit = new URLSearchParams(search).get('unrecovered');
+    if (explicit === '1' || explicit === '0') setActiveOnly(explicit === '1');
+  }, [search]);
+  const showUndo = useUndoToast();
 
   // 「只看未恢复」也是视图的一部分：写进地址栏，分享出去的链接与自己看到的一致
   const toggleActiveOnly = (checked: boolean) => {
     setActiveOnly(checked);
     replaceSearch(mergeSearch(history.location.search, { unrecovered: checked ? '1' : '0' }, ['unrecovered']));
+  };
+
+  /** 撤销一批处置：逐条调用撤销接口，汇总结果（超时限 / 已开工的会失败，单独报数） */
+  const undoMany = async (ids: string[]) => {
+    // 静默逐条请求、统一汇总：否则十几条超时限的撤销会弹十几个一样的错误提示
+    const results = await Promise.allSettled(ids.map((id) => undoAlarm(id, { quiet: true })));
+    const failed = results.filter((result) => result.status === 'rejected').length;
+    if (failed) message.warning(t('alarms.undoPartial', { done: ids.length - failed, failed }));
+    else message.success(t('common.undone'));
+    actionRef.current?.reload();
   };
 
   /**
@@ -62,17 +81,29 @@ export default function Alarms() {
    */
   const runBatch = async (ids: string[], action: AlarmHandleAction, clear: () => void) => {
     const results = await Promise.allSettled(ids.map((id) => handleAlarm(id, action)));
-    const failed = results.filter((result) => result.status === 'rejected').length;
-    if (failed) message.warning(t('alarms.batchPartial', { done: ids.length - failed, failed }));
-    else message.success(t('alarms.batchDone', { count: ids.length }));
+    const handled = ids.filter((_, index) => results[index].status === 'fulfilled');
+    const failed = ids.length - handled.length;
     clear();
     actionRef.current?.reload();
+    if (!handled.length) {
+      message.warning(t('alarms.batchPartial', { done: 0, failed }));
+      return;
+    }
+    // 成功的那部分可以撤销：手滑点错「误报关闭」或选多了，不用再一条条去找回来
+    const content = failed
+      ? t('alarms.batchPartial', { done: handled.length, failed })
+      : t('alarms.batchDone', { count: handled.length });
+    showUndo(content, () => undoMany(handled));
   };
 
   const handle = async (alarm: Alarm, action: AlarmHandleAction) => {
     await handleAlarm(alarm.id, action);
-    message.success(t('alarms.handled'));
     actionRef.current?.reload();
+    showUndo(t('alarms.handled'), async () => {
+      await undoAlarm(alarm.id);
+      message.success(t('common.undone'));
+      actionRef.current?.reload();
+    });
   };
 
   /** 误报关闭会让告警直接离开「未恢复」池、不派生工单，先确认；转工单 / 标记恢复是常规处置，直接执行 */
@@ -245,6 +276,7 @@ export default function Alarms() {
         scroll={table.scroll}
         sticky={table.sticky}
         columnsState={table.columnsState}
+        {...table.density}
         params={{ activeOnly }}
         pagination={table.pagination}
         rowSelection={
@@ -293,6 +325,7 @@ export default function Alarms() {
           );
         }}
         toolBarRender={() => [
+          <SavedViews key="views" pageKey="alarms" />,
           <label key="active" className="flex items-center gap-2">
             {/* 开关外侧的文字不会成为按钮的可访问名（axe button-name，critical）：button 属于 label 元素，
                 用 <label> 包裹即可建立隐式关联（antd 6 的 SwitchProps 不接受 aria-label，这也顺带让点文字可切换） */}

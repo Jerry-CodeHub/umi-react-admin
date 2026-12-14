@@ -1,6 +1,7 @@
 import DemoPage from '@/components/DemoPage';
 import MeasureRowSafeTitle from '@/components/MeasureRowSafeTitle';
 import RelativeTime from '@/components/RelativeTime';
+import SavedViews from '@/components/SavedViews';
 import UserAvatar from '@/components/UserAvatar';
 import { DEPARTMENT_KEYS, USER_STATUS_KEYS } from '@/constants/enums';
 import { canManageAccount, PROTECTED_USERNAMES, ROLE_KEYS } from '@/constants/permissions';
@@ -314,6 +315,7 @@ export default function Users() {
         scroll={table.scroll}
         sticky={table.sticky}
         columnsState={table.columnsState}
+        {...table.density}
         pagination={table.pagination}
         rowSelection={{
           columnTitle: (checkbox) => <MeasureRowSafeTitle>{checkbox}</MeasureRowSafeTitle>,
@@ -354,6 +356,7 @@ export default function Users() {
           return { data: page.list, total: page.total, success: true };
         }}
         toolBarRender={() => [
+          <SavedViews key="views" pageKey="users" />,
           <Button key="create" type="primary" icon={<PlusOutlined />} onClick={() => setEditing(null)}>
             {t('users.create')}
           </Button>,

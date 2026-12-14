@@ -83,6 +83,8 @@ const EVENT_TYPES: EventType[] = ['duty', 'inspection', 'review', 'training', 'm
  */
 export { PROTECTED_USERNAMES };
 const BOARD_DONE_DAYS = 3;
+/** 告警处置的撤销时限：处置后 10 分钟内、且后续处理还没开始时可撤销 */
+const ALARM_UNDO_WINDOW_MS = 10 * 60 * 1000;
 
 /** 批量用户动作 → 操作日志 action（与单条 DELETE/PUT 保持同一套命名，便于按 action 过滤） */
 const BATCH_LOG_ACTION: Record<UserBatchAction, LogAction> = {
@@ -803,6 +805,35 @@ export const routes: Route[] = [
         });
       }
       writeLog(ctx, 'alarmHandle', alarm.id);
+      return data(ctx).alarms.find((a) => a.id === alarm.id);
+    },
+  },
+  {
+    /**
+     * 撤销处置（对标 Gmail / Linear 的「撤销」）：处置后限时内可以退回活动状态。
+     * - 标记恢复 / 误报关闭：清掉恢复时间，回到活动；随工单完成而恢复的不在此列（ticketId 存在）。
+     * - 转工单：只有工单还是待处理（没人开工）时才能撤，撤销时一并删掉这张工单。
+     * 超过时限或后续处理已开始一律 409，避免把别人已经在跟的工单抹掉。
+     */
+    method: 'POST',
+    path: '/api/v1/alarms/:id/undo',
+    access: 'ops.alarm.handle',
+    handle: (ctx) => {
+      const alarm = data(ctx).alarms.find((a) => a.id === ctx.params.id) ?? notFound(ctx);
+      const now = ctx.store.now().getTime();
+      const within = (iso?: string) => !!iso && now - new Date(iso).getTime() <= ALARM_UNDO_WINDOW_MS;
+      if (alarm.status === 'ticketed') {
+        const ticket = data(ctx).tickets.find((item) => item.id === alarm.ticketId);
+        if (!ticket || ticket.status !== 'todo' || !within(ticket.createdAt)) failWith(ctx, 409, 'undoExpired');
+        ctx.store.remove('tickets', ticket!.id);
+        ctx.store.update('alarms', alarm.id, { status: 'active', ticketId: undefined });
+      } else if ((alarm.status === 'recovered' || alarm.status === 'falsePositive') && !alarm.ticketId) {
+        if (!within(alarm.recoveredAt)) failWith(ctx, 409, 'undoExpired');
+        ctx.store.update('alarms', alarm.id, { status: 'active', recoveredAt: undefined });
+      } else {
+        failWith(ctx, 409, 'undoExpired');
+      }
+      writeLog(ctx, 'alarmUndo', alarm.id);
       return data(ctx).alarms.find((a) => a.id === alarm.id);
     },
   },

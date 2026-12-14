@@ -1,9 +1,11 @@
 import { DEPARTMENT_KEYS, USER_STATUS_KEYS } from '@/constants/enums';
 import { ASSIGNABLE_ROLE_KEYS, PROTECTED_USERNAMES, ROLE_KEYS } from '@/constants/permissions';
+import { useDiscardGuard } from '@/hooks/useDiscardGuard';
 import { useEnums } from '@/hooks/useEnums';
 import type { RoleKey, User, UserCreateInput } from '@/services/types';
 import { ModalForm, ProFormRadio, ProFormSelect, ProFormText } from '@ant-design/pro-components';
 import { useAccess, useIntl, useModel } from '@umijs/max';
+import { Form } from 'antd';
 
 type UserFormProps = {
   /** undefined 关闭；null 新建；User 编辑 */
@@ -46,6 +48,10 @@ export default function UserForm({ user, onClose, onSubmit }: UserFormProps) {
   const access = useAccess();
   const { initialState } = useModel('@@initialState');
   const editing = !!user;
+  const [form] = Form.useForm<Record<string, unknown>>();
+  const guardDiscard = useDiscardGuard();
+  /** 点取消、叉、遮罩或按 Esc：改过字段先确认，避免一下手抖丢掉整张表 */
+  const requestClose = () => guardDiscard(form.isFieldsTouched(), onClose);
   const roleSelectable = access.systemUserRoleAssign;
   /**
    * 自己也不能改自己的角色（审查 F1）：服务端对所有身份一律 403，
@@ -74,12 +80,13 @@ export default function UserForm({ user, onClose, onSubmit }: UserFormProps) {
   return (
     <ModalForm<Record<string, unknown>>
       title={t(editing ? 'users.edit' : 'users.create')}
+      form={form}
       open={user !== undefined}
       width={520}
       // 新建时给可分配范围内的默认角色（否则 required 的角色选择器会让表单无法提交）；
       // 无角色分配权限时不给默认值，避免把 role 带进载荷
       initialValues={user ?? { department: 'support', ...(roleEditable ? { role: 'viewer' } : {}) }}
-      modalProps={{ destroyOnHidden: true, onCancel: onClose }}
+      modalProps={{ destroyOnHidden: true, onCancel: requestClose }}
       onFinish={async (values) => {
         await onSubmit(buildUserSubmission(values, { roleEditable }));
         return true;

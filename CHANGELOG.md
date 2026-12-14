@@ -6,6 +6,16 @@ Maintained in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) forma
 
 ## [Unreleased]
 
+### UX review round 3: benchmarked against top-tier admin products (2026-12-14)
+
+- **Shareable list views**: filters on Alarms, Devices, Users and Audit log are written to the URL (replace, not push), so refresh, shared links and Back restore the same view; back/forward and same-page links write the URL back into the form (`useUrlFilters`). Opening a device detail writes `?focus=` (push), so Back closes it and closing keeps the filters
+- **Tables**: sticky headers below the top bar and group nav, column settings remembered in localStorage, tabular numerals, and an empty state that says how many filters are active with a "Clear filters" button
+- **Alarm bulk actions**: select active alarms to create tickets, mark recovered or close as false positives (confirmation, Cancel focused); the result reports handled / failed counts
+- **Keyboard shortcuts**: `?` opens the shortcut sheet (also in the account menu), `/` focuses the page search, `g` then a letter jumps to a page; ignored while typing, with modifier keys or when a dialog is open, and limited to pages the user may open
+- **Consistency**: `CopyableId` (monospace, copy on hover / focus, always shown on touch) and `RelativeTime` (follows the demo clock, exact time on hover) replace ad-hoc IDs and "x minutes ago" text; relative time no longer drifts from durations when the demo clock is frozen
+- **Signals**: the dashboard "vs yesterday" shows an absolute change when yesterday had fewer than 20 alarms; ticket SLA under 2 hours left is amber, overdue red; ongoing alarm durations use a pulsing dot instead of amber text on every row
+- **Media accessibility**: xgplayer controls get roles, state-aware names (play / pause, mute / unmute, full screen) and Enter / Space; the progress bar and the audio waveform are sliders with arrow-key seeking
+
 ### Static assets from a CDN on GitHub Pages (2026-12-12)
 
 - **GitHub Pages `dist` 27.3 → 18 MB**: the Cesium runtime folders (`Workers`, `ThirdParty`, `Assets`, `Widgets`, ~7.7 MB) and pdf.js `cmaps` / `standard_fonts` (~2.5 MB) are no longer copied into the Pages build; `CESIUM_BASE_URL` and the new `PDF_ASSET_BASE` point at jsDelivr's npm mirror, pinned to the installed `cesium` / `pdfjs-dist` versions so upgrades move the CDN path too (`config/staticCdn.ts`). Its meta CSP adds `https://cdn.jsdelivr.net` to `script-src` (Cesium wraps cross-origin workers in a same-origin blob that imports the CDN module), `style-src`, `img-src` and `connect-src`

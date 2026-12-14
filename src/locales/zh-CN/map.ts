@@ -3,6 +3,8 @@ export default {
   'map.keyRequired': '请配置受来源限制的高德 Web Key 后加载地图',
   'map.legend.status': '设备状态',
   'map.reset': '回到全国视图',
+  'map.zoomIn': '放大',
+  'map.zoomOut': '缩小',
   'map.clear': '清除图层',
   'map.stations': '{count} 个监测站',
   'map.clickHint': '点击站点查看详情',

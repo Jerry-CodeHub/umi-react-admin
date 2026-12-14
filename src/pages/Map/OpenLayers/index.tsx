@@ -110,6 +110,20 @@ export default function OpenLayersPage() {
     return () => map.setTarget(undefined);
   }, []);
 
+  // 默认缩放按钮只有“+ / –”两个字符，读屏和悬停都看不出用途；切换语言时跟着更新
+  useEffect(() => {
+    const root = mapRef.current?.getTargetElement();
+    for (const [cls, id] of [
+      ['.ol-zoom-in', 'map.zoomIn'],
+      ['.ol-zoom-out', 'map.zoomOut'],
+    ] as const) {
+      const button = root?.querySelector(cls);
+      const label = intl.formatMessage({ id });
+      button?.setAttribute('aria-label', label);
+      button?.setAttribute('title', label);
+    }
+  }, [intl]);
+
   // 按状态筛选重建要素
   useEffect(() => {
     const source = sourceRef.current;

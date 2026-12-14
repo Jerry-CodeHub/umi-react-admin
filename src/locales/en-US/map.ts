@@ -3,6 +3,8 @@ export default {
   'map.keyRequired': 'Configure an origin-restricted AMap Web Key to load the map',
   'map.legend.status': 'Device status',
   'map.reset': 'Back to national view',
+  'map.zoomIn': 'Zoom in',
+  'map.zoomOut': 'Zoom out',
   'map.clear': 'Clear layers',
   'map.stations': '{count} stations',
   'map.clickHint': 'Click a station for details',

@@ -1,8 +1,20 @@
 /*
+ * 底图外观（见 basemaps.ts）：同一份 OSM 瓦片，靠滤镜得到浅色 / 暗色。
+ * 暗色先去色再反色：直接反色会把绿地变紫、水体变橙，和状态色混在一起。
+ */
+.ol-skin[data-basemap='light'] .basemap-tiles {
+  filter: grayscale(0.9) contrast(0.88) brightness(1.06);
+}
+
+.ol-skin[data-basemap='dark'] .basemap-tiles {
+  filter: grayscale(1) invert(1) brightness(0.72) contrast(1.25);
+}
+
+/*
  * OpenLayers 页控件皮肤：ol.css 默认是 1.375em 的半透明白色小方块，深色主题下也是亮白，
  * 和右上角图例、高德页的控件都不像。统一接到 antd token。
- * 底图不再用 CSS 反色滤镜（暗色主题直接换 CARTO Dark Matter 瓦片）。
  */
+
 .ol-skin .ol-zoom,
 .ol-skin .ol-full-screen {
   left: 12px;

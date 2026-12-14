@@ -15,7 +15,6 @@ export default {
   'map.basemap.light': 'Light',
   'map.basemap.dark': 'Dark',
   'map.basemap.osm': 'Standard',
-  'map.basemap.fallback': 'The designed basemap is unavailable, switched to the OpenStreetMap standard basemap',
   'map.heat.label': 'Issue density heatmap',
   'map.share.copy': 'Copy view link',
   'map.share.copied': 'Link copied: it opens this same map view',

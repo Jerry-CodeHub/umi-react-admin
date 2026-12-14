@@ -38,7 +38,7 @@ for (const path of CESIUM_ROUTES) {
 test('OpenLayers 底图瓦片加载（img-src）', async ({ page, health }) => {
   await signIn(page);
   const tiles: number[] = [];
-  // 默认底图是 CARTO 浅色（OSM 数据），CARTO 不可达时退回 OSM 标准瓦片：两条都算
+  // 三种底图都用 OSM 标准瓦片（浅色 / 暗色是 CSS 滤镜）
   page.on('response', (response) => {
     if (TILE_HOSTS.test(response.url())) tiles.push(response.status());
   });

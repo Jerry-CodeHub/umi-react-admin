@@ -54,10 +54,10 @@ GPL / AGPL 项目只参考交互思路，没有复制任何代码。
 
 **底图与视觉（1–15）**
 
-1. ★ 换成为数据叠加设计的低饱和底图（CARTO Positron / Dark Matter）
-2. 暗色主题直接用暗色瓦片，不再用 CSS 反色滤镜（随 1 一起落地）
-3. 高清屏加载 @2x 瓦片（随 1 一起落地）
-4. 设计底图不可达时自动退回 OSM 标准瓦片（随 1 一起落地）
+1. ★ 换成为数据叠加设计的低饱和底图（OSM 瓦片加灰度滤镜，浅色 / 中性暗色）
+2. 暗色底图先去色再反色，绿地不再变紫、水体不再变橙（随 1 一起落地）
+3. 高清屏加载 @2x 瓦片
+4. 底图瓦片失败时给出可见提示
 5. 底图三选一切换：浅色 / 暗色 / 标准（随 1 一起落地）
 6. 高德浅色主题改用「远山黛」低饱和样式（随 1 一起落地）
 7. 状态色加白 / 深色描边，任何底图上都分得清（随 2 一起落地）
@@ -187,7 +187,7 @@ GPL / AGPL 项目只参考交互思路，没有复制任何代码。
 
 | # | 改进 | 理由 |
 | --- | --- | --- |
-| 1 | 设计底图（浅 / 暗 / 标准，失败自动兜底） | 原来的原色 OSM 加反色滤镜，绿地变紫、水体变橙，状态色淹没在底图里；这是「不好看」的最大来源 |
+| 1 | 低饱和底图（浅 / 暗 / 标准三选一） | 原来的原色 OSM 直接反色，绿地变紫、水体变橙，状态色淹没在底图里；这是「不好看」的最大来源。先去色再调亮度，状态色就跳出来了 |
 | 2 | 状态环形聚合 | 全国视图 800+ 个点挤在一起，原来只能看到一片绿；环形簇一眼看出哪一簇有故障 |
 | 3 | 异常优先的站点列表 + 双向联动 | 地图适合看分布，不适合找具体的站；Google Maps、Grafana 都是列表 + 地图并排 |
 | 4 | J / K 异常巡检 | 值班时要一个个看异常站，键盘跳转比在地图上找红点快得多（借鉴 Gmail / Linear 的 J / K） |
@@ -205,11 +205,12 @@ GPL / AGPL 项目只参考交互思路，没有复制任何代码。
 - OpenLayers：页面重写；新增 `basemaps.ts`、`clusterStyle.ts`、`viewState.ts`。
 - 共用：`src/pages/Map/components/StationList.tsx`、`stationGeo.ts`（覆盖半径、邻站、异常排序与跳转、搜索）。
 - 高德：接入站点列表、J / K 巡检、悬停联动、比例尺与缩放条、浅色低饱和样式。
-- 测试：新增 `patrolModel`、`viewState`、`clusterStyle`、`stationGeo` 单测；`stationFleet`、`situationModel`、`generate` 单测按新数据重写；端到端「OpenLayers 底图瓦片加载」改为 CARTO 或 OSM 任一即可。
-- 许可：`THIRD-PARTY-NOTICES.md` / `.zh-CN.md` 补 GeoNames、Natural Earth、CARTO / OSM 底图署名。
+- 测试：新增 `patrolModel`、`viewState`、`clusterStyle`、`stationGeo` 单测；`stationFleet`、`situationModel`、`generate` 单测按新数据重写；端到端「OpenLayers 底图瓦片加载」照常检查 OSM 瓦片。
+- 许可：`THIRD-PARTY-NOTICES.md` / `.zh-CN.md` 补 GeoNames、Natural Earth、OSM 底图署名。
 
 ## 六、没能验证的部分
 
 - Cesium 六个场景需要 WebGL，开发环境的浏览器没有 WebGL，三维画面只能靠单测和 CI 的端到端测试（软件渲染）兜底，需要在真机上过一眼。
 - 高德页需要 Key，预览环境没有配置，高德页的改动（列表、J / K、比例尺、远山黛样式）只做了类型检查，没有看到实际画面。
 - 热力页的发射源、测向页的固定站没有改动。
+- CARTO 底图（Positron / Dark Matter）最初是首选，但在 Cloudflare 预览上它返回带「API KEY REQUIRED」水印的瓦片（HTTP 200），加载失败检测发现不了，所以改用 OSM 加滤镜。现有 Cesium 底图链路在探针通过后也会升级到 CARTO Dark Matter，线上可能同样出水印；这次没有改它，因为本环境看不到 Cesium 画面，需要在真机上确认。

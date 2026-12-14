@@ -1,7 +1,7 @@
 /**
  * OpenLayers：全国监测站地图（无需 Key）。
  * 交互取自同类产品里真正好用的部分（调研见 docs/map-benchmark.md）：
- * - 设计过的浅色 / 暗色底图（CARTO），状态色不再和杂色底图抢眼；
+ * - 降饱和的浅色 / 中性暗色底图（OSM + 滤镜，无需 Key），状态色不再和杂色底图抢眼；
  * - 按状态分段的环形聚合点：全国视图一眼看出哪一簇里有故障站；
  * - 左侧异常优先的站点列表，悬停 / 点击与地图双向联动；J / K 在异常站之间跳转，Esc 关闭；
  * - 选中站画出监测覆盖圈并统计圈内邻站；故障站带脉冲光环（减少动态效果时改为静态外环）；
@@ -110,7 +110,6 @@ export default function OpenLayersPage() {
   const mapRef = useRef<Map>(undefined);
   const pointsRef = useRef<VectorSource>(undefined);
   const highlightRef = useRef<VectorSource>(undefined);
-  const baseLayerRef = useRef<TileLayer>(undefined);
   const heatLayerRef = useRef<HeatmapLayer>(undefined);
   const popupOverlayRef = useRef<Overlay>(undefined);
   const tooltipOverlayRef = useRef<Overlay>(undefined);
@@ -163,8 +162,8 @@ export default function OpenLayersPage() {
     });
     heatLayerRef.current = heatLayer;
     const highlightLayer = new VectorLayer({ source: highlight, zIndex: 20 });
-    const baseLayer = new TileLayer({ className: 'ol-layer basemap-tiles' });
-    baseLayerRef.current = baseLayer;
+    // 三种底图外观共用一份瓦片，切换只改外层 data-basemap 上的滤镜，不重新请求
+    const baseLayer = new TileLayer({ source: createBasemapSource(), className: 'ol-layer basemap-tiles' });
 
     const popup = new Overlay({
       element: popupRef.current,
@@ -280,31 +279,6 @@ export default function OpenLayersPage() {
     map.on('singleclick', onClick);
     return () => map.un('singleclick', onClick);
   }, [select]);
-
-  /* ---------------- 底图：主题 / 切换；CARTO 连续失败时退回 OSM ---------------- */
-  useEffect(() => {
-    const layer = baseLayerRef.current;
-    if (!layer) return undefined;
-    const source = createBasemapSource(activeBasemap);
-    let loaded = 0;
-    let failed = 0;
-    const onLoad = () => (loaded += 1);
-    const onError = () => {
-      failed += 1;
-      if (activeBasemap !== 'osm' && loaded === 0 && failed === 6) {
-        setBasemap('osm');
-        message.warning(t('map.basemap.fallback'));
-      }
-    };
-    source.on('tileloadend', onLoad);
-    source.on('tileloaderror', onError);
-    layer.setSource(source);
-    return () => {
-      source.un('tileloadend', onLoad);
-      source.un('tileloaderror', onError);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeBasemap]);
 
   // 主题切换后点位描边和簇芯颜色跟着变
   useEffect(() => {
@@ -533,7 +507,7 @@ export default function OpenLayersPage() {
               />
             )}
           </aside>
-          <div className={`ol-skin relative min-w-0 flex-1${dark ? ' ol-dark' : ''}`}>
+          <div className={`ol-skin relative min-w-0 flex-1${dark ? ' ol-dark' : ''}`} data-basemap={activeBasemap}>
             <div ref={containerRef} className="absolute inset-0" />
             <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-2">
               <StatusLegend />

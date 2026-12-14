@@ -15,7 +15,6 @@ export default {
   'map.basemap.light': '浅色',
   'map.basemap.dark': '暗色',
   'map.basemap.osm': '标准',
-  'map.basemap.fallback': '设计底图暂时无法加载，已切换到 OpenStreetMap 标准底图',
   'map.heat.label': '异常密度热力',
   'map.share.copy': '复制视图链接',
   'map.share.copied': '链接已复制：打开后是同一个地图视图',

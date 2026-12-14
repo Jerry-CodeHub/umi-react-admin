@@ -1,14 +1,10 @@
-/* 暗色主题：OSM 瓦片反色 + 色相回转，得到深色底图；点位图层不受影响 */
-.ol-dark .osm-tiles {
-  filter: invert(0.92) hue-rotate(180deg) brightness(0.95) contrast(0.9);
-}
-
 /*
- * 缩放按钮：ol.css 默认是 1.375em 的半透明白色小方块，深色主题下也是亮白，和右上角图例、
- * 高德页的控件都不像。接到 antd token，尺寸与小号按钮一致（24px 太小不好点，取 28px）。
+ * OpenLayers 页控件皮肤：ol.css 默认是 1.375em 的半透明白色小方块，深色主题下也是亮白，
+ * 和右上角图例、高德页的控件都不像。统一接到 antd token。
+ * 底图不再用 CSS 反色滤镜（暗色主题直接换 CARTO Dark Matter 瓦片）。
  */
-.ol-skin .ol-zoom {
-  top: 12px;
+.ol-skin .ol-zoom,
+.ol-skin .ol-full-screen {
   left: 12px;
   padding: 0;
   background: none;
@@ -16,7 +12,17 @@
   box-shadow: var(--ant-box-shadow-secondary, 0 6px 16px rgb(0 0 0 / 8%));
 }
 
-.ol-skin .ol-zoom button {
+.ol-skin .ol-zoom {
+  top: 12px;
+}
+
+.ol-skin .ol-full-screen {
+  top: 78px;
+  right: auto;
+}
+
+.ol-skin .ol-zoom button,
+.ol-skin .ol-full-screen button {
   width: 28px;
   height: 28px;
   margin: 0;
@@ -24,6 +30,10 @@
   color: var(--ant-color-text);
   background: var(--ant-color-bg-elevated);
   border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius, 6px);
+}
+
+.ol-skin .ol-zoom button {
   border-radius: 0;
 }
 
@@ -37,12 +47,69 @@
 }
 
 .ol-skin .ol-zoom button:hover,
-.ol-skin .ol-zoom button:focus-visible {
+.ol-skin .ol-zoom button:focus-visible,
+.ol-skin .ol-full-screen button:hover,
+.ol-skin .ol-full-screen button:focus-visible {
   color: var(--ant-color-primary);
   background: var(--ant-color-bg-elevated);
   outline: none;
 }
 
-.ol-skin .ol-zoom button:focus-visible {
+.ol-skin .ol-zoom button:focus-visible,
+.ol-skin .ol-full-screen button:focus-visible {
   box-shadow: 0 0 0 2px var(--ant-color-primary-border);
+}
+
+/* 比例尺与鼠标坐标：左下角一组，等宽数字，GIS 用户的基本参照 */
+.ol-skin .ol-scale-line {
+  bottom: 12px;
+  left: 12px;
+  background: color-mix(in srgb, var(--ant-color-bg-elevated) 85%, transparent);
+  border-radius: 4px;
+}
+
+.ol-skin .ol-scale-line-inner {
+  color: var(--ant-color-text-secondary);
+  border-color: var(--ant-color-text-secondary);
+}
+
+.ol-skin .ol-mouse-position {
+  inset: auto auto 40px 12px;
+  padding: 1px 6px;
+  font-family: var(--ant-font-family-code, ui-monospace, monospace);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ant-color-text-secondary);
+  background: color-mix(in srgb, var(--ant-color-bg-elevated) 85%, transparent);
+  border-radius: 4px;
+}
+
+.ol-skin .ol-attribution {
+  font-size: 11px;
+}
+
+.ol-dark .ol-attribution:not(.ol-collapsed) {
+  background: rgb(20 24 33 / 80%);
+}
+
+.ol-dark .ol-attribution a,
+.ol-dark .ol-attribution li {
+  color: #bfbfbf;
+}
+
+/* 悬停提示：小号深色气泡，不抢详情卡的位置 */
+.ol-hover-tip {
+  padding: 3px 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: #fff;
+  white-space: nowrap;
+  background: rgb(0 0 0 / 78%);
+  border-radius: 4px;
+}
+
+/* 全屏时外框铺满（全屏的是地图 + 列表整块） */
+.ol-frame:fullscreen {
+  height: 100vh;
+  border-radius: 0;
 }

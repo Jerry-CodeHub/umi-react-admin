@@ -96,7 +96,7 @@ export default function Trajectory() {
   }, []);
 
   const { containerRef, viewer, error, basemapFailed, retry } = useCesiumViewer({
-    home: [116.65, 30.5, 260_000],
+    home: [117.38, 30.55, 190_000],
     entry: { pitch: Cesium.Math.toRadians(-38) },
     onReady: (instance) => {
       const layer = new Cesium.CustomDataSource('patrol');
@@ -104,7 +104,7 @@ export default function Trajectory() {
       layerRef.current = layer;
 
       // 沿线地面基站（覆盖质量的参考源）：小标记
-      BASE_STATIONS.forEach(([lng, lat], i) => {
+      BASE_STATIONS.forEach(({ code, lng, lat }) => {
         layer.entities.add({
           position: Cesium.Cartesian3.fromDegrees(lng, lat),
           point: {
@@ -113,7 +113,7 @@ export default function Trajectory() {
             outlineColor: Cesium.Color.WHITE,
             outlineWidth: 1,
           },
-          label: { ...tagLabel({ offset: [0, -14] }), text: `BS-${i + 1}` },
+          label: { ...tagLabel({ offset: [0, -14] }), text: code },
         });
       });
 

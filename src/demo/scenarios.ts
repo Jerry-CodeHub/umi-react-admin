@@ -211,7 +211,7 @@ export const applyScenarios = (data: Dataset, now: Date, locale: DemoLocale): vo
     model: spec.model,
     band: spec.band,
     status,
-    firmware: 'V2.3.1',
+    firmware: 'v3.3.0',
     installedAt: at(-400 * DAY),
     lastHeartbeatAt: at(status === 'online' ? -30 * 1000 : status === 'fault' ? -4 * MINUTE : -45 * MINUTE),
     uptime30d: status === 'online' ? 99.6 : status === 'fault' ? 94.1 : 88.3,
@@ -223,9 +223,9 @@ export const applyScenarios = (data: Dataset, now: Date, locale: DemoLocale): vo
   const okName = zhOr(locale, '演示 · 正常站', 'Demo · Normal Station');
 
   data.devices.push(
-    device(SCENARIO_IDS.mainDevice, '演示 · 主线故障站', 'Demo · Mainline Fault Station', 'offline', 116.404, 39.915),
-    device(SCENARIO_IDS.multiDevice, '演示 · 多告警站', 'Demo · Multi-alarm Station', 'fault', 116.362, 39.926),
-    device(SCENARIO_IDS.okDevice, '演示 · 正常站', 'Demo · Normal Station', 'online', 116.308, 39.951),
+    device(SCENARIO_IDS.mainDevice, '演示 · 主线故障站', 'Demo · Mainline Fault Station', 'offline', 116.2871, 39.8579),
+    device(SCENARIO_IDS.multiDevice, '演示 · 多告警站', 'Demo · Multi-alarm Station', 'fault', 116.6559, 39.9093),
+    device(SCENARIO_IDS.okDevice, '演示 · 正常站', 'Demo · Normal Station', 'online', 116.3079, 40.0322),
   );
 
   const alarm = (

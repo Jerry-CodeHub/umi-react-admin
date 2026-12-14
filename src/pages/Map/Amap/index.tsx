@@ -17,6 +17,7 @@ import { history, useIntl } from '@umijs/max';
 import { Button, Card, Result } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { StationList } from '../components/StationList';
 import {
   CoordinatePrecisionNotice,
   StationCard,
@@ -24,6 +25,7 @@ import {
   StatusLegend,
   type StatusFilter,
 } from '../components/StationUi';
+import { stepAnomaly } from '../components/stationGeo';
 
 // AMap JS API 2.0 的安全密钥必须在脚本加载前挂到 window（官方约定；未配置时为空串，跳过）
 const amapSecurityCode = readBuildGlobal('AMAP_SECURITY_CODE');
@@ -56,6 +58,7 @@ export default function Amap() {
   };
   const [loadError, setLoadError] = useState<string>();
   const [selected, setSelected] = useState<Device>();
+  const [hoveredId, setHoveredId] = useState<string>();
   const infoWindowRef = useRef<AMap.InfoWindow>(undefined);
   const missingKeyMessage = t('map.keyRequired');
   // 弹窗 DOM 交给高德定位，内容经 React portal 渲染：留在本组件树里，主题、语言上下文自然继承
@@ -76,9 +79,20 @@ export default function Amap() {
         const map = new AMapApi.Map(containerRef.current, {
           center: CHINA_CENTER,
           zoom: CHINA_ZOOM,
-          mapStyle: dark ? 'amap://styles/dark' : 'amap://styles/normal',
+          // 浅色用 whitesmoke（远山黛）：低饱和底图上状态色更醒目，与 OpenLayers 页的 CARTO 浅色底图同一思路
+          mapStyle: dark ? 'amap://styles/dark' : 'amap://styles/whitesmoke',
         } as AMap.Map.Options);
         mapRef.current = map;
+        // 比例尺与缩放条：高德官方插件，异步加载，失败不影响主图
+        AMapApi.plugin(['AMap.Scale', 'AMap.ToolBar'], () => {
+          if (disposed) return;
+          const { Scale, ToolBar } = AMapApi as unknown as {
+            Scale: new (options?: object) => AMap.Control;
+            ToolBar: new (options?: object) => AMap.Control;
+          };
+          map.addControl(new Scale());
+          map.addControl(new ToolBar({ position: { left: '12px', top: '12px' } }));
+        });
         // isCustom：不要高德自带的白色外框，卡片外观由 antd Card 决定（与 OpenLayers 页一致）
         const infoWindow = new AMapApi.InfoWindow({
           isCustom: true,
@@ -107,6 +121,8 @@ export default function Amap() {
             setSelected(device);
             infoWindow.open(map, [device.lng, device.lat]);
           });
+          marker.on('mouseover', () => setHoveredId(device.id));
+          marker.on('mouseout', () => setHoveredId(undefined));
           map.add(marker);
           return { device, marker };
         });
@@ -129,6 +145,51 @@ export default function Amap() {
     infoWindowRef.current?.close();
     setSelected(undefined);
   };
+
+  // 列表点选 / J、K 巡检：地图飞到站点并打开信息窗（与点 marker 同一条路径）
+  const focusDevice = (device: Device) => {
+    const map = mapRef.current;
+    if (!map) return;
+    setSelected(device);
+    map.setZoomAndCenter(Math.max(map.getZoom(), 11), [device.lng, device.lat]);
+    infoWindowRef.current?.open(map, [device.lng, device.lat]);
+  };
+  const focusRef = useRef(focusDevice);
+  focusRef.current = focusDevice;
+
+  const filtered = (devices ?? []).filter((device) => filter === 'all' || device.status === filter);
+  const filteredRef = useRef(filtered);
+  filteredRef.current = filtered;
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (event.metaKey || event.ctrlKey || event.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? ''))
+        return;
+      const key = event.key.toLowerCase();
+      if (key === 'escape') return closePopup();
+      if (key !== 'j' && key !== 'k') return undefined;
+      const next = stepAnomaly(filteredRef.current, selectedRef.current?.id, key === 'j' ? 1 : -1);
+      if (next) focusRef.current(next);
+      return undefined;
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // 列表悬停：对应 marker 放大描边（高德 CircleMarker 直接改选项，不重建）
+  useEffect(() => {
+    markersRef.current.forEach(({ device, marker }) => {
+      const on = device.id === hoveredId;
+      marker.setOptions({
+        radius: on ? 9 : device.status === 'online' ? 5 : 6,
+        strokeWeight: on ? 3 : 1,
+        strokeColor: on ? '#1677ff' : '#ffffff',
+      });
+    });
+  }, [hoveredId, mapEpoch]);
 
   useEffect(() => {
     markersRef.current.forEach(({ device, marker }) =>
@@ -167,27 +228,40 @@ export default function Amap() {
       {/* F12：没有精确坐标权限时明确降级说明，避免粗化后的位置被当成真实定位 */}
       <CoordinatePrecisionNotice devices={devices} />
       <Card styles={{ body: { padding: 0 } }}>
-        <div className="relative h-[calc(100vh-280px)] min-h-[480px] overflow-hidden rounded-lg">
-          <div ref={containerRef} className="absolute inset-0" />
-          {loadError ? (
-            // 加载失败时地图区只剩空白画布：原地给出原因和可用的替代地图，而不是页面顶部一条红条 + 下方一大块白
-            <div className="absolute inset-0 z-10 flex items-center justify-center bg-[var(--ant-color-bg-container)]">
-              <Result
-                status="warning"
-                title={t('map.loadFailed', { reason: loadError })}
-                subTitle={t('map.fallbackHint')}
-                extra={
-                  <Button type="primary" onClick={() => history.push('/map/openlayers')}>
-                    {t('map.gotoOpenlayers')}
-                  </Button>
-                }
+        <div className="flex h-[calc(100vh-280px)] min-h-[480px] overflow-hidden rounded-lg">
+          {!loadError && devices && (
+            <aside className="hidden w-72 shrink-0 border-r border-[var(--ant-color-split)] md:block">
+              <StationList
+                devices={filtered}
+                selectedId={selected?.id}
+                hoveredId={hoveredId}
+                onHover={setHoveredId}
+                onSelect={focusDevice}
               />
-            </div>
-          ) : (
-            <div className="absolute top-3 right-3 z-10">
-              <StatusLegend />
-            </div>
+            </aside>
           )}
+          <div className="relative min-w-0 flex-1">
+            <div ref={containerRef} className="absolute inset-0" />
+            {loadError ? (
+              // 加载失败时地图区只剩空白画布：原地给出原因和可用的替代地图，而不是页面顶部一条红条 + 下方一大块白
+              <div className="absolute inset-0 z-10 flex items-center justify-center bg-[var(--ant-color-bg-container)]">
+                <Result
+                  status="warning"
+                  title={t('map.loadFailed', { reason: loadError })}
+                  subTitle={t('map.fallbackHint')}
+                  extra={
+                    <Button type="primary" onClick={() => history.push('/map/openlayers')}>
+                      {t('map.gotoOpenlayers')}
+                    </Button>
+                  }
+                />
+              </div>
+            ) : (
+              <div className="absolute top-3 right-3 z-10">
+                <StatusLegend />
+              </div>
+            )}
+          </div>
         </div>
       </Card>
       {selected &&

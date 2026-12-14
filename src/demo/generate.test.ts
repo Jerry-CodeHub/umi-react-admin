@@ -1,6 +1,7 @@
 /**
  * 演示数据「合理性」门禁：方案 4.2 的规则逐条断言。改生成器导致数据不合理时，这里先失败。
  */
+import { distanceKm } from '@/utils/MapCompute/geodesy';
 import { describe, expect, it } from 'vitest';
 import { CITIES } from './catalog';
 import { ALARM_WINDOW_DAYS, DAY, DEVICE_TOTAL, addDays, generateDataset, startOfDay } from './generate';
@@ -91,11 +92,16 @@ describe('设备', () => {
     expect(byCity.get('上海')!).toBeGreaterThan(byCity.get('银川')!);
   });
 
-  it('坐标落在所属城市附近（±0.4°）', () => {
+  it('站址落在所属城市 60km 内，同城站点互不重叠（真实建成区/城镇，不再围绕市中心高斯散布）', () => {
     data.devices.forEach((d) => {
       const city = CITIES.find((c) => c.zh === d.city)!;
-      expect(Math.abs(d.lng - city.lng)).toBeLessThanOrEqual(0.4);
-      expect(Math.abs(d.lat - city.lat)).toBeLessThanOrEqual(0.4);
+      expect(distanceKm([city.lng, city.lat], [d.lng, d.lat])).toBeLessThanOrEqual(61);
+    });
+    CITIES.forEach((city) => {
+      const sites = data.devices.filter((d) => d.city === city.zh && !d.id.startsWith('DEV-SCN-'));
+      sites.forEach((a, i) =>
+        sites.slice(i + 1).forEach((b) => expect(distanceKm([a.lng, a.lat], [b.lng, b.lat])).toBeGreaterThan(0.5)),
+      );
     });
   });
 

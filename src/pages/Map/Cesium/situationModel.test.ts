@@ -17,12 +17,43 @@ describe('situationModel', () => {
     for (let sec = 0; sec <= 12 * 3600; sec += 900) {
       fleet.forEach((target) => {
         const [lng, lat] = positionAt(target, sec);
-        expect(lng).toBeGreaterThan(120);
-        expect(lng).toBeLessThan(129);
-        expect(lat).toBeGreaterThan(29);
-        expect(lat).toBeLessThan(37.5);
+        // 东海—黄海—对马海峡：航线两端是真实港口/机场（洋山、釜山、长崎、仁川、福冈……）
+        expect(lng).toBeGreaterThan(119.5);
+        expect(lng).toBeLessThan(130);
+        expect(lat).toBeGreaterThan(29.5);
+        expect(lat).toBeLessThan(37.6);
       });
     }
+  });
+
+  it('uses AIS identities consistent with the vessel flag, and dark targets carry no MMSI', () => {
+    const MIDS: Record<string, string[]> = {
+      CN: ['412', '413', '414'],
+      PA: ['351', '352', '353', '354', '355', '356', '357', '370', '371', '372', '373'],
+      LR: ['636'],
+      MH: ['538'],
+      HK: ['477'],
+      KR: ['440', '441'],
+      JP: ['431'],
+    };
+    const fleet = buildFleet();
+    fleet
+      .filter((t) => t.meta.mmsi)
+      .forEach((t) => {
+        expect(t.meta.mmsi).toMatch(/^\d{9}$/);
+        expect(MIDS[t.meta.flag!]).toContain(t.meta.mmsi!.slice(0, 3));
+      });
+    fleet
+      .filter((t) => t.affiliation === 'suspect' || t.affiliation === 'hostile')
+      .forEach((t) => expect(t.meta.mmsi).toBeUndefined());
+    // 商船船旗不止一种（真实航线上的方便旗）
+    expect(new Set(fleet.filter((t) => t.group === 'merchant').map((t) => t.meta.flag)).size).toBeGreaterThan(2);
+    // 拖网作业 3–5 节
+    fleet.filter((t) => t.group === 'fisher').forEach((t) => expect(t.knots).toBeLessThanOrEqual(5));
+    // 航班呼号 = 航司 ICAO 三字码 + 航班号
+    fleet
+      .filter((t) => t.group === 'transit' && t.affiliation !== 'hostile')
+      .forEach((t) => expect(t.meta.flight).toMatch(/^[A-Z]{3}\d{3,4}$/));
   });
 
   it('simulates zone events in time order with alerts for hostiles entering warning zones', () => {

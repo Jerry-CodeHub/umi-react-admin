@@ -38,8 +38,9 @@ for (const path of CESIUM_ROUTES) {
 test('OpenLayers 底图瓦片加载（img-src）', async ({ page, health }) => {
   await signIn(page);
   const tiles: number[] = [];
+  // 默认底图是 CARTO 浅色（OSM 数据），CARTO 不可达时退回 OSM 标准瓦片：两条都算
   page.on('response', (response) => {
-    if (response.url().includes('tile.openstreetmap.org')) tiles.push(response.status());
+    if (TILE_HOSTS.test(response.url())) tiles.push(response.status());
   });
   await navigate(page, '/map/openlayers');
   await expect.poll(() => tiles.length, { timeout: 30_000 }).toBeGreaterThan(0);

@@ -11,7 +11,7 @@ import { useIntl } from '@umijs/max';
 import { Button, Listy, Segmented, Tag, Typography } from 'antd';
 import * as Cesium from 'cesium';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { buildStationFleet } from './stationFleet';
+import { buildStationFleet, HU_LINE, huShare, toFleetStation } from './stationFleet';
 
 type Cell = { hash: string; count: number; ratio: number; center: [number, number] };
 type Source = 'live' | 'fleet';
@@ -21,8 +21,9 @@ const cellHeight = (ratio: number) => 12_000 + ratio * 320_000;
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
 
 /**
- * 站网密度立方页：真实站网（服务端 243 站，含 3 台演示场景站）或合成站网（8000 站，省级簇高斯散布）
- * 按当前 GeoHash 精度聚合计数，色带染色 + 挤出立方。切换精度/数据源时
+ * 站网密度立方页：实测站网（服务端 243 站，含 3 台演示场景站）或全国建成区站网（约 4.6k 站，
+ * Natural Earth 城区多边形内 5km 布站）按当前 GeoHash 精度聚合计数，色带染色 + 挤出立方；
+ * 叠一条胡焕庸线并给出两侧站数占比，密度落差是真实城镇化数据自己长出来的。切换精度/数据源时
  * 立方从 0 补间生长（CallbackProperty 动画，1.8s 后冻结成常量避免持续重镶嵌）。
  * hover 高亮格子，右侧分布直方图与 Top 列表联动。
  */
@@ -39,12 +40,13 @@ export default function GeoHashPage() {
   const highlightRef = useRef<Cesium.Entity>(null);
   const pointsRef = useRef<Cesium.PointPrimitiveCollection>(null);
   const freezeTimerRef = useRef<number | undefined>(undefined);
-  const fleet = useMemo(() => buildStationFleet(8000), []);
+  const fleet = useMemo(() => buildStationFleet(), []);
 
   const stations = useMemo(() => {
     if (source === 'fleet') return fleet;
-    return (devices ?? []).map((d) => ({ lng: d.lng, lat: d.lat, region: d.region ?? '' }));
+    return (devices ?? []).map((d) => toFleetStation(d.lng, d.lat));
   }, [source, devices, fleet]);
+  const hu = useMemo(() => huShare(stations), [stations]);
 
   const { containerRef, viewer, error, basemapFailed, retry } = useCesiumViewer({
     home: [104, 36, 5_600_000],
@@ -98,7 +100,7 @@ export default function GeoHashPage() {
     },
   });
 
-  /* 站点点位：换数据源时重画（合成 8000 点走 PointPrimitiveCollection 批量渲染） */
+  /* 站点点位：换数据源时重画（全国约 4.6k 点走 PointPrimitiveCollection 批量渲染） */
   useEffect(() => {
     if (!viewer || viewer.isDestroyed() || stations.length === 0) return undefined;
     if (pointsRef.current) viewer.scene.primitives.remove(pointsRef.current);
@@ -119,6 +121,34 @@ export default function GeoHashPage() {
       if (!viewer.isDestroyed() && pointsRef.current) viewer.scene.primitives.remove(pointsRef.current);
     };
   }, [viewer, stations]);
+
+  /* 胡焕庸线（黑河—腾冲）：测地线虚线 + 两端标注，与 huSide 的大圆判定同一口径 */
+  useEffect(() => {
+    if (!viewer || viewer.isDestroyed()) return undefined;
+    const line = viewer.entities.add({
+      polyline: {
+        positions: Cesium.Cartesian3.fromDegreesArray(HU_LINE.flat()),
+        width: 2,
+        arcType: Cesium.ArcType.GEODESIC,
+        material: new Cesium.PolylineDashMaterialProperty({ color: cesiumColor('#ffd666', 0.85), dashLength: 18 }),
+        clampToGround: false,
+      },
+    });
+    const label = viewer.entities.add({
+      position: Cesium.Cartesian3.fromDegrees(HU_LINE[0][0], HU_LINE[0][1]),
+      label: {
+        ...tagLabel({ font: '12px system-ui, sans-serif' }),
+        text: t('cesium.geohash.huLine'),
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      },
+    });
+    return () => {
+      if (viewer.isDestroyed()) return;
+      viewer.entities.remove(line);
+      viewer.entities.remove(label);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- t/intl 按 umi 惯例切语言整页重载
+  }, [viewer]);
 
   /* 聚合：按精度编码 → 计数 → 色带格柱（带生长动画，动画结束后冻结为常量高度） */
   useEffect(() => {
@@ -152,7 +182,7 @@ export default function GeoHashPage() {
 
     const growStart = performance.now();
     const entityHeights: [Cesium.Entity, number][] = [];
-    // 精度 5 × 8000 站会产出 5–7k 格：实体（各自走异步三角化队列）封顶在几百格的量级，
+    // 精度 5 × 4.6k 站会产出数千格：实体（各自走异步三角化队列）封顶在几百格的量级，
     // 按计数降序取前 N 渲染；直方图 / Top 列表 / KPI 仍用完整统计。标签同理只挂在大格上
     const RENDER_CAP = 800;
     const LABEL_RATIO = 0.1;
@@ -340,6 +370,7 @@ export default function GeoHashPage() {
           { label: t('cesium.geohash.kpi.stations'), value: stations.length },
           { label: t('cesium.geohash.kpi.cells'), value: cells.length },
           { label: t('cesium.geohash.kpi.max'), value: cells[0]?.count ?? '—' },
+          { label: t('cesium.geohash.kpi.huEast'), value: `${(hu.eastRatio * 100).toFixed(1)}%` },
           ...(hovered
             ? [
                 {

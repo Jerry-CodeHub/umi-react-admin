@@ -1,10 +1,20 @@
 /**
  * 海域综合态势模型（Situation 页数据层）：纯 TS、确定性种子随机、不依赖 Cesium。
- * 三个关注区（核心/警戒/监视）+ 六类编成模板（警戒舰群 / 空中巡逻 / 商船航线 /
- * 渔船群 / 慢速徘徊嫌疑船 / 直飞目标），按模板生成 60+ 目标：
+ * 三个关注区（核心/警戒/监视）+ 六类编成模板（巡查船队 / 空中巡查 / 商船航线 /
+ * 渔船群 / 慢速徘徊嫌疑船 / 过境航班），按模板生成 60+ 目标：
  * 每个目标带军标所需的维度与归属（2525C SIDC 在 symbols.ts 组装）、AIS/航班元数据、
  * 往返航线与航速；越界事件由 simulateEvents 用同一条采样轨道离线算出，
  * 页面按回放时刻推送进事件流。
+ *
+ * 真实性口径（2026-12 重做）：
+ * - 商船航线连接真实港口（Natural Earth ports + 公开港口坐标）：洋山—釜山、青岛—洋山、
+ *   连云港—群山、宁波舟山—长崎；航路点逐段用 Natural Earth 1:10m 陆地面校验过不穿岛
+ * - 过境航班走真实城市对（浦东—仁川 / 福冈、胶东—仁川、萧山—济州），呼号用航司 ICAO 三字码
+ *   + 虚构航班号；巡航高度 FL320–FL370
+ * - MMSI 前三位（MID）对应船旗：中国 412/413/414、巴拿马 351–357、利比里亚 636、马绍尔 538、
+ *   香港 477、韩国 440/441、日本 431；呼号前缀同样按船旗（B / 3E,H9 / A8,D5 / V7 / VR / DS / 7J）
+ * - 渔船按舟山渔场拖网作业（3–5 节，AIS 船名用「省简称拼音 + 港 + YU + 编号」的真实写法）
+ * - 「暗船」（徘徊嫌疑 / 违规）不发 AIS，没有 MMSI——雷达跟踪目标只有批号
  */
 import { distanceKm } from '@/utils/MapCompute/geodesy';
 
@@ -74,7 +84,31 @@ export const GROUPS: Record<GroupKey, TargetGroup> = {
 };
 
 const VESSEL_TYPES = ['Container', 'Bulk Carrier', 'Tanker', 'General Cargo', 'Ro-Ro'];
-const AIR_TYPES = ['A320', 'B738', 'A321', 'B77W'];
+
+/** 船旗 → MID 候选与呼号前缀（ITU 分配；权重按东海航线上常见船旗的大致比例） */
+const FLAGS: { flag: string; mids: number[]; callsign: string[]; weight: number }[] = [
+  { flag: 'CN', mids: [412, 413, 414], callsign: ['B'], weight: 5 },
+  {
+    flag: 'PA',
+    mids: [351, 352, 353, 354, 355, 356, 357, 370, 371, 372, 373],
+    callsign: ['3E', 'H9', 'HO'],
+    weight: 4,
+  },
+  { flag: 'LR', mids: [636], callsign: ['A8', 'D5'], weight: 3 },
+  { flag: 'MH', mids: [538], callsign: ['V7'], weight: 2 },
+  { flag: 'HK', mids: [477], callsign: ['VR'], weight: 2 },
+  { flag: 'KR', mids: [440, 441], callsign: ['DS', 'D7'], weight: 2 },
+  { flag: 'JP', mids: [431], callsign: ['7J', 'JD'], weight: 1 },
+];
+
+/** 过境航班：航司 ICAO 三字码 + 常飞该城市对的机型 */
+const AIRLINES: { icao: string; types: string[] }[] = [
+  { icao: 'CES', types: ['A320', 'A321', 'A333'] },
+  { icao: 'CSN', types: ['A321', 'B738'] },
+  { icao: 'KAL', types: ['B738', 'A333', 'B77W'] },
+  { icao: 'AAR', types: ['A321', 'A333'] },
+  { icao: 'CQH', types: ['A320', 'A321'] },
+];
 
 export interface SituationTarget {
   id: string;
@@ -86,8 +120,21 @@ export interface SituationTarget {
   altitude: number;
   /** 往返航线（度） */
   route: [number, number][];
+  /** 回放起点在往返环线上的相位（秒）：同一航线上的船不会在 t=0 全挤在港口 */
+  phaseSec?: number;
   /** AIS / 航班元数据（详情卡直读）。飞行高度层不单列：详情卡由 altitude 换算 FL，避免两处口径不一 */
-  meta: { mmsi?: string; callsign?: string; vessel?: string; flight?: string; airType?: string; lengthM?: number };
+  meta: {
+    mmsi?: string;
+    /** AIS 船名（ASCII，与真实 AIS 一致） */
+    name?: string;
+    /** 船旗（ISO 3166-1 alpha-2，由 MMSI 的 MID 推出） */
+    flag?: string;
+    callsign?: string;
+    vessel?: string;
+    flight?: string;
+    airType?: string;
+    lengthM?: number;
+  };
 }
 
 const KNOT_KMH = 1.852;
@@ -107,7 +154,7 @@ export const positionAt = (target: SituationTarget, seconds: number): [number, n
     legs.push(leg);
     total += leg;
   }
-  let t = seconds % total;
+  let t = (seconds + (target.phaseSec ?? 0)) % total;
   for (let i = 0; i < legs.length; i++) {
     if (t <= legs[i]) {
       const next = loop[(i + 1) % loop.length];
@@ -131,7 +178,22 @@ const jitter = (rand: () => number, spread: number) => (rand() - 0.5) * 2 * spre
 export const buildFleet = (seed = 20261018): SituationTarget[] => {
   const rand = mulberry32(seed);
   const targets: SituationTarget[] = [];
-  const mmsi = (i: number) => `412${String(200000 + Math.floor(rand() * 699999) + i).padStart(6, '0')}`;
+  const pick = <T>(list: readonly T[]) => list[Math.floor(rand() * list.length)];
+  const digits = (n: number) => String(Math.floor(rand() * 10 ** n)).padStart(n, '0');
+  const letters = (n: number) =>
+    Array.from({ length: n }, () => String.fromCharCode(65 + Math.floor(rand() * 26))).join('');
+  const flagOf = () => {
+    const total = FLAGS.reduce((sum, f) => sum + f.weight, 0);
+    let r = rand() * total;
+    return FLAGS.find((f) => (r -= f.weight) < 0) ?? FLAGS[0];
+  };
+  /** MMSI = MID(3) + 6 位；呼号 = 船旗前缀 + 字母数字 */
+  const ais = (flag = flagOf()) => ({
+    mmsi: `${pick(flag.mids)}${digits(6)}`,
+    flag: flag.flag,
+    callsign: `${pick(flag.callsign)}${letters(2)}${digits(1)}`,
+  });
+  const CHINA = FLAGS[0];
   const push = (t: SituationTarget) => targets.push(t);
 
   // 警戒舰群：3 个环形站位群（core 区外围三角）
@@ -151,11 +213,11 @@ export const buildFleet = (seed = 20261018): SituationTarget[] => {
         knots: 12 + Math.round(rand() * 8),
         altitude: 0,
         route: [base, [base[0] + 0.5 + jitter(rand, 0.2), base[1] + 0.35], [base[0] + 0.2, base[1] - 0.45]],
+        phaseSec: Math.round(rand() * 6 * 3600),
         meta: {
-          mmsi: mmsi(targets.length),
-          callsign: `ESC-${g + 1}${i + 1}`,
-          vessel: 'Frigate',
-          lengthM: 134 + Math.round(rand() * 20),
+          ...ais(CHINA),
+          vessel: 'Patrol Vessel',
+          lengthM: 88 + Math.round(rand() * 40),
         },
       });
     }
@@ -176,71 +238,108 @@ export const buildFleet = (seed = 20261018): SituationTarget[] => {
         group: 'patrol',
         kind: 'aircraft',
         affiliation: 'friend',
-        knots: 360 + Math.round(rand() * 60),
-        altitude: 7600 + Math.round(rand() * 1800),
+        knots: 130 + Math.round(rand() * 20),
+        altitude: 900 + Math.round(rand() * 900),
         route: [
           [anchor[0] - 1.1, y],
           [anchor[0] + 1.1, y + jitter(rand, 0.15)],
         ],
-        meta: { flight: `PAT-${g + 1}${i + 1}`, airType: 'P-8A' },
+        phaseSec: Math.round(rand() * 3600),
+        meta: { flight: `PAT-${g + 1}${i + 1}`, airType: 'Y-12' },
       });
     }
   });
 
-  // 商船航线：两条对穿主航道各 8 艘
+  // 商船航线：四条连接真实港口的航线各 4 艘（分道通航：去程/回程各偏一侧 2–3 海里）
   const lanes: [number, number][][] = [
+    // 洋山 → 济州海峡 → 釜山
     [
-      [122.4, 35.9],
-      [123.5, 34.4],
-      [124.4, 32.9],
-      [125.1, 31.3],
+      [122.08, 30.6],
+      [122.3, 30.52],
+      [122.8, 30.55],
+      [124.4, 31.9],
+      [125.9, 33.25],
+      [126.9, 33.85],
+      [128.2, 34.4],
+      [128.95, 34.72],
+      [129.06, 35.03],
     ],
+    // 青岛 → 洋山（沿海南北向）
     [
-      [126.2, 35.3],
-      [125.0, 33.9],
-      [123.8, 32.6],
-      [122.7, 31.2],
+      [120.42, 35.98],
+      [120.95, 35.6],
+      [121.9, 34.6],
+      [122.55, 32.6],
+      [122.6, 31.25],
+      [122.25, 30.55],
+    ],
+    // 连云港 → 群山
+    [
+      [119.55, 34.78],
+      [120.5, 35.0],
+      [123.0, 35.4],
+      [125.6, 35.7],
+      [126.35, 35.95],
+    ],
+    // 宁波舟山（虾峙门外）→ 五岛列岛南 → 长崎
+    [
+      [122.38, 29.76],
+      [122.6, 29.74],
+      [123.1, 29.9],
+      [124.6, 30.7],
+      [126.8, 31.75],
+      [128.4, 32.25],
+      [129.3, 32.5],
+      [129.72, 32.7],
     ],
   ];
   lanes.forEach((lane, laneIdx) => {
-    for (let i = 0; i < 8; i++) {
-      const offset = jitter(rand, 0.18);
-      const route = lane.map((p) => [p[0] + offset, p[1] + jitter(rand, 0.12)] as [number, number]);
+    for (let i = 0; i < 4; i++) {
+      const offset = (i % 2 === 0 ? 1 : -1) * (0.03 + rand() * 0.02);
+      const route = lane.map(([lng, lat], k) =>
+        k === 0 || k === lane.length - 1
+          ? ([lng, lat] as [number, number])
+          : ([lng + offset, lat - offset] as [number, number]),
+      );
+      const vessel = pick(VESSEL_TYPES);
       push({
         id: `V-M${laneIdx + 1}${i + 1}`,
         group: 'merchant',
         kind: 'ship',
         affiliation: 'neutral',
-        knots: 11 + Math.round(rand() * 9),
+        knots: vessel === 'Container' ? 16 + Math.round(rand() * 5) : 11 + Math.round(rand() * 4),
         altitude: 0,
         route,
+        phaseSec: Math.round(rand() * 40 * 3600),
         meta: {
-          mmsi: mmsi(targets.length),
-          callsign: `MRV${100 + i + laneIdx * 8}`,
-          vessel: VESSEL_TYPES[Math.floor(rand() * VESSEL_TYPES.length)],
-          lengthM: 180 + Math.round(rand() * 140),
+          ...ais(),
+          vessel,
+          lengthM: vessel === 'Container' ? 260 + Math.round(rand() * 110) : 160 + Math.round(rand() * 90),
         },
       });
     }
   });
 
-  // 渔船群：watch 区东南角两簇
+  // 渔船群：舟山渔场两簇拖网作业（拖速 3–5 节，短边往返）
+  const PORTS = ['DAI', 'PU', 'LING', 'SHENG'];
   for (let i = 0; i < 18; i++) {
-    const cluster = i < 10 ? [123.3, 30.9] : [124.6, 31.9];
-    const base: [number, number] = [cluster[0] + jitter(rand, 0.45), cluster[1] + jitter(rand, 0.35)];
+    const cluster = i < 10 ? [123.25, 30.6] : [124.5, 31.75];
+    const base: [number, number] = [cluster[0] + jitter(rand, 0.3), cluster[1] + jitter(rand, 0.3)];
     push({
       id: `V-F${i + 1}`,
       group: 'fisher',
       kind: 'ship',
       affiliation: 'neutral',
-      knots: 6 + Math.round(rand() * 5),
+      knots: 3 + Math.round(rand() * 2),
       altitude: 0,
-      route: [base, [base[0] + 0.18 + jitter(rand, 0.08), base[1] + 0.12], [base[0] - 0.05, base[1] + 0.2]],
+      route: [base, [base[0] + 0.09 + jitter(rand, 0.04), base[1] + 0.05], [base[0] - 0.03, base[1] + 0.1]],
+      phaseSec: Math.round(rand() * 8 * 3600),
       meta: {
-        mmsi: mmsi(targets.length),
-        callsign: `FV-${i + 1}`,
+        mmsi: `${pick(CHINA.mids)}${digits(6)}`,
+        flag: 'CN',
+        name: `ZHE${pick(PORTS)}YU${String(1000 + Math.floor(rand() * 89000)).padStart(5, '0')}`,
         vessel: 'Trawler',
-        lengthM: 45 + Math.round(rand() * 35),
+        lengthM: 38 + Math.round(rand() * 22),
       },
     });
   }
@@ -261,25 +360,49 @@ export const buildFleet = (seed = 20261018): SituationTarget[] => {
         [c[0] + 0.28, c[1] - 0.05],
         [c[0], c[1] - 0.25],
       ],
-      meta: { mmsi: mmsi(targets.length), callsign: `UNK-${i + 1}`, vessel: 'Trawler (dark)', lengthM: 58 },
+      // 暗船：关闭 AIS，只有雷达批号，没有 MMSI / 船名
+      meta: { callsign: `T-${4100 + i * 7}`, vessel: 'Trawler (AIS off)', lengthM: 55 + i * 4 },
     });
   }
 
-  // 不明直飞航空器：横穿 watch 区的高空航线
+  // 过境航班：真实城市对之间的航路（大致沿公开航路走向），巡航高度 FL320–FL370
+  const airways: [number, number][][] = [
+    [
+      [121.81, 31.14],
+      [123.2, 32.9],
+      [124.6, 35.2],
+      [126.0, 37.0],
+      [126.44, 37.45],
+    ], // 浦东 → 仁川
+    [
+      [121.81, 31.14],
+      [124.0, 31.6],
+      [127.0, 32.6],
+      [129.5, 33.4],
+    ], // 浦东 → 福冈
+    [
+      [120.09, 36.36],
+      [123.0, 36.8],
+      [126.3, 37.3],
+    ], // 胶东 → 仁川
+    [
+      [120.43, 30.23],
+      [123.5, 31.8],
+      [126.49, 33.51],
+    ], // 萧山 → 济州
+  ];
   for (let i = 0; i < 5; i++) {
-    const lat = 31.5 + i * 1.1;
+    const airline = pick(AIRLINES);
     push({
       id: `A-T${i + 1}`,
       group: 'transit',
       kind: 'aircraft',
       affiliation: 'unknown',
-      knots: 400 + Math.round(rand() * 70),
-      altitude: 8900 + Math.round(rand() * 1500),
-      route: [
-        [121.4 + jitter(rand, 0.3), lat],
-        [127.2 + jitter(rand, 0.3), lat + jitter(rand, 0.5)],
-      ],
-      meta: { flight: `TR${500 + i}`, airType: AIR_TYPES[Math.floor(rand() * AIR_TYPES.length)] },
+      knots: 430 + Math.round(rand() * 50),
+      altitude: (320 + 10 * Math.floor(rand() * 6)) * 30.48,
+      route: airways[i % airways.length],
+      phaseSec: Math.round(rand() * 3 * 3600),
+      meta: { flight: `${airline.icao}${100 + Math.floor(rand() * 8900)}`, airType: pick(airline.types) },
     });
   }
 
@@ -297,7 +420,7 @@ export const buildFleet = (seed = 20261018): SituationTarget[] => {
       [124.4, 33.6],
       [124.1, 32.8],
     ],
-    meta: { mmsi: mmsi(900), callsign: '—', vessel: 'Corvette', lengthM: 88 },
+    meta: { callsign: 'T-4177', vessel: 'Corvette (AIS off)', lengthM: 89 },
   });
   push({
     id: 'A-X1',
@@ -311,7 +434,7 @@ export const buildFleet = (seed = 20261018): SituationTarget[] => {
       [125.8, 34.2],
       [124.2, 32.9],
     ],
-    meta: { flight: 'UNK-77', airType: '—' },
+    meta: { flight: 'T-4180', airType: '—' },
   });
 
   return targets;

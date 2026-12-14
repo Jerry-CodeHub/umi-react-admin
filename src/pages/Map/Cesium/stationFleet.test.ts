@@ -1,50 +1,38 @@
+import { distanceKm } from '@/utils/MapCompute/geodesy';
 import { describe, expect, it } from 'vitest';
-import { buildStationFleet } from './stationFleet';
+import { buildStationFleet, huShare, huSide } from './stationFleet';
 
-describe('stationFleet', () => {
-  it('generates a deterministic fleet clamped to the China bbox', () => {
-    const a = buildStationFleet(8000);
-    const b = buildStationFleet(8000);
-    expect(a).toEqual(b);
-    expect(a).toHaveLength(8000);
-    a.forEach((station) => {
-      expect(station.lng).toBeGreaterThanOrEqual(73);
-      expect(station.lng).toBeLessThanOrEqual(135);
-      expect(station.lat).toBeGreaterThanOrEqual(18);
-      expect(station.lat).toBeLessThanOrEqual(54);
-      expect(station.region).toBeTruthy();
+describe('stationFleet（全国建成区站网）', () => {
+  const fleet = buildStationFleet();
+
+  it('is deterministic and stays inside mainland China', () => {
+    expect(buildStationFleet()).toEqual(fleet);
+    expect(fleet.length).toBeGreaterThan(4000);
+    fleet.forEach((s) => {
+      expect(s.lng).toBeGreaterThan(73);
+      expect(s.lng).toBeLessThan(135.1);
+      expect(s.lat).toBeGreaterThan(18);
+      expect(s.lat).toBeLessThan(53.6);
     });
   });
 
-  it('honors the requested count and spreads across many clusters', () => {
-    const fleet = buildStationFleet(500);
-    expect(fleet).toHaveLength(500);
-    expect(new Set(fleet.map((s) => s.region)).size).toBeGreaterThan(25);
+  it('classifies the Hu line sides correctly', () => {
+    expect(huSide(121.47, 31.23)).toBe('east'); // 上海
+    expect(huSide(113.26, 23.13)).toBe('east'); // 广州
+    expect(huSide(112.55, 37.87)).toBe('east'); // 太原
+    expect(huSide(103.83, 36.06)).toBe('west'); // 兰州
+    expect(huSide(87.62, 43.83)).toBe('west'); // 乌鲁木齐
+    expect(huSide(91.11, 29.65)).toBe('west'); // 拉萨
   });
 
-  it('allocates stations in proportion to cluster weight', () => {
-    const counts = new Map<string, number>();
-    buildStationFleet(8000).forEach((s) => counts.set(s.region, (counts.get(s.region) ?? 0) + 1));
-    const n = (region: string) => counts.get(region) ?? 0;
-    // 权重 8 > 6 > 3.4 > 0.5 > 0.3
-    expect(n('广东')).toBeGreaterThan(n('北京'));
-    expect(n('北京')).toBeGreaterThan(n('福建'));
-    expect(n('福建')).toBeGreaterThan(n('西藏'));
-    expect(n('西藏')).toBeGreaterThan(n('澳门'));
-    // 广东:西藏 = 8:0.5，配额四舍五入与补齐只带来个位数偏差
-    expect(n('广东') / n('西藏')).toBeGreaterThan(12);
-    expect(n('广东') / n('西藏')).toBeLessThan(20);
-    // 同权重的簇站数相当
-    expect(Math.abs(n('北京') - n('上海'))).toBeLessThanOrEqual(5);
-  });
-
-  it('handles tiny counts exactly and deterministically', () => {
-    expect(buildStationFleet(0)).toEqual([]);
-    [1, 2, 5, 20, 33].forEach((count) => {
-      const fleet = buildStationFleet(count);
-      expect(fleet).toHaveLength(count);
-      expect(buildStationFleet(count)).toEqual(fleet);
-      fleet.forEach((s) => expect(s.region).toBeTruthy());
-    });
+  it('reproduces the real east/west density gap instead of hand-tuned weights', () => {
+    const { eastRatio } = huShare(fleet);
+    // 胡焕庸线东南约 94% 人口；建成区站网应同样显著东倾
+    expect(eastRatio).toBeGreaterThan(0.85);
+    expect(eastRatio).toBeLessThan(0.99);
+    const near = (centre: [number, number], km: number) =>
+      fleet.filter((s) => distanceKm(centre, [s.lng, s.lat]) < km).length;
+    // 长三角远密于青藏高原腹地
+    expect(near([121.47, 31.23], 150)).toBeGreaterThan(near([91.11, 29.65], 150) * 10);
   });
 });

@@ -1,0 +1,55 @@
+/**
+ * 地图视图状态 ⇄ URL 查询串（借鉴 kepler.gl / uMap / OSM 官网的「地址即视图」）：
+ * 缩放、中心、状态筛选、底图、热力开关都写回地址栏，复制链接给同事看到的就是同一个画面。
+ * `focus` 永远排在第一位：设备页「在地图中定位」生成的就是 `?focus=DEV-…`，深链接与回归测试都按这个形状匹配。
+ */
+import type { DeviceStatus } from '@/services/types';
+
+export type Basemap = 'light' | 'dark' | 'osm';
+
+export interface MapViewState {
+  focus?: string;
+  status?: DeviceStatus;
+  zoom?: number;
+  center?: [number, number];
+  basemap?: Basemap;
+  heat?: boolean;
+}
+
+const STATUSES: readonly DeviceStatus[] = ['online', 'offline', 'fault'];
+const BASEMAPS: readonly Basemap[] = ['light', 'dark', 'osm'];
+
+const inRange = (value: number, min: number, max: number) => Number.isFinite(value) && value >= min && value <= max;
+
+export const parseViewState = (search: string): MapViewState => {
+  const params = new URLSearchParams(search);
+  const state: MapViewState = {};
+  const focus = params.get('focus')?.trim();
+  if (focus) state.focus = focus;
+  const status = params.get('status');
+  if (status && (STATUSES as readonly string[]).includes(status)) state.status = status as DeviceStatus;
+  const zoom = Number(params.get('z'));
+  if (params.has('z') && inRange(zoom, 2, 20)) state.zoom = zoom;
+  const [lng, lat] = (params.get('c') ?? '').split(',').map(Number);
+  if (inRange(lng, -180, 180) && inRange(lat, -85, 85)) state.center = [lng, lat];
+  const basemap = params.get('basemap');
+  if (basemap && (BASEMAPS as readonly string[]).includes(basemap)) state.basemap = basemap as Basemap;
+  if (params.get('heat') === '1') state.heat = true;
+  return state;
+};
+
+/**
+ * 只写和默认值不同的字段，地址栏保持短；中心取 4 位小数（约 10 米，足够复现视野，又不会长成一串）。
+ * `defaultBasemap` 随主题变化（浅色主题默认 light，暗色主题默认 dark），等于默认值时不写。
+ */
+export const serializeViewState = (state: MapViewState, defaultBasemap: Basemap) => {
+  const params = new URLSearchParams();
+  if (state.focus) params.set('focus', state.focus);
+  if (state.status) params.set('status', state.status);
+  if (state.zoom !== undefined) params.set('z', state.zoom.toFixed(2).replace(/\.?0+$/, ''));
+  if (state.center) params.set('c', state.center.map((v) => v.toFixed(4)).join(','));
+  if (state.basemap && state.basemap !== defaultBasemap) params.set('basemap', state.basemap);
+  if (state.heat) params.set('heat', '1');
+  const query = params.toString().replace(/%2C/g, ',');
+  return query ? `?${query}` : '';
+};

@@ -357,7 +357,9 @@ export default function Situation() {
           {selected.meta.callsign && (
             <MetaItem label={t('cesium.situation.meta.callsign')} value={selected.meta.callsign} />
           )}
+          {selected.meta.name && <MetaItem label={t('cesium.situation.meta.name')} value={selected.meta.name} mono />}
           {selected.meta.mmsi && <MetaItem label="MMSI" value={selected.meta.mmsi} />}
+          {selected.meta.flag && <MetaItem label={t('cesium.situation.meta.flag')} value={selected.meta.flag} />}
           {selected.meta.vessel && <MetaItem label={t('cesium.situation.meta.vessel')} value={selected.meta.vessel} />}
           {selected.meta.flight && <MetaItem label={t('cesium.situation.meta.flight')} value={selected.meta.flight} />}
           {selected.meta.airType && (

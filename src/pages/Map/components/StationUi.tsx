@@ -3,7 +3,7 @@ import { DEVICE_STATUS_CSS as STATUS_CSS } from '@/constants/semantic';
 import { useEnums } from '@/hooks/useEnums';
 import type { Device, DeviceStatus } from '@/services/types';
 import { fromNow } from '@/utils/format';
-import { Link, useIntl } from '@umijs/max';
+import { Link, useAccess, useIntl } from '@umijs/max';
 import { Alert, Badge, Card, Segmented, Space } from 'antd';
 
 export type StatusFilter = 'all' | DeviceStatus;
@@ -55,6 +55,8 @@ export const StationCard = ({ device }: { device: Device }) => {
   const intl = useIntl();
   const t = (id: string) => intl.formatMessage({ id });
   const enums = useEnums();
+  const access = useAccess();
+  const showAlarms = device.status !== 'online' && access.opsAlarmView;
   return (
     <div className="min-w-56 text-[13px] leading-6">
       <div className="mb-1 flex items-center justify-between gap-3 font-medium">
@@ -74,15 +76,20 @@ export const StationCard = ({ device }: { device: Device }) => {
       <div>
         {t('map.device.heartbeat')}: {fromNow(device.lastHeartbeatAt, intl.locale)}
       </div>
-      {/* 站点卡不是终点：故障 / 离线站最常见的下一步是看它的告警，其次是看设备档案 */}
-      <div className="mt-2 flex gap-3 border-t border-[var(--ant-color-split)] pt-2">
-        {device.status !== 'online' && (
-          <Link to={`/ops/alarms?keyword=${encodeURIComponent(device.name)}&unrecovered=1`}>
-            {t('map.device.alarms')}
-          </Link>
-        )}
-        <Link to={`/ops/devices?focus=${encodeURIComponent(device.id)}`}>{t('map.device.detail')}</Link>
-      </div>
+      {/* 站点卡不是终点：故障 / 离线站最常见的下一步是看它的告警，其次是看设备档案。
+          地图页不限权限，两个入口按目标页的权限显示，免得点进去是「无权访问」 */}
+      {(showAlarms || access.opsDeviceView) && (
+        <div className="mt-2 flex gap-3 border-t border-[var(--ant-color-split)] pt-2">
+          {showAlarms && (
+            <Link to={`/ops/alarms?keyword=${encodeURIComponent(device.name)}&unrecovered=1`}>
+              {t('map.device.alarms')}
+            </Link>
+          )}
+          {access.opsDeviceView && (
+            <Link to={`/ops/devices?focus=${encodeURIComponent(device.id)}`}>{t('map.device.detail')}</Link>
+          )}
+        </div>
+      )}
     </div>
   );
 };

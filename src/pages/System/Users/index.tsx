@@ -215,6 +215,8 @@ export default function Users() {
                     else
                       modal.confirm({
                         title: t('users.disableConfirm', { name: user.name }),
+                        // 与删除、批量停用一致：默认聚焦「取消」，误按回车不会把人停用
+                        autoFocusButton: 'cancel',
                         onOk: () => toggleStatus(user),
                       });
                   } else if (key === 'delete') {

@@ -102,6 +102,7 @@ export default function Roles() {
    * 离开页面同样会丢改动（方案 M3）：点顶栏、页签、浏览器后退时先确认。
    * history.block 在有拦截器时也会注册 beforeunload，刷新 / 关闭标签页由浏览器原生弹窗兜底。
    */
+  const [leaveConfirmed, setLeaveConfirmed] = useState(0);
   useEffect(() => {
     if (!dirty) return undefined;
     const unblock = history.block((transition) => {
@@ -115,11 +116,13 @@ export default function Roles() {
         onOk: () => {
           unblock();
           transition.retry();
+          // 只改 query 等仍停在本页的跳转：页面不卸载、dirty 不变，拦截器要重新挂上，否则之后再离开不会再问
+          setLeaveConfirmed((count) => count + 1);
         },
       });
     });
     return unblock;
-  }, [dirty, modal, t]);
+  }, [dirty, modal, t, leaveConfirmed]);
 
   const revert = () => {
     if (active) setChecked(active.permissions);

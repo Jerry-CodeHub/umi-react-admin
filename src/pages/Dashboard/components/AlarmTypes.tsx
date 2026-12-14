@@ -17,7 +17,7 @@ export default function AlarmTypes({ data, height }: { data: DashboardOverview['
   const typeColor = (type: keyof typeof ALARM_TYPE_COLOR) => {
     const name = ALARM_TYPE_COLOR[type];
     if (name === 'grey') return DEVICE_STATUS_CSS.offline;
-    const shade = ALARM_TYPE_SHADE[type];
+    const shade = ALARM_TYPE_SHADE[type]?.[chart.dark ? 'dark' : 'light'];
     return shade ? (chart.token[`${name}${shade}` as keyof typeof chart.token] as string) : chart.color(name);
   };
 

@@ -82,9 +82,11 @@ const EVENT_DOT_DARK: Record<EventType, string> = {
 /** 新建 / 编辑弹窗里的时间段；有 id 即编辑已有日程。全天日程的 end 沿用 FullCalendar 的开区间（结束日次日 0 点） */
 type Draft = { id?: string; start: string; end: string; allDay: boolean };
 
+// 存本地 0 点的 ISO（与种子数据、拖动改期一致）。此前存「2026-12-15」这种纯日期，接口按 UTC 0 点解析，
+// 在东八区等时区会落到前一天，日视图里刚建的全天日程查不出来
 const toAllDay = (start: dayjs.Dayjs, lastDay: dayjs.Dayjs) => ({
-  start: start.format('YYYY-MM-DD'),
-  end: lastDay.startOf('day').add(1, 'day').format('YYYY-MM-DD'),
+  start: start.startOf('day').toISOString(),
+  end: lastDay.startOf('day').add(1, 'day').toISOString(),
 });
 
 /** 「接下来」独立向前查询的天数 */
@@ -186,7 +188,11 @@ export default function Calendar() {
   const handleSelect = (info: DateSelectInfo) => {
     info.view.calendar.unselect();
     form.setFieldsValue({ title: '', type: 'inspection' });
-    setDraft({ start: info.startStr, end: info.endStr, allDay: info.allDay });
+    setDraft(
+      info.allDay
+        ? { allDay: true, ...toAllDay(dayjs(info.start), dayjs(info.end).subtract(1, 'day')) }
+        : { start: info.startStr, end: info.endStr, allDay: false },
+    );
   };
 
   /** 常驻的新建入口（审计 U03：手机上框选手势不易发现）：默认下一个整点起 1 小时 */
@@ -215,7 +221,7 @@ export default function Calendar() {
     if (!draft) return;
     const start = dayjs(draft.start);
     if (allDay) {
-      const last = draft.allDay ? dayjs(draft.end).subtract(1, 'day') : dayjs(draft.end).subtract(1, 'minute');
+      const last = draft.allDay ? dayjs(draft.end).subtract(1, 'day') : dayjs(draft.end).subtract(1, 'millisecond');
       setDraft({ ...draft, allDay: true, ...toAllDay(start, last.isBefore(start) ? start : last) });
     } else {
       const from = start.startOf('day').hour(9);
@@ -274,6 +280,7 @@ export default function Calendar() {
     api.gotoDate(event.start);
     const loaded = api.getEventById(event.id);
     if (loaded) {
+      pendingOpen.current = undefined;
       setViewing(loaded);
     } else {
       pendingOpen.current = event.id;
@@ -291,7 +298,11 @@ export default function Calendar() {
   };
 
   /** 点击日程先看详情（此前一点就弹「确认删除」，查看和删除混在一起） */
-  const handleClick = ({ event }: EventClickInfo) => setViewing(event);
+  const handleClick = ({ event }: EventClickInfo) => {
+    // 先点了「接下来」里还没加载的日程、又直接点了日历里的另一条：不再在下次加载时弹出前一条
+    pendingOpen.current = undefined;
+    setViewing(event);
+  };
 
   const handleDelete = async () => {
     if (!viewing) return;

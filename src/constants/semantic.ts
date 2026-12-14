@@ -27,10 +27,13 @@ export const ALARM_TYPE_COLOR: Record<AlarmType, PresetColor> = {
 };
 
 /**
- * 冷色只有蓝、青、紫、洋红四个色相够分，第五类「温度过高」用浅一档的极客蓝（色阶 3），
- * 与相邻扇区的「信号异常」蓝、「干扰超标」紫拉开明度差；未列出的类型用标准色阶 6
+ * 冷色只有蓝、青、紫、洋红四个色相够分，第五类「温度过高」用浅一档的极客蓝，
+ * 与相邻扇区的「信号异常」蓝、「干扰超标」紫拉开明度差；未列出的类型用标准色阶 6。
+ * 暗色主题的色板是反过来的（色阶越小越暗、越贴近背景），浅一档要取色阶 8，取 3 在深色底上几乎看不见
  */
-export const ALARM_TYPE_SHADE: Partial<Record<AlarmType, 3>> = { temperature: 3 };
+export const ALARM_TYPE_SHADE: Partial<Record<AlarmType, { light: 3; dark: 8 }>> = {
+  temperature: { light: 3, dark: 8 },
+};
 
 export const DEVICE_STATUS_COLOR: Record<DeviceStatus, PresetColor> = {
   online: 'green',

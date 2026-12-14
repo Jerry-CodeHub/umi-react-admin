@@ -8,6 +8,7 @@ import ErrorBoundary from '@/components/ErrorBoundary';
 import GroupNav from '@/components/GroupNav';
 import GuideTour from '@/components/GuideTour';
 import PageTransition from '@/components/PageTransition';
+import { InLayoutContext } from '@/constants/layoutContext';
 import { REPO_URL as REPO } from '@/constants/repo';
 import { syncColorScheme } from '@/hooks/useThemeMode';
 import RightContent from '@/layouts/RightContent';
@@ -193,15 +194,17 @@ export const layout: RunTimeLayoutConfig = (initialState) => {
     unAccessible: <AccessFallback />,
     footerRender: () => <BuildFooter />,
     childrenRender: (children) => (
-      <ErrorBoundary>
-        <MessageBridge />
-        <AuthGuard>
-          <GroupNav />
-          <PageTransition>{children}</PageTransition>
-          <GuideTour />
-          <CommandPalette />
-        </AuthGuard>
-      </ErrorBoundary>
+      <InLayoutContext.Provider value>
+        <ErrorBoundary>
+          <MessageBridge />
+          <AuthGuard>
+            <GroupNav />
+            <PageTransition>{children}</PageTransition>
+            <GuideTour />
+            <CommandPalette />
+          </AuthGuard>
+        </ErrorBoundary>
+      </InLayoutContext.Provider>
     ),
     // 更多 ProLayout 属性见：https://procomponents.ant.design/components/layout#prolayout
   };

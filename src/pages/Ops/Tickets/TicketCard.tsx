@@ -78,8 +78,9 @@ export default function TicketCard({ ticket, dragging }: { ticket: Ticket; dragg
       </div>
       <div className="mt-1 flex items-center justify-between text-xs">
         <Typography.Text type="secondary" className="text-xs">
-          {/* 已完成列按完成时间排序，卡片也显示完成时间，否则「16 天前」排在「9 小时前」上面看着像乱序 */}
-          {ticket.resolvedAt
+          {/* 已完成列按完成时间排序，卡片也显示完成时间，否则「16 天前」排在「9 小时前」上面看着像乱序。
+              只在已完成时显示：从已完成拖回处理中的工单还带着旧的 resolvedAt */}
+          {ticket.status === 'done' && ticket.resolvedAt
             ? intl.formatMessage({ id: 'tickets.resolvedAgo' }, { time: fromNow(ticket.resolvedAt, intl.locale) })
             : intl.formatMessage({ id: 'tickets.createdAgo' }, { time: fromNow(ticket.createdAt, intl.locale) })}
         </Typography.Text>

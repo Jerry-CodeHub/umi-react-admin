@@ -142,10 +142,11 @@ export default function Devices() {
   const table = useResponsiveTable();
   const location = useLocation();
   // 深链接（告警中心、地图站点卡 → 设备详情）：?focus=DEV-… 直接打开该设备的详情抽屉。
-  // 跟随 location.search：已在本页时再从别处跳来（只变 query）也要生效
+  // 跟随 location.search：已在本页时再从别处跳来（只变 query）也要生效；
+  // 浏览器后退到不带 focus 的地址时一并关掉抽屉，不留着上一台设备
   useEffect(() => {
     const focus = new URLSearchParams(location.search).get('focus');
-    if (focus) setViewing(focus);
+    setViewing(focus || undefined);
   }, [location.search]);
 
   const columns: ProColumns<Device>[] = [

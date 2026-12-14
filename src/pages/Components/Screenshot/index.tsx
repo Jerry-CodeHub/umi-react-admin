@@ -50,7 +50,8 @@ export default function Screenshot() {
   const { message } = App.useApp();
   const chart = useChartTheme();
   const captureRef = useRef<HTMLDivElement>(null);
-  const [image, setImage] = useState<string>();
+  // 图片与文件名在截图那一刻一起定下：之后卡片换了设备，保存的仍是这张图该有的名字
+  const [image, setImage] = useState<{ url: string; name: string }>();
   const [busy, setBusy] = useState(false);
   // 截图对象可选（E07：主线演示时选「演示 · 主线故障站」）；默认继承最近严重告警的设备
   const [deviceId, setDeviceId] = useState<string>();
@@ -71,7 +72,7 @@ export default function Screenshot() {
         scale: Math.min(window.devicePixelRatio || 1, 2),
         useCORS: true,
       });
-      return canvas.toDataURL('image/png');
+      return { url: canvas.toDataURL('image/png'), name: `${data?.alarm?.id ?? 'screenshot'}.png` };
     } catch {
       message.error(t('screenshot.failed'));
       return undefined;
@@ -80,16 +81,16 @@ export default function Screenshot() {
     }
   };
 
-  const save = (url: string) => {
+  const save = (shot: { url: string; name: string }) => {
     const link = document.createElement('a');
-    link.href = url;
-    link.download = `${data?.alarm?.id ?? 'screenshot'}.png`;
+    link.href = shot.url;
+    link.download = shot.name;
     link.click();
   };
 
   const download = async () => {
-    const url = await capture();
-    if (url) save(url);
+    const shot = await capture();
+    if (shot) save(shot);
   };
 
   const recent = data?.device?.recentAlarms ?? [];
@@ -225,7 +226,7 @@ export default function Screenshot() {
         onCancel={() => setImage(undefined)}
         destroyOnHidden
       >
-        {image && <Image src={image} alt={t('screenshot.previewTitle')} preview={false} />}
+        {image && <Image src={image.url} alt={t('screenshot.previewTitle')} preview={false} />}
       </Modal>
     </DemoPage>
   );

@@ -6,6 +6,13 @@ Maintained in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) forma
 
 ## [Unreleased]
 
+### Maps: real-geography demo data and redesigned interaction (2026-12-14)
+
+- **Demo data from real geography**: device sites sit in real built-up areas and towns (GeoNames CC BY 4.0, Natural Earth public domain; `scripts/build-map-data.mjs`); the Cesium GeoHash network covers 4,619 stations in 1,304 urban areas with the Hu Line drawn and its south-east share shown; the patrol follows the Yangtze between Anqing and Tongling; sea and air targets use land-checked lanes, MMSI prefixes that match their flags and real airline ICAO codes. `STORE_VERSION` is now 5, so the browser demo data rebuilds once
+- **OpenLayers page**: CARTO light / dark basemaps (OSM standard as an option and as fallback), status donut clusters, an anomaly-first station list with two-way hover, J / K to step through stations with issues and Esc to close, a pulsing ring on faults (static with reduced motion), a coverage ring with nearby-station counts, an issue-density heatmap, scale / coordinates / full screen, and the view (zoom, centre, filter, basemap, heatmap, selected station) kept in the URL with a "Copy view link" button
+- **Amap page**: the same station list, J / K stepping, scale and toolbar controls, and a low-saturation light style
+- Research, the 100 ideas and why these 10 were picked: [docs/map-benchmark.md](docs/map-benchmark.md)
+
 ### UX review round 3: benchmarked against top-tier admin products (2026-12-14)
 
 - **Shareable list views**: filters on Alarms, Devices, Users and Audit log are written to the URL (replace, not push), so refresh, shared links and Back restore the same view; back/forward and same-page links write the URL back into the form (`useUrlFilters`). Opening a device detail writes `?focus=` (push), so Back closes it and closing keeps the filters

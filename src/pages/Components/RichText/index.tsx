@@ -5,7 +5,7 @@ import { listEvents } from '@/services/events';
 import { getDashboardOverview } from '@/services/ops';
 import { EyeOutlined } from '@ant-design/icons';
 import { Editor } from '@tinymce/tinymce-react';
-import { useIntl } from '@umijs/max';
+import { useIntl, useModel } from '@umijs/max';
 import { Button, Card, Modal, Result, Skeleton, Typography } from 'antd';
 import dayjs from 'dayjs';
 import DOMPurify from 'dompurify';
@@ -22,16 +22,18 @@ const DAY = 86_400_000;
  * 改过之后把正文存进 sessionStorage（只在本标签页有效），刷新后优先恢复
  */
 const DRAFT_KEY = 'richText.editedDraft';
-const readSavedDraft = () => {
+/** 草稿按账号分开存：同一标签页里退出、换账号登录后，不会恢复出上一个账号写的内容 */
+const draftKey = (account: string) => `${DRAFT_KEY}:${account}`;
+const readSavedDraft = (account: string) => {
   try {
-    return sessionStorage.getItem(DRAFT_KEY) ?? undefined;
+    return sessionStorage.getItem(draftKey(account)) ?? undefined;
   } catch {
     return undefined;
   }
 };
-const saveDraft = (content: string) => {
+const saveDraft = (account: string, content: string) => {
   try {
-    sessionStorage.setItem(DRAFT_KEY, content);
+    sessionStorage.setItem(draftKey(account), content);
   } catch {
     // 存储不可用（隐私模式、配额满）时只是少了刷新后的恢复，不影响编辑
   }
@@ -60,12 +62,14 @@ export default function RichText() {
   const editorRef = useRef<TinyMCEEditor | null>(null);
   const [preview, setPreview] = useState('');
   const { data, error, loading, reload } = useApi(loadDraft);
+  const { initialState } = useModel('@@initialState');
+  const account = initialState?.email ?? '';
 
   // 皮肤、界面语言只能在初始化时指定：切换主题或语言时按 key 重建编辑器。重建前（本次渲染、旧编辑器尚未卸载）
   // 直接从旧实例取最新内容作为新编辑器的初始值——不依赖 change/keyup 事件是否已触发。
   // 切语言且用户还没改过：按新语言重新生成初稿（否则英文界面里是一份中文周报）。
   // 语言切换实际会整页刷新，改过的内容靠 sessionStorage 里的副本恢复（见 DRAFT_KEY）
-  const [savedDraft] = useState(readSavedDraft);
+  const [savedDraft] = useState(() => readSavedDraft(account));
   const draftRef = useRef<string | undefined>(savedDraft);
   const editedRef = useRef(savedDraft !== undefined);
   const editorKey = `${dark ? 'dark' : 'light'}-${intl.locale}`;
@@ -115,7 +119,7 @@ export default function RichText() {
             }
           />
         ) : (
-          <Skeleton active loading={!draftRef.current} paragraph={{ rows: 12 }}>
+          <Skeleton active loading={draftRef.current === undefined} paragraph={{ rows: 12 }}>
             <Editor
               key={editorKey}
               licenseKey="gpl"
@@ -124,7 +128,7 @@ export default function RichText() {
               onEditorChange={(content, editor) => {
                 if (!editedRef.current && !editor.isDirty()) return;
                 editedRef.current = true;
-                saveDraft(content);
+                saveDraft(account, content);
               }}
               initialValue={draftRef.current}
               init={{

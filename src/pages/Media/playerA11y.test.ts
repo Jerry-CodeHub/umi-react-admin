@@ -24,6 +24,7 @@ const setup = () => {
     cssfullscreen: false,
     currentTime: 30,
     duration: 125,
+    focus: vi.fn(),
     on: vi.fn((name: string, handler: () => void) => handlers.set(name, handler)),
     off: vi.fn((name: string) => handlers.delete(name)),
   };
@@ -78,6 +79,30 @@ describe('播放器无障碍', () => {
     expect(player.currentTime).toBe(0);
     progress.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
     expect(player.currentTime).toBeCloseTo(124.9);
+  });
+
+  it('时长未知（元数据没加载完）时方向键不定位，不写入负数时间', () => {
+    const { root, player } = setup();
+    player.duration = 0;
+    player.currentTime = 0;
+    const progress = root.querySelector<HTMLElement>('.xgplayer-progress')!;
+    progress.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    expect(player.currentTime).toBe(0);
+    progress.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(player.currentTime).toBe(0);
+  });
+
+  it('焦点在控件上时控制栏不自动隐藏，焦点离开播放器后恢复', () => {
+    const { root, player } = setup();
+    const play = root.querySelector<HTMLElement>('.xgplayer-play')!;
+    const progress = root.querySelector<HTMLElement>('.xgplayer-progress')!;
+    play.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    expect(player.focus).toHaveBeenLastCalledWith({ autoHide: false });
+    // 在播放器内部换焦点：不恢复自动隐藏
+    play.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: progress }));
+    expect(player.focus).toHaveBeenCalledTimes(1);
+    progress.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: document.body }));
+    expect(player.focus).toHaveBeenLastCalledWith();
   });
 
   it('清理时解绑事件', () => {

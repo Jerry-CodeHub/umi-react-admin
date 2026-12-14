@@ -24,6 +24,12 @@ Maintained in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) forma
 - **Shaped loading skeletons**: route loading now matches the target page (list: filter card + rows + pagination; dashboard: KPI cards + charts; map: full canvas)
 - **Table density** is remembered per list page
 - **Fix: Reset kept filters from a shared link**: list pages opened from a URL with filters (for example `/ops/alarms?level=critical`) used those values as the form's initial values, so Reset and "Clear filters" restored them and the URL never cleared. Managed fields are now emptied explicitly
+- **Fix: review follow-ups on round 3** (CodeRabbit):
+  - Back/Forward between list filters re-queries even when an unsubmitted draft in the form happens to match the destination URL; the guard now compares with the last submitted filters
+  - Alarms: searching with "Unrecovered only" left at its default now writes the switch into the URL, so a refresh keeps the same switch and rows
+  - Roles: confirming "Leave" on browser Back no longer reopens the dialog; the guard re-arms only after the navigation has happened
+  - Rich text: an emptied draft no longer leaves the editor stuck on the loading skeleton, and saved drafts are kept per account
+  - Media: arrow keys on the progress bar do nothing until the duration is known; video controls stay visible while one of them has keyboard focus
 
 ### Static assets from a CDN on GitHub Pages (2026-12-12)
 

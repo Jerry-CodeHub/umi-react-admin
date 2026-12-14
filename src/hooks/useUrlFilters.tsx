@@ -69,6 +69,8 @@ type Options = {
   visibleFields?: number;
   /** 查询表单里的实际字段顺序（时间范围夹在中间时传入），用于判断哪些条件在收起时看不见 */
   fieldOrder?: string[];
+  /** 每次把筛选写进地址后调用：页面可借此同步自己管的参数（如告警的 ?unrecovered=） */
+  onWrite?: () => void;
 };
 
 /**
@@ -79,18 +81,23 @@ type Options = {
  * 没用 ProForm 自带的 syncToUrl：它不认时间范围（数组会被写成逗号串、回读不成日期），
  * 且会把地址里所有参数都灌回表单
  */
-export const useUrlFilters = ({ keys, rangeKeys = [], visibleFields = 2, fieldOrder }: Options) => {
+export const useUrlFilters = ({ keys, rangeKeys = [], visibleFields = 2, fieldOrder, onWrite }: Options) => {
   const formRef = useRef<ProFormInstance>(undefined);
   const managed = [...keys, ...rangeKeys];
   const [initialValues] = useState(() => parseFilters(history.location.search, keys, rangeKeys));
   const [activeCount, setActiveCount] = useState(() => Object.keys(initialValues).length);
+  // 表格最近一次真正查询所用的条件。反向同步拿地址和它比，而不是和表单比：表单里可能有没提交的草稿，
+  // 草稿恰好等于目标地址时若跳过查询，表格会停在旧结果上
+  const submittedRef = useRef(JSON.stringify(serializeFilters(initialValues, keys, rangeKeys)));
 
   const write = (values: Values) => {
     const filters = serializeFilters(values, keys, rangeKeys);
+    submittedRef.current = JSON.stringify(filters);
     setActiveCount(Object.keys(filters).length);
     const { search } = history.location;
     const next = mergeSearch(search, filters, managed);
     if (next !== search) replaceSearch(next);
+    onWrite?.();
   };
 
   // 表单的 initialValues 是进页时地址里的条件，resetFields 会退回它们而不是清空：
@@ -99,7 +106,7 @@ export const useUrlFilters = ({ keys, rangeKeys = [], visibleFields = 2, fieldOr
     formRef.current?.setFieldsValue(Object.fromEntries(managed.map((key) => [key, undefined])));
 
   // 反向同步：地址变了而页面没重挂载（浏览器前进后退、站内带参数跳到当前页，如告警编号深链）时，
-  // 把地址里的条件灌回表单并重新查询。自己 write 出去的地址与表单一致，比较后不会再触发
+  // 把地址里的条件灌回表单并重新查询。自己 write 出去的地址与上次查询条件一致，比较后不会再触发
   const { search } = useLocation();
   const firstRun = useRef(true);
   useEffect(() => {
@@ -110,10 +117,7 @@ export const useUrlFilters = ({ keys, rangeKeys = [], visibleFields = 2, fieldOr
     const form = formRef.current;
     if (!form) return;
     const fromUrl = parseFilters(search, keys, rangeKeys);
-    const same =
-      JSON.stringify(serializeFilters(fromUrl, keys, rangeKeys)) ===
-      JSON.stringify(serializeFilters(form.getFieldsValue?.() ?? {}, keys, rangeKeys));
-    if (same) return;
+    if (JSON.stringify(serializeFilters(fromUrl, keys, rangeKeys)) === submittedRef.current) return;
     blankManaged();
     form.setFieldsValue(fromUrl);
     form.submit();

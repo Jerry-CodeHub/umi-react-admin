@@ -88,7 +88,9 @@ export const enhancePlayerA11y = (player: Player, root: HTMLElement, t: Translat
       return;
     }
     if (target.matches('.xgplayer-progress')) {
-      const duration = Number.isFinite(player.duration) ? player.duration : 0;
+      const { duration } = player;
+      // 元数据没加载完（时长为 0 / NaN）时不处理定位：否则 ← 会写入负数时间，→ 会越过报告的最大值
+      if (!Number.isFinite(duration) || duration <= 0) return;
       const next = {
         ArrowLeft: player.currentTime - SEEK_STEP,
         ArrowDown: player.currentTime - SEEK_STEP,
@@ -100,7 +102,7 @@ export const enhancePlayerA11y = (player: Player, root: HTMLElement, t: Translat
       if (next === undefined) return;
       event.preventDefault();
       event.stopPropagation();
-      player.currentTime = Math.min(Math.max(0, next), duration || next);
+      player.currentTime = Math.min(Math.max(0, next), duration);
       apply();
     }
   };
@@ -116,11 +118,23 @@ export const enhancePlayerA11y = (player: Player, root: HTMLElement, t: Translat
     'fullscreen_change',
     'cssFullscreen_change',
   ];
+  // 键盘焦点在控件上时控制栏不自动隐藏：xgplayer 播放中 3 秒无操作会把控制栏设为 visibility: hidden，
+  // 聚焦中的进度条随之从 Tab 顺序里消失。焦点离开播放器后恢复自动隐藏
+  const onFocusIn = () => player.focus({ autoHide: false });
+  const onFocusOut = (event: FocusEvent) => {
+    if (event.relatedTarget instanceof Node && root.contains(event.relatedTarget)) return;
+    player.focus();
+  };
+
   events.forEach((name) => player.on(name, apply));
   root.addEventListener('keydown', onKeyDown, true);
+  root.addEventListener('focusin', onFocusIn);
+  root.addEventListener('focusout', onFocusOut);
   apply();
   return () => {
     events.forEach((name) => player.off(name, apply));
     root.removeEventListener('keydown', onKeyDown, true);
+    root.removeEventListener('focusin', onFocusIn);
+    root.removeEventListener('focusout', onFocusOut);
   };
 };

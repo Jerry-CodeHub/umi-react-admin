@@ -34,11 +34,22 @@ export default function Alarms() {
   const { message, modal } = App.useApp();
   const access = useAccess();
   const actionRef = useRef<ActionType>(undefined);
+  const activeOnlyRef = useRef(true);
   // 筛选条件进地址栏：刷新、分享链接、从设备详情后退都回到同一视图（对标 GitHub Issues / Linear 的可分享视图）
   const filters = useUrlFilters({
     keys: ['keyword', 'level', 'type', 'region', 'status'],
     rangeKeys: ['occurredAt'],
     fieldOrder: ['keyword', 'level', 'type', 'region', 'occurredAt', 'status'],
+    // 「只看未恢复」没写进地址时按有无编号推断默认值。查询后若开关与推断不符（如默认开着时搜了编号），
+    // 把实际值写进地址，否则刷新后开关会自己变、结果跟着变
+    onWrite: () => {
+      const query = new URLSearchParams(history.location.search);
+      const implicit = !query.get('keyword');
+      const value: Record<string, string> =
+        activeOnlyRef.current === implicit ? {} : { unrecovered: activeOnlyRef.current ? '1' : '0' };
+      const next = mergeSearch(history.location.search, value, ['unrecovered']);
+      if (next !== history.location.search) replaceSearch(next);
+    },
   });
   // 深链接可带初始筛选（工作台动态 / 演示脚本跳转）：?keyword=ALM-…&unrecovered=1。
   // 地址里的筛选由 useUrlFilters 统一回填（含同路由只变 query 的跳转），这里不再单独轮询表单
@@ -50,6 +61,7 @@ export default function Alarms() {
     if (explicit === '1' || explicit === '0') return explicit === '1';
     return !query.get('keyword');
   });
+  activeOnlyRef.current = activeOnly;
   const canHandle = access.permission('ops.alarm.handle');
   // 地址里的 ?unrecovered= 变了（切换已保存视图、浏览器前进后退）时开关跟着变，表格按新的参数重新查询
   const { search } = useLocation();

@@ -32,6 +32,8 @@ const session = vi.hoisted(() => ({ roleKey: 'admin', held: undefined as Set<str
 const nav = vi.hoisted(() => ({
   blockers: [] as ((transition: { retry: () => void }) => void)[],
   unblock: vi.fn(),
+  /** history.listen 的订阅者：模拟跳转真正生效（浏览器后退的 popstate 是异步到达的） */
+  listeners: [] as (() => void)[],
 }));
 vi.mock('@umijs/max', () => ({
   history: {
@@ -40,6 +42,12 @@ vi.mock('@umijs/max', () => ({
       return () => {
         nav.unblock();
         nav.blockers = nav.blockers.filter((item) => item !== blocker);
+      };
+    },
+    listen: (listener: () => void) => {
+      nav.listeners.push(listener);
+      return () => {
+        nav.listeners = nav.listeners.filter((item) => item !== listener);
       };
     },
   },
@@ -124,6 +132,7 @@ beforeEach(() => {
   modal.confirm.mockReset();
   api.reload.mockReset();
   nav.blockers = [];
+  nav.listeners = [];
   nav.unblock.mockReset();
   session.roleKey = 'admin';
   session.held = undefined;
@@ -243,6 +252,13 @@ describe('Roles unsaved-change guard', () => {
       modal.confirm.mock.calls[0]![0].onOk();
     });
     expect(retry).toHaveBeenCalledTimes(1);
+    // 重试的跳转生效前不能重新拦截：浏览器后退的重试是异步 popstate，提前挂上会再弹一次确认框
+    expect(nav.blockers).toHaveLength(0);
+
+    // 跳转生效后页面仍在（如只改了查询串）：拦截器重新挂上，之后再离开还会问
+    await act(async () => [...nav.listeners].forEach((listener) => listener()));
+    expect(nav.listeners).toHaveLength(0);
+    expect(nav.blockers).toHaveLength(1);
     harness.unmount();
     expect(nav.blockers).toHaveLength(0);
   });

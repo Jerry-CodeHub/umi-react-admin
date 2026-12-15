@@ -52,12 +52,22 @@ test('Cesium 远景夜间灯光（NASA GIBS）真实加载且可跨域读作纹�
   });
   // GeoHash 定妆镜头在 5600 km：完全是夜景层
   await navigate(page, '/map/cesium/geohash');
-  await expect
-    .poll(() => tiles.filter((status) => status === 200).length, {
-      timeout: 30_000,
-      message: `GIBS 网络记录：${log.slice(0, 12).join(' | ') || '没有任何请求'}`,
-    })
-    .toBeGreaterThan(0);
+  let nightState: string | null = null;
+  try {
+    await expect
+      .poll(
+        async () => {
+          nightState = await page.locator('[data-cesium-night]').first().getAttribute('data-cesium-night');
+          return tiles.filter((status) => status === 200).length;
+        },
+        { timeout: 30_000 },
+      )
+      .toBeGreaterThan(0);
+  } catch {
+    throw new Error(
+      `GIBS 无成功瓦片。网络记录：${log.slice(0, 12).join(' | ') || '没有任何请求'}；夜景层（透明度@高度/层数）：${nightState}`,
+    );
+  }
   // WebGL 纹理需要 CORS：在页面里以 cors 模式取一块瓦片，被 CSP 或跨域拦下都会失败
   const corsOk = await page.evaluate(async () => {
     try {

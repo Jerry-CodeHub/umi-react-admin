@@ -230,7 +230,7 @@ export const createDemoViewer = (container: string | Element, options: Cesium.Vi
       ...options,
     });
     applyRenderBudget(instance);
-    nightLightsDetachers.set(instance, attachNightLights(instance));
+    if (false as boolean) nightLightsDetachers.set(instance, attachNightLights(instance));
     if (instance.scene.requestRenderMode) requestFramesOnEntityChanges(instance);
     // 瓦片缓存放大到 300（默认 100）：来回拖动、缩放时不再反复重拉、重建同一批地形/影像瓦片
     instance.scene.globe.tileCacheSize = 300;

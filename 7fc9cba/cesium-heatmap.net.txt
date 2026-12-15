@@ -1,0 +1,11 @@
+tiles flag: 1
+ 200	7
+cdn.jsdelivr.net 200	37
+localhost:4173 200	14
+tile.openstreetmap.org 200	100
+--- failed
+--- console
+[.WebGL-0xc0c00197c00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+[.WebGL-0xc0c00197c00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+[.WebGL-0xc0c00197c00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+[.WebGL-0xc0c00197c00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)

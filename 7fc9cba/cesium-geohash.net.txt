@@ -1,0 +1,12 @@
+tiles flag: 1
+ 200	7
+cdn.jsdelivr.net 200	37
+gibs.earthdata.nasa.gov 200	70
+localhost:4173 200	13
+tile.openstreetmap.org 200	71
+--- failed
+--- console
+[.WebGL-0xe8403a14600]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+[.WebGL-0xe8403a14600]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+[.WebGL-0xe8403a14600]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+[.WebGL-0xe8403a14600]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)

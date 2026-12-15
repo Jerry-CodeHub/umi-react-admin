@@ -7,7 +7,11 @@
   （NOAA 元数据 InPort 73064 列出的下载地址，原始约 1 分钟一个点）；取不到时退回 NOAA PMEL 的 ERDDAP 服务 AIS2024_AIS。实测 ERDDAP 那份是抽稀过的
   （2024-06-12 三小时港区只有 37 艘各 1 个点），画不出航迹，所以只作兜底，并在 manifest 里标出。
 
-产物写到 --out 目录：cells_us_grid.csv.gz、cells_la.csv.gz、ais_lalb.csv.gz、manifest.json。
+- 路测路线（ODbL，© OpenStreetMap 贡献者）：OSRM 公开演示服务按 OSM 道路算出的驾车路线，
+  洛杉矶港世界邮轮中心 → I-110 港湾高速 → 洛杉矶市中心，带逐段距离、用时和路名；主服务取不到时换 FOSSGIS 的 OSRM。
+
+产物写到 --out 目录：cells_us_grid.csv.gz、cells_la.csv.gz、ais_lalb.csv.gz、route_i110.json.gz、manifest.json。
+--only 只重取一项时，其余文件保持目录里原有的那份，manifest 在原有基础上更新。
 用法：python -I scripts/map-data/fetch_raw.py --out <目录>
 """
 
@@ -40,6 +44,12 @@ ERDDAP = 'https://data.pmel.noaa.gov/pmel/erddap/tabledap/AIS2024_AIS.csv0'
 AIS_COLUMNS = [
     'MMSI', 'time', 'Lat', 'Lon', 'SOG', 'COG', 'Heading', 'VesselName', 'IMO', 'CallSign',
     'VesselType', 'Status', 'Length', 'Width', 'Draft', 'Cargo', 'TransceiverClass',
+]
+# 起点：圣佩德罗 Harbor Blvd 世界邮轮中心；终点：市中心 Figueroa St / 11th St
+ROUTE_POINTS = [(-118.2775, 33.7475), (-118.2673, 34.0430)]
+OSRM_HOSTS = [
+    'https://router.project-osrm.org/route/v1/driving/',
+    'https://routing.openstreetmap.de/routed-car/route/v1/driving/',
 ]
 UA = {'User-Agent': 'umi-react-admin-map-data/1.0'}
 
@@ -187,21 +197,65 @@ def ais(con, work, out, manifest):
     os.remove(path)
 
 
+def route(out, manifest):
+    coords = ';'.join(f'{lon},{lat}' for lon, lat in ROUTE_POINTS)
+    query = '?overview=full&geometries=geojson&steps=true&annotations=distance,duration,speed'
+    errors = []
+    for host in OSRM_HOSTS:
+        url = host + coords + query
+        try:
+            req = urllib.request.Request(url, headers=UA)
+            with urllib.request.urlopen(req, timeout=120) as res:
+                body = res.read()
+            data = json.loads(body)
+            if data.get('code') != 'Ok':
+                raise ValueError(data.get('code'))
+            break
+        except Exception as err:  # 换下一个 OSRM 服务
+            errors.append(f'{host}: {err!r}'[:300])
+    else:
+        manifest['route_errors'] = errors
+        raise RuntimeError('no OSRM host answered')
+    r = data['routes'][0]
+    names = []
+    for leg in r['legs']:
+        for step in leg['steps']:
+            label = step.get('ref') or step.get('name') or ''
+            if label and (not names or names[-1] != label):
+                names.append(label)
+    manifest['route_source'] = {
+        'url': url, 'bytes': len(body), 'sha256': hashlib.sha256(body).hexdigest(),
+        'distance_m': r['distance'], 'duration_s': r['duration'], 'roads': names,
+        'points': len(r['geometry']['coordinates']), 'data_version': data.get('data_version'),
+    }
+    if errors:
+        manifest['route_errors'] = errors
+    with gzip.open(os.path.join(out, 'route_i110.json.gz'), 'wb', compresslevel=9) as g:
+        g.write(body)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--out', required=True)
-    parser.add_argument('--only', choices=['cells', 'ais'])
+    parser.add_argument('--only', choices=['cells', 'ais', 'route'])
     args = parser.parse_args()
     out = os.path.abspath(args.out)
     work = os.path.join(out, '.work')
     os.makedirs(work, exist_ok=True)
-    manifest = {'fetched_at': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+    old = os.path.join(out, 'manifest.json')
+    manifest = {}
+    if args.only and os.path.exists(old):
+        with open(old) as f:
+            manifest = json.load(f)
+    manifest |= {'fetched_at': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
                 'la_bbox': LA_BBOX, 'port_bbox': PORT_BBOX, 'ais_window': [AIS_START, AIS_END]}
     con = duckdb.connect()
     if args.only in (None, 'cells'):
         cells(con, work, out, manifest)
     if args.only in (None, 'ais'):
         ais(con, work, out, manifest)
+    if args.only in (None, 'route'):
+        route(out, manifest)
     shutil.rmtree(work)
     with open(os.path.join(out, 'manifest.json'), 'w') as f:
         json.dump(manifest, f, indent=2)

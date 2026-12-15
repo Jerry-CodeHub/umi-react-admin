@@ -39,6 +39,10 @@ test('Cesium 远景夜间灯光（NASA GIBS）真实加载且可跨域读作纹�
   await signIn(page);
   const tiles: number[] = [];
   const log: string[] = [];
+  const consoleLines: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error' || message.type() === 'warning') consoleLines.push(message.text().slice(0, 200));
+  });
   page.on('request', (request) => {
     if (request.url().includes('gibs.earthdata.nasa.gov')) log.push(`req ${request.url().slice(-24)}`);
   });
@@ -79,6 +83,11 @@ test('Cesium 远景夜间灯光（NASA GIBS）真实加载且可跨域读作纹�
       const C = (window as unknown as { Cesium?: Record<string, any> }).Cesium;
       if (!layer) return 'no layer';
       const out: Record<string, unknown> = {
+        errorPanel: (document.querySelector('.cesium-widget-errorPanel')?.textContent ?? 'none').slice(0, 300),
+        frame: host.__viewer?.scene?.frameState?.frameNumber,
+        useDefaultRenderLoop: host.__viewer?.useDefaultRenderLoop,
+        canvas: `${host.__viewer?.scene?.canvas?.width}x${host.__viewer?.scene?.canvas?.height}`,
+        resolutionScale: host.__viewer?.resolutionScale,
         ready: layer.ready,
         show: layer.show,
         alpha: layer.alpha,
@@ -138,7 +147,7 @@ test('Cesium 远景夜间灯光（NASA GIBS）真实加载且可跨域读作纹�
     });
     /* eslint-enable @typescript-eslint/no-explicit-any */
     throw new Error(
-      `态势页对照：新增记录 ${log.length - before} 条（${log.slice(before, before + 6).join(' | ')}），夜景层 ${situationState}，探针 ${probe}，探针后记录 ${log.slice(before).slice(-4).join(' | ')}。` +
+      `态势页对照：新增记录 ${log.length - before} 条（${log.slice(before, before + 6).join(' | ')}），夜景层 ${situationState}，探针 ${probe}，探针后记录 ${log.slice(before).slice(-4).join(' | ')}。控制台：${consoleLines.slice(0, 8).join(' || ')}。` +
         `GIBS 无成功瓦片。网络记录：${log.slice(0, 12).join(' | ') || '没有任何请求'}；夜景层（透明度@高度/层数）：${nightState}`,
     );
   }

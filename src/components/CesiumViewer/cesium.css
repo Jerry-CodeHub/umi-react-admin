@@ -234,6 +234,13 @@
   overflow: hidden;
 }
 
+/* 窄屏时坐标读数先省略号截断，经纬网开关始终保持原宽可点 */
+.scene-statusbar-cursor > .scene-readout:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .scene-readout-key {
   margin-right: 5px;
   color: var(--scene-dim);
@@ -282,6 +289,7 @@
 }
 
 .scene-grid-toggle {
+  flex-shrink: 0;
   width: 20px;
   height: 20px;
   padding: 0;

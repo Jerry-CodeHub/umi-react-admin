@@ -36,7 +36,7 @@ const NICE_STEPS = [1, 2, 5];
 
 /**
  * 比例尺：给定每像素米数与最大像素宽度，取 1/2/5×10ⁿ 的「整」距离，
- * 返回其像素宽度与标签（< 1 km 用 m）。米/像素非法时返回 undefined（例如视线没落在地球上）。
+ * 返回其像素宽度与标签（≥ 1 km 用 km，< 1 m 用 cm）。米/像素非法时返回 undefined（例如视线没落在地球上）。
  */
 export const niceScale = (metersPerPixel: number, maxWidthPx = 96) => {
   if (!Number.isFinite(metersPerPixel) || metersPerPixel <= 0) return undefined;
@@ -47,6 +47,10 @@ export const niceScale = (metersPerPixel: number, maxWidthPx = 96) => {
     if (step * magnitude <= maxMeters) meters = step * magnitude;
   }
   const px = meters / metersPerPixel;
-  const label = meters >= 1000 ? `${groupThousands(meters / 1000)} km` : `${groupThousands(meters)} m`;
+  let label: string;
+  if (meters >= 1000) label = `${groupThousands(meters / 1000)} km`;
+  else if (meters >= 1) label = `${groupThousands(meters)} m`;
+  // 贴地近看（Cesium 默认最近 1 m）时比例尺不足 1 m：改用 cm，避免 0.2 m 被四舍五入成「0 m」
+  else label = `${Number((meters * 100).toPrecision(3))} cm`;
   return { meters, px, label };
 };

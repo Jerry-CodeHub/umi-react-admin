@@ -34,6 +34,8 @@ describe('scene status bar readouts', () => {
     expect(niceScale(1000, 96)).toEqual({ meters: 50_000, px: 50, label: '50 km' });
     expect(niceScale(2, 96)).toEqual({ meters: 100, px: 50, label: '100 m' });
     expect(niceScale(15, 96)?.label).toBe('1 km');
+    expect(niceScale(0.005, 88)?.label).toBe('20 cm');
+    expect(niceScale(0.006, 96)?.label).toBe('50 cm');
     expect(niceScale(Number.NaN)).toBeUndefined();
     expect(niceScale(0)).toBeUndefined();
   });

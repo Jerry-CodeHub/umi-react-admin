@@ -32,8 +32,11 @@ const resetNorth = (viewer: Cesium.Viewer) => {
   const ray = camera.getPickRay(center);
   const target = ray && scene.globe.pick(ray, scene);
   if (!target || scene.mode !== Cesium.SceneMode.SCENE3D) {
+    // 2D / 哥伦布视图下 positionWC 是投影坐标而不是 ECEF，直接交给 flyTo 会被再投影一次、飞错地方；
+    // 用地理坐标重建目的地，原地只把航向转回 0
+    const here = camera.positionCartographic;
     camera.flyTo({
-      destination: camera.positionWC.clone(),
+      destination: Cesium.Cartesian3.fromRadians(here.longitude, here.latitude, here.height),
       orientation: { heading: 0, pitch: camera.pitch, roll: 0 },
       duration: 0.6,
     });

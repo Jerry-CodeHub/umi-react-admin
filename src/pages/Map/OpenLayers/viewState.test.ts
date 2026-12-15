@@ -22,13 +22,11 @@ describe('viewState', () => {
     expect(roundShareCenter([116.287123, 39.857945])).toEqual([116.29, 39.86]);
   });
 
-  it('carries a selected-station view as an offset from the station, never as a position', () => {
-    const query = serializeViewState({ focus: 'DEV-SCN-01', zoom: 12, offset: [0.01234, -0.005] }, 'light');
-    expect(query).toBe('?focus=DEV-SCN-01&z=12&o=0.0123,-0.0050');
-    expect(parseViewState(query)).toEqual({ focus: 'DEV-SCN-01', zoom: 12, offset: [0.0123, -0.005] });
-    expect(serializeViewState({ offset: [0.1, 0.1] }, 'light')).toBe('');
-    expect(parseViewState('?o=0.1,0.1')).toEqual({});
-    expect(parseViewState('?focus=DEV-1&o=50,0')).toEqual({ focus: 'DEV-1' });
+  it('never carries a position or offset for a selected station', () => {
+    const query = serializeViewState({ focus: 'DEV-SCN-01', zoom: 12 }, 'light');
+    expect(query).toBe('?focus=DEV-SCN-01&z=12');
+    // 旧链接里的 o 参数被忽略，不再参与还原
+    expect(parseViewState('?focus=DEV-SCN-01&z=12&o=0.0123,-0.005')).toEqual({ focus: 'DEV-SCN-01', zoom: 12 });
   });
 
   it('omits defaults so the address stays short', () => {

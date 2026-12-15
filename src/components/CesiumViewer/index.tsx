@@ -363,6 +363,20 @@ export const useCesiumViewer = ({
     const resizeObserver =
       typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => applyRenderBudget(instance));
     resizeObserver?.observe(stageEl);
+    // 窗口拖到另一块屏（DPR 变了而 CSS 尺寸没变）ResizeObserver 不触发：监听当前 DPR 的媒体查询，
+    // 变化后重算并换成新 DPR 的查询
+    let dprQuery: MediaQueryList | undefined;
+    const budgeted = instance;
+    function onDprChange() {
+      applyRenderBudget(budgeted);
+      dprQuery?.removeEventListener?.('change', onDprChange);
+      dprQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+      dprQuery.addEventListener?.('change', onDprChange);
+    }
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      dprQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+      dprQuery.addEventListener?.('change', onDprChange);
+    }
     /* 底图链路（状态机）：
      * - ion（有 token + 安全上下文）：失败 3 次 → 静默回落「夜航滤镜」OSM
      * - osm-graded（默认）：OSM 探针不可达或失败 3 次 → 探测高德，可达则换「夜航滤镜」高德，不可达才置 basemapFailed
@@ -497,6 +511,7 @@ export const useCesiumViewer = ({
     watchProviderErrors(instance.imageryLayers?.get(0));
     const teardown = (cleanup?: () => void) => {
       resizeObserver?.disconnect();
+      dprQuery?.removeEventListener?.('change', onDprChange);
       stopObserving();
       if (!instance.isDestroyed()) instance.camera.moveEnd.removeEventListener(mirrorCamera);
       window.removeEventListener('unhandledrejection', onRejection);

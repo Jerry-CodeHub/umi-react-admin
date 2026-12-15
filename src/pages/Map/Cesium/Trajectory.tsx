@@ -184,14 +184,21 @@ export default function Trajectory() {
       // 这里再乘 speed 会让走廊跑在飞机前面
       const elapsed = Cesium.JulianDate.secondsDifference(viewer.clock.currentTime, start);
       const prog = Math.min(route.length, Math.max(2, Math.floor(elapsed * SAMPLES_PER_SECOND)));
-      if (prog === positionsRef.current.length) return;
+      const corridor = corridorEntityRef.current?.corridor;
+      const wallMs = performance.now();
+      if (prog === positionsRef.current.length) {
+        // 暂停时在节流窗口内拖动过剖面：前缀已更新但几何还停在旧值，窗口过后补一次尾同步
+        if (corridor && corridorSyncRef.current.length !== prog && wallMs - corridorSyncRef.current.at >= 400) {
+          corridor.positions = new Cesium.ConstantProperty(positionsRef.current);
+          corridorSyncRef.current = { at: wallMs, length: prog };
+        }
+        return;
+      }
       // 每次都从整条航线取前缀：在上一帧的前缀上再截只会越截越短，走廊永远长不出来
       positionsRef.current = route.slice(0, prog);
       setProgress(prog);
       // 走廊几何按墙钟节流重建（≤2.5 次/秒，走到头或倒流时立刻同步）：曾用 CallbackProperty
       // 直读前缀，贴地走廊每帧整条重新三角化，回放时整页掉到个位数帧
-      const corridor = corridorEntityRef.current?.corridor;
-      const wallMs = performance.now();
       const shrank = prog < corridorSyncRef.current.length;
       if (corridor && (shrank || prog === route.length || wallMs - corridorSyncRef.current.at >= 400)) {
         corridor.positions = new Cesium.ConstantProperty(positionsRef.current);

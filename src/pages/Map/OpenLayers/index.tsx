@@ -407,8 +407,7 @@ export default function OpenLayersPage() {
       // 地址里同时带了排除该站的状态筛选：以定位为准
       if (filter !== 'all' && device.status !== filter) setFilter('all');
       if (!initial.center) {
-        const [dLng, dLat] = initial.offset ?? [0, 0];
-        map.getView().setCenter(fromLonLat([device.lng + dLng, device.lat + dLat]));
+        map.getView().setCenter(fromLonLat([device.lng, device.lat]));
         map.getView().setZoom(initial.zoom ?? FOCUS_ZOOM);
       }
       select(device);
@@ -427,24 +426,16 @@ export default function OpenLayersPage() {
     const view = map.getView();
     const viewCenter = view.getCenter();
     const lonLat = viewCenter ? (toLonLat(viewCenter) as [number, number]) : undefined;
-    // 选中站点时只写站点编号和相对它的偏移，不写绝对中心：收件人按自己有权看到的站点坐标还原视野，
-    // 链接里不出现任何站点位置；视野正停在站点上时偏移为 0，干脆不写。
+    // 选中站点时只写站点编号（收件人以自己有权看到的站点坐标为中心打开）：链接里不出现任何位置，
+    // 也不写相对站点的偏移，否则「已知中心 − 偏移」能反推出受权限保护的精细坐标。
     // 没有选中站点时写取整到约 1 公里的绝对中心
-    let center: [number, number] | undefined;
-    let offset: [number, number] | undefined;
-    if (lonLat && selected) {
-      const d: [number, number] = [lonLat[0] - selected.lng, lonLat[1] - selected.lat];
-      if (d.some((v) => Math.abs(v) >= 0.00005)) offset = d;
-    } else if (lonLat) {
-      center = roundShareCenter(lonLat);
-    }
+    const center = lonLat && !selected ? roundShareCenter(lonLat) : undefined;
     const query = serializeViewState(
       {
         focus: selected?.id,
         status: filter === 'all' ? undefined : filter,
         zoom: view.getZoom(),
         center,
-        offset,
         basemap,
         heat,
       },

@@ -3,8 +3,8 @@
 不需要任何账号或 token：
 - OpenCelliD 基站（CC BY-SA 4.0）：Hugging Face 公开镜像 yuiseki/opencellid 的 2026-10-06 快照，
   镜像逐字节保存 OpenCelliD 官方导出，并把同样的行转成 GeoParquet（来源见其 provenance.yaml）。
-- NOAA 全国 AIS 2024（CC0 1.0）：MarineCadastre 在 coast.noaa.gov 发布的当日压缩包（原始约 1 分钟一个点）；
-  压缩包取不到时退回 NOAA PMEL 的 ERDDAP 服务 AIS2024_AIS。实测 ERDDAP 那份是抽稀过的
+- NOAA 全国 AIS 2024（CC0 1.0）：MarineCadastre 发布的当日文件 csv2/csv2024/ais-YYYY-MM-DD.csv.zst
+  （NOAA 元数据 InPort 73064 列出的下载地址，原始约 1 分钟一个点）；取不到时退回 NOAA PMEL 的 ERDDAP 服务 AIS2024_AIS。实测 ERDDAP 那份是抽稀过的
   （2024-06-12 三小时港区只有 37 艘各 1 个点），画不出航迹，所以只作兜底，并在 manifest 里标出。
 
 产物写到 --out 目录：cells_us_grid.csv.gz、cells_la.csv.gz、ais_lalb.csv.gz、manifest.json。
@@ -20,7 +20,6 @@ import os
 import shutil
 import urllib.parse
 import urllib.request
-import zipfile
 
 import duckdb
 
@@ -35,7 +34,8 @@ PORT_BBOX = (-118.40, 33.50, -117.95, 33.80)
 # 2024-06-12（周三）08:00—11:00 太平洋夏令时
 AIS_START = '2024-06-12T15:00:00Z'
 AIS_END = '2024-06-12T18:00:00Z'
-AIS_DAY = '2024_06_12'
+AIS_DAY = '2024-06-12'
+AIS_DAILY = f'https://noaaocm.blob.core.windows.net/ais/csv2/csv2024/ais-{AIS_DAY}.csv.zst'
 ERDDAP = 'https://data.pmel.noaa.gov/pmel/erddap/tabledap/AIS2024_AIS.csv0'
 AIS_COLUMNS = [
     'MMSI', 'time', 'Lat', 'Lon', 'SOG', 'COG', 'Heading', 'VesselName', 'IMO', 'CallSign',
@@ -110,45 +110,74 @@ def ais_erddap(work):
     return path, info
 
 
-def ais_daily_zip(work):
-    url = f'https://coast.noaa.gov/htdata/CMSP/AISDataHandler/2024/AIS_{AIS_DAY}.zip'
-    zpath = os.path.join(work, 'ais.zip')
-    info = download(url, zpath)
-    with zipfile.ZipFile(zpath) as z:
-        name = next(n for n in z.namelist() if n.endswith('.csv'))
-        z.extract(name, work)
-    os.remove(zpath)
-    return os.path.join(work, name), info
+def ais_daily_file(work):
+    # DuckDB 按扩展名自动解 zstd
+    path = os.path.join(work, f'ais-{AIS_DAY}.csv.zst')
+    return path, download(AIS_DAILY, path)
+
+
+# 当日文件（csv2）与 ERDDAP 的列名写法不同：按候选名不分大小写匹配，缺列时报出实际表头
+AIS_FIELDS = {
+    'mmsi': ['mmsi'],
+    'time': ['base_date_time', 'basedatetime', 'time'],
+    'lat': ['latitude', 'lat'],
+    'lon': ['longitude', 'lon'],
+    'sog': ['sog'],
+    'cog': ['cog'],
+    'heading': ['heading'],
+    'name': ['vessel_name', 'vesselname'],
+    'imo': ['imo'],
+    'callsign': ['call_sign', 'callsign'],
+    'vessel_type': ['vessel_type', 'vesseltype'],
+    'status': ['status'],
+    'length': ['length'],
+    'width': ['width'],
+    'draft': ['draft'],
+    'class': ['transceiver', 'transceiver_class', 'transceiverclass'],
+}
+
+
+def pick_columns(header):
+    lower = {h.lower(): h for h in header}
+    picked = {}
+    for field, names in AIS_FIELDS.items():
+        found = next((lower[n] for n in names if n in lower), None)
+        if found is None:
+            raise KeyError(f'AIS column {field!r} not in header {header!r}')
+        picked[field] = '"' + found.replace('"', '""') + '"'
+    return picked
 
 
 def ais(con, work, out, manifest):
     try:
-        path, info = ais_daily_zip(work)
-        manifest['ais_source'] = info | {'via': 'daily-zip'}
+        path, info = ais_daily_file(work)
+        manifest['ais_source'] = info | {'via': 'daily-file'}
         src = f"read_csv('{path}', header=true, all_varchar=true)"
-        time_expr = 'BaseDateTime'
-    except Exception as err:  # 当日压缩包取不到时退回 ERDDAP（抽稀数据，只够兜底）
-        manifest['ais_daily_zip_error'] = repr(err)[:300]
+    except Exception as err:  # 当日文件取不到时退回 ERDDAP（抽稀数据，只够兜底）
+        manifest['ais_daily_error'] = repr(err)[:300]
         path, info = ais_erddap(work)
         manifest['ais_source'] = info | {'via': 'erddap', 'note': 'decimated, not enough for tracks'}
         src = f"read_csv('{path}', header=false, names={AIS_COLUMNS!r}, all_varchar=true)"
-        time_expr = 'time'
+    header = [row[0] for row in con.execute(f'DESCRIBE SELECT * FROM {src}').fetchall()]
+    manifest['ais_header'] = header
+    c = pick_columns(header)
+    t = f"CAST({c['time']} AS TIMESTAMP)"
+    lat, lon = f"TRY_CAST({c['lat']} AS DOUBLE)", f"TRY_CAST({c['lon']} AS DOUBLE)"
     w, s, e, n = PORT_BBOX
     dst = os.path.join(out, 'ais_lalb.csv')
     con.execute(
         f"""COPY (
-          SELECT MMSI AS mmsi, strftime(CAST({time_expr} AS TIMESTAMP), '%Y-%m-%dT%H:%M:%SZ') AS time,
-                 CAST(Lat AS DOUBLE) AS lat, CAST(Lon AS DOUBLE) AS lon,
-                 TRY_CAST(SOG AS DOUBLE) AS sog, TRY_CAST(COG AS DOUBLE) AS cog,
-                 TRY_CAST(Heading AS DOUBLE) AS heading, VesselName AS name, IMO AS imo,
-                 CallSign AS callsign, TRY_CAST(VesselType AS INTEGER) AS vessel_type,
-                 TRY_CAST(Status AS INTEGER) AS status, TRY_CAST(Length AS DOUBLE) AS length,
-                 TRY_CAST(Width AS DOUBLE) AS width, TRY_CAST(Draft AS DOUBLE) AS draft,
-                 TransceiverClass AS class
+          SELECT {c['mmsi']} AS mmsi, strftime({t}, '%Y-%m-%dT%H:%M:%SZ') AS time,
+                 {lat} AS lat, {lon} AS lon,
+                 TRY_CAST({c['sog']} AS DOUBLE) AS sog, TRY_CAST({c['cog']} AS DOUBLE) AS cog,
+                 TRY_CAST({c['heading']} AS DOUBLE) AS heading, {c['name']} AS name, {c['imo']} AS imo,
+                 {c['callsign']} AS callsign, TRY_CAST({c['vessel_type']} AS INTEGER) AS vessel_type,
+                 TRY_CAST({c['status']} AS INTEGER) AS status, TRY_CAST({c['length']} AS DOUBLE) AS length,
+                 TRY_CAST({c['width']} AS DOUBLE) AS width, TRY_CAST({c['draft']} AS DOUBLE) AS draft,
+                 {c['class']} AS class
           FROM {src}
-          WHERE CAST({time_expr} AS TIMESTAMP) >= TIMESTAMP '{AIS_START[:-1]}'
-            AND CAST({time_expr} AS TIMESTAMP) < TIMESTAMP '{AIS_END[:-1]}'
-            AND CAST(Lat AS DOUBLE) BETWEEN {s} AND {n} AND CAST(Lon AS DOUBLE) BETWEEN {w} AND {e}
+          WHERE {t} >= TIMESTAMP '{AIS_START[:-1]}' AND {t} < TIMESTAMP '{AIS_END[:-1]}'
+            AND {lat} BETWEEN {s} AND {n} AND {lon} BETWEEN {w} AND {e}
           ORDER BY mmsi, time
         ) TO '{dst}' (HEADER)"""
     )

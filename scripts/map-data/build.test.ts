@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildAis, buildLaCells, buildUsGrid, findGridAnomalies, parseCsv, vesselCategory } from './build.mjs';
+import { buildAis, buildLaCells, buildUsGrid, delta, findGridAnomalies, parseCsv, vesselCategory } from './build.mjs';
+
+const undelta = (values: number[]) => values.reduce<number[]>((acc, v, i) => [...acc, i ? acc[i - 1] + v : v], []);
 
 const manifest = {
   la_bbox: [-118.7, 33.6, -117.7, 34.4],
@@ -26,11 +28,13 @@ describe('map-data build', () => {
       manifest,
     );
     expect(out.meta.count).toBe(2);
-    expect(out.lon).toEqual([-11830000, -11820000]);
-    expect(out.operators[out.op[0]].name).toBe('Verizon');
+    expect(undelta(out.lon)).toEqual([-11830000, -11820000]);
+    expect(out.operators[out.plmnOp[out.plmn[0]]].name).toBe('Verizon');
     expect(out.radios[out.radio[0]]).toBe('NR');
     expect(out.plmns[out.plmn[1]]).toBe('310-260');
-    expect(out.updated).toEqual([2, 1]);
+    expect(out.meta.snapshotDay).toBe(2);
+    expect(out.age).toEqual([0, 1]);
+    expect(out.areas[out.area[0]]).toBe(1);
   });
 
   it('drops grid cells an order of magnitude above every neighbour', () => {
@@ -45,7 +49,8 @@ describe('map-data build', () => {
       parseCsv('lon,lat,cells,nr,lte,legacy\n0,0,9000,0,9000,0\n0.05,0,100,10,90,0\n'),
       manifest,
     );
-    expect(out.cells).toEqual([100]);
+    expect(out.nr[0] + out.lte[0] + out.legacy[0]).toBe(100);
+    expect(out.ix).toEqual([1]);
     expect(out.meta.droppedAnomalies).toEqual([{ lon: 0, lat: 0, cells: 9000 }]);
   });
 
@@ -60,11 +65,16 @@ describe('map-data build', () => {
       manifest,
     );
     const [ship] = out.vessels;
-    expect(ship.t).toEqual([30, 60]);
+    expect(undelta(ship.t)).toEqual([30, 60]);
     expect(ship.sog).toEqual([null, 101]);
     expect(ship.cog).toEqual([null, 900]);
     expect(ship.heading).toEqual([88, null]);
     expect(ship.category).toBe('cargo');
+  });
+
+  it('delta-encodes and round-trips', () => {
+    expect(delta([5, 7, 4])).toEqual([5, 2, -3]);
+    expect(undelta(delta([5, 7, 4]))).toEqual([5, 7, 4]);
   });
 
   it('categorises vessel types', () => {
@@ -78,7 +88,7 @@ describe('map-data build', () => {
     expect(ais.meta.license).toMatch(/CC0/);
     for (const v of ais.vessels) {
       expect(v.lon).toHaveLength(v.t.length);
-      expect(v.t).toEqual([...v.t].sort((a: number, b: number) => a - b));
+      expect(v.t.slice(1).every((dt: number) => dt > 0)).toBe(true);
     }
     const cells = JSON.parse(readFileSync(new URL('../../public/data/map/la-cells.json', import.meta.url), 'utf8'));
     expect(cells.meta.license).toBe('CC BY-SA 4.0');

@@ -1,6 +1,6 @@
 /**
  * 洛杉矶盆地基站数据（public/data/map/la-cells.json，OpenCelliD CC BY-SA 4.0，由 scripts/map-data/build.mjs 生成）。
- * 文件是列式的整数数组（经纬度 ×1e5、下标编码），这里解码成类型化数组，不为两万多个小区各建一个对象。
+ * 文件是列式的整数数组（经纬度 ×1e5 再差分、下标编码），这里解码成类型化数组，不为两万多个小区各建一个对象。
  * 位置是 OpenCelliD 按众包测量估算的小区位置，不是铁塔的实测坐标；界面上的数据来源角标会写明这一点。
  */
 
@@ -14,6 +14,8 @@ export interface CellMeta {
   sourceSha256: string;
   bbox: [number, number, number, number];
   count: number;
+  /** 数据快照日（Unix 天数） */
+  snapshotDay: number;
 }
 
 interface RawCells {
@@ -21,16 +23,20 @@ interface RawCells {
   operators: { key: OperatorKey; name: string }[];
   radios: Radio[];
   plmns: string[];
+  plmnOp: number[];
+  areas: number[];
+  /** 差分编码 */
   lon: number[];
+  /** 差分编码 */
   lat: number[];
   radio: number[];
-  op: number[];
   plmn: number[];
   area: number[];
   cell: number[];
   range: number[];
   samples: number[];
-  updated: number[];
+  /** 距快照日的天数 */
+  age: number[];
 }
 
 export interface CellDataset {
@@ -82,20 +88,29 @@ export const decodeCells = (raw: RawCells): CellDataset => {
   const lon = new Float64Array(count);
   const lat = new Float64Array(count);
   const site = new Int32Array(count);
+  const op = new Uint8Array(count);
+  const area: number[] = new Array(count);
+  const updated = new Uint16Array(count);
   const siteIndex = new Map<number, number>();
-  let updatedMax = 0;
+  const snapshotDay = raw.meta.snapshotDay;
+  let x = 0;
+  let y = 0;
   for (let i = 0; i < count; i += 1) {
-    lon[i] = raw.lon[i] / 1e5;
-    lat[i] = raw.lat[i] / 1e5;
+    x += raw.lon[i];
+    y += raw.lat[i];
+    lon[i] = x / 1e5;
+    lat[i] = y / 1e5;
+    op[i] = raw.plmnOp[raw.plmn[i]];
+    area[i] = raw.areas[raw.area[i]];
+    updated[i] = snapshotDay - raw.age[i];
     // 1e5 网格里经度最多 36,000,000 个取值：组合键在安全整数范围内
-    const key = raw.lon[i] * 40_000_000 + raw.lat[i];
+    const key = x * 40_000_000 + y;
     let s = siteIndex.get(key);
     if (s === undefined) {
       s = siteIndex.size;
       siteIndex.set(key, s);
     }
     site[i] = s;
-    if (raw.updated[i] > updatedMax) updatedMax = raw.updated[i];
   }
   return {
     meta: raw.meta,
@@ -106,14 +121,14 @@ export const decodeCells = (raw: RawCells): CellDataset => {
     lon,
     lat,
     radio: Uint8Array.from(raw.radio),
-    op: Uint8Array.from(raw.op),
+    op,
     plmn: Uint8Array.from(raw.plmn),
-    area: raw.area,
+    area,
     cell: raw.cell,
     range: Uint32Array.from(raw.range),
     samples: Uint32Array.from(raw.samples),
-    updated: Uint16Array.from(raw.updated),
-    snapshotDay: updatedMax,
+    updated,
+    snapshotDay,
     site,
     siteCount: siteIndex.size,
   };

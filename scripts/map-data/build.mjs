@@ -62,6 +62,8 @@ const num = (value) => {
   return Number.isFinite(n) ? n : null;
 };
 const e5 = (deg) => Math.round(deg * 1e5);
+/** 差分编码：相邻值相减。排好序的经纬度、时间差分后只剩几位数，JSON 体积约减四成 */
+export const delta = (values) => values.map((v, i) => (i === 0 ? v : v - values[i - 1]));
 
 /* ------------------------------ 基站 ------------------------------ */
 
@@ -99,6 +101,12 @@ export function buildLaCells(rows, manifest) {
     .sort((a, b) => a.lon - b.lon || a.lat - b.lat || a.plmn.localeCompare(b.plmn) || a.cell - b.cell);
   const day = (unix) => (unix === null ? null : Math.floor(unix / 86400));
   const plmns = [...new Set(cells.map((c) => c.plmn))].sort();
+  const plmnIndex = new Map(plmns.map((p, i) => [p, i]));
+  const plmnOp = plmns.map((p) => cells.find((c) => c.plmn === p).op);
+  const areas = [...new Set(cells.map((c) => c.area))].sort((a, b) => a - b);
+  const areaIndex = new Map(areas.map((a, i) => [a, i]));
+  const days = cells.map((c) => day(c.updated));
+  const snapshotDay = Math.max(...days);
   return {
     meta: {
       title: '洛杉矶盆地基站（OpenCelliD）',
@@ -108,22 +116,25 @@ export function buildLaCells(rows, manifest) {
       sourceSha256: manifest.cells_source?.sha256,
       bbox: manifest.la_bbox,
       count: cells.length,
+      snapshotDay,
+      format: 2,
       encoding:
-        'lon/lat 为度×1e5 的整数；plmn 为 plmns 的下标（mcc-mnc）；updated 为 Unix 天数；range 单位米（OpenCelliD 估算覆盖半径）',
+        'lon/lat 为度×1e5 的整数再做差分（第 i 项 = 原值 i − 原值 i−1）；plmn 为 plmns 的下标，plmnOp[plmn] 为运营商下标；area 为 areas 的下标；age 为距快照日（meta.snapshotDay，Unix 天数）的天数；range 单位米（OpenCelliD 估算覆盖半径）',
     },
     operators: [...OPERATORS.map(({ key, name }) => ({ key, name })), { key: 'other', name: '其他' }],
     radios: RADIOS,
-    lon: cells.map((c) => e5(c.lon)),
-    lat: cells.map((c) => e5(c.lat)),
+    lon: delta(cells.map((c) => e5(c.lon))),
+    lat: delta(cells.map((c) => e5(c.lat))),
     radio: cells.map((c) => c.radio),
-    op: cells.map((c) => c.op),
     plmns,
-    plmn: cells.map((c) => plmns.indexOf(c.plmn)),
-    area: cells.map((c) => c.area),
+    plmnOp,
+    plmn: cells.map((c) => plmnIndex.get(c.plmn)),
+    areas,
+    area: cells.map((c) => areaIndex.get(c.area)),
     cell: cells.map((c) => c.cell),
     range: cells.map((c) => c.range),
     samples: cells.map((c) => c.samples),
-    updated: cells.map((c) => day(c.updated)),
+    age: days.map((d) => snapshotDay - d),
   };
 }
 
@@ -169,11 +180,12 @@ export function buildUsGrid(rows, manifest) {
         cellDeg: 0.05,
         totalCells: kept.reduce((s, g) => s + g.cells, 0),
         droppedAnomalies: anomalies.map((g) => ({ lon: g.ix / 20, lat: g.iy / 20, cells: g.cells })),
-        encoding: '网格中心 = (ix/20, iy/20) 度；nr / lte / legacy（2G/3G）为分制式计数',
+        format: 2,
+        encoding:
+          '按 iy、ix 排序；iy 做差分；ix 在同一行（iy 相同）内做差分、换行时写原值；网格中心 = (ix/20, iy/20) 度；nr / lte / legacy（2G/3G）为分制式计数，三者之和为该格小区数',
       },
-      ix: kept.map((g) => g.ix),
-      iy: kept.map((g) => g.iy),
-      cells: kept.map((g) => g.cells),
+      iy: delta(kept.map((g) => g.iy)),
+      ix: kept.map((g, i) => (i > 0 && kept[i - 1].iy === g.iy ? g.ix - kept[i - 1].ix : g.ix)),
       nr: kept.map((g) => g.nr),
       lte: kept.map((g) => g.lte),
       legacy: kept.map((g) => g.legacy),
@@ -232,9 +244,9 @@ export function buildAis(rows, manifest) {
         width: num(last.width) || null,
         draft: num(last.draft) || null,
         class: last.class || null,
-        t: track.map((p) => p.t),
-        lon: track.map((p) => e5(p.lon)),
-        lat: track.map((p) => e5(p.lat)),
+        t: delta(track.map((p) => p.t)),
+        lon: delta(track.map((p) => e5(p.lon))),
+        lat: delta(track.map((p) => e5(p.lat))),
         // SOG 102.3、COG 360、艏向 511 都是「不可用」
         sog: track.map((p) => {
           const v = clean(num(p.r.sog), 102.3);
@@ -259,7 +271,9 @@ export function buildAis(rows, manifest) {
       bbox: manifest.port_bbox,
       vesselCount: vessels.length,
       pointCount: vessels.reduce((s, v) => s + v.t.length, 0),
-      encoding: 't 为相对 window[0] 的秒数；lon/lat 为度×1e5；sog、cog 为 ×10 的整数（节、度）；null 表示设备未报',
+      format: 2,
+      encoding:
+        't 为相对 window[0] 的秒数，lon/lat 为度×1e5 的整数，三者都做差分（第 i 项 = 原值 i − 原值 i−1）；sog、cog 为 ×10 的整数（节、度）；null 表示设备未报',
     },
     vessels,
   };

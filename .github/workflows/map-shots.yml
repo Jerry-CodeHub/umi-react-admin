@@ -20,8 +20,9 @@ on:
         required: false
         default: ''
 
+# 按被拍的提交分组：不同提交的截图并行跑，互不取消；推送时冲突会重试
 concurrency:
-  group: map-shots
+  group: map-shots-${{ inputs.app_ref || github.sha }}
   cancel-in-progress: false
 
 permissions:
@@ -79,15 +80,19 @@ jobs:
             done
           } > "$SHOTS/perf.tsv"
           rm -f "$SHOTS"/*-*.tsv "$SHOTS"/amap.tsv "$SHOTS"/openlayers.tsv
-          dir="$RUNNER_TEMP/branch"
-          url="https://x-access-token:${TOKEN}@github.com/${REPO}.git"
-          if git clone -q --depth 1 --branch map-shots "$url" "$dir" 2>/dev/null; then :; else
-            git init -q -b map-shots "$dir"
-          fi
           short="${SHA:0:7}"
-          rm -rf "$dir/$short" && mkdir -p "$dir/$short" && cp "$SHOTS"/* "$dir/$short/"
-          cd "$dir"
-          git add -A
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit -q -m "map shots for $SHA"
-          git push -q "$url" map-shots
+          url="https://x-access-token:${TOKEN}@github.com/${REPO}.git"
+          for attempt in 1 2 3 4 5; do
+            dir="$RUNNER_TEMP/branch-$attempt"
+            if git clone -q --depth 1 --branch map-shots "$url" "$dir" 2>/dev/null; then :; else
+              git init -q -b map-shots "$dir"
+            fi
+            rm -rf "${dir:?}/$short" && mkdir -p "$dir/$short" && cp "$SHOTS"/* "$dir/$short/"
+            git -C "$dir" add -A
+            git -C "$dir" -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -q -m "map shots for $SHA"
+            if git -C "$dir" push -q "$url" map-shots; then exit 0; fi
+            sleep $((attempt * 5))
+          done
+          exit 1

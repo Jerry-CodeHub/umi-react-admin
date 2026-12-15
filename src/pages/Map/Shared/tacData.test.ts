@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { decodeCells } from './cellData';
 import { buildTrackingAreas, convexHull, ringArea } from './tacData';
 
+const delta = (values: number[]) => values.map((v, i) => (i ? v - values[i - 1] : v));
+
 describe('tacData', () => {
   it('builds a convex hull without interior points', () => {
     const hull = convexHull([
@@ -24,20 +26,29 @@ describe('tacData', () => {
     lon.push(-11700000); // 离群点（约 120 公里外）
     lat.push(3405000);
     const ds = decodeCells({
-      meta: { source: '', license: '', attribution: '', sourceSha256: '', bbox: [0, 0, 0, 0], count: n + 1 },
+      meta: {
+        source: '',
+        license: '',
+        attribution: '',
+        sourceSha256: '',
+        bbox: [0, 0, 0, 0],
+        count: n + 1,
+        snapshotDay: 20700,
+      },
       operators: [{ key: 'att', name: 'AT&T' }],
       radios: ['NR', 'LTE'],
       plmns: ['310-410'],
-      lon,
-      lat,
+      plmnOp: [0],
+      areas: [4242],
+      lon: delta(lon),
+      lat: delta(lat),
       radio: Array.from({ length: n + 1 }, (_, k) => (k < 3 ? 0 : 1)),
-      op: new Array(n + 1).fill(0),
       plmn: new Array(n + 1).fill(0),
-      area: new Array(n + 1).fill(4242),
+      area: new Array(n + 1).fill(0),
       cell: Array.from({ length: n + 1 }, (_, k) => k),
       range: new Array(n + 1).fill(1000),
       samples: new Array(n + 1).fill(1),
-      updated: new Array(n + 1).fill(20700),
+      age: new Array(n + 1).fill(0),
     });
     const [tac] = buildTrackingAreas(ds);
     expect(tac.key).toBe('310-410-4242');

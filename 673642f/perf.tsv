@@ -1,0 +1,9 @@
+页面	首个画布(ms)	静止帧率中位	静止最低5%	拖动帧率中位	拖动最低5%	长任务数	最长任务(ms)
+amap	942	59.9	59.5	30.0	20.0	3	267
+openlayers	868	59.9	59.9	30.0	20.0	7	556
+cesium-geohash	超时或失败
+cesium-direction	超时或失败
+cesium-heatmap	2513	59.9	1.1	1.3	1.2	203	1307
+cesium-trajectory	3044	1.7	1.6	1.5	1.4	316	1073
+cesium-select	3726	59.9	1.5	1.2	0.8	212	1198
+cesium-situation	2381	1.1	1.0	1.1	1.0	328	2091

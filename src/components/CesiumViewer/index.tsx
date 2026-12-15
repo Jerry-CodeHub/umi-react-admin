@@ -156,13 +156,16 @@ const createNightLightsLayer = () => {
   layer.saturation = 0.85;
   return layer;
 };
-/** 叠加夜景层并按相机高度淡入淡出；alpha 为 0 时整层 show=false，近景不发任何 GIBS 请求 */
-const attachNightLights = (instance: Cesium.Viewer) => {
+/** Viewer → 夜景层监听的解绑函数（创建与卸载在不同作用域） */
+const nightLightsDetachers = new WeakMap<Cesium.Viewer, () => void>();
+/** 叠加夜景层并按相机高度淡入淡出；alpha 为 0 时整层 show=false，近景不发任何 GIBS 请求。
+ *  返回解绑函数。 */
+const attachNightLights = (instance: Cesium.Viewer): (() => void) => {
   const target = createNightLightsLayer();
   // 追加在顶部：回落链换底图时插在 0 号位，夜景层始终压在底图之上
   instance.imageryLayers.add(target);
   const camera = instance.camera as Cesium.Camera & { changed?: Cesium.Event; percentageChanged?: number };
-  if (!camera.changed?.addEventListener) return;
+  if (!camera.changed?.addEventListener) return () => {};
   const sync = () => {
     if (instance.isDestroyed()) return;
     const height = camera.positionCartographic?.height ?? Number.POSITIVE_INFINITY;
@@ -179,7 +182,14 @@ const attachNightLights = (instance: Cesium.Viewer) => {
   };
   camera.percentageChanged = Math.min(camera.percentageChanged ?? 0.5, 0.05);
   camera.changed.addEventListener(sync);
+  // changed 按 5% 阈值触发，最后一小段移动可能不报；停稳时再同步一次，保证淡出到位
+  camera.moveEnd?.addEventListener(sync);
   sync();
+  return () => {
+    if (instance.isDestroyed()) return;
+    camera.changed?.removeEventListener(sync);
+    camera.moveEnd?.removeEventListener(sync);
+  };
 };
 
 /** 底图可达性探测：超时/非 200 都视为不可达。
@@ -240,7 +250,7 @@ export const createDemoViewer = (container: string | Element, options: Cesium.Vi
       ...options,
     });
     applyRenderBudget(instance);
-    attachNightLights(instance);
+    nightLightsDetachers.set(instance, attachNightLights(instance));
     if (instance.scene.requestRenderMode) requestFramesOnEntityChanges(instance);
     // 瓦片缓存放大到 300（默认 100）：来回拖动、缩放时不再反复重拉、重建同一批地形/影像瓦片
     instance.scene.globe.tileCacheSize = 300;
@@ -514,6 +524,7 @@ export const useCesiumViewer = ({
       dprQuery?.removeEventListener?.('change', onDprChange);
       stopObserving();
       if (!instance.isDestroyed()) instance.camera.moveEnd.removeEventListener(mirrorCamera);
+      nightLightsDetachers.get(instance)?.();
       window.removeEventListener('unhandledrejection', onRejection);
       detachProviderErrors?.();
       cleanup?.();

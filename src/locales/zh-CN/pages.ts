@@ -16,7 +16,8 @@ export default {
   'page.cesium.geohash.desc':
     '全美 68.9 万个小区按 GeoHash 合并成三维柱子：哪里最密、哪里 5G 最多，悬停看城市，点击看明细。',
   'page.cesium.direction.desc': '测向站能截获、定位、解调多远的信号：三层覆盖范围与扫描方向实时联动。',
-  'page.cesium.heatmap.desc': '发射机信号在各处有多强：场强热力图与覆盖圈随发射功率变化，点击任意位置读数。',
+  'page.cesium.heatmap.desc':
+    '整个洛杉矶盆地的 4G / 5G 信号预测：按真实基站位置，看信号强度、主服务站和重叠覆盖，点任意位置读出最强的几个站。',
   'page.cesium.trajectory.desc':
     '沿洛杉矶港到市中心的真实道路开一趟车，看服务基站、信号强度和切换（OpenCelliD 基站，信号按传播模型估算）。',
   'page.cesium.select.desc':

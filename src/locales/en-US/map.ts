@@ -73,20 +73,6 @@ export default {
   'cesium.direction.kpi.maxRange': 'Max range',
 
   /* ---------------- Heatmap: spectrum field ---------------- */
-  'cesium.heatmap.title': 'Spectrum Field Picture',
-  'cesium.heatmap.modeHeat': 'Dynamic heat',
-  'cesium.heatmap.modeShells': 'Coverage rings',
-  'cesium.heatmap.modeBoth': 'Combined',
-  'cesium.heatmap.legend': 'Field strength (dBμV/m)',
-  'cesium.heatmap.txPanel': 'Transmitter power',
-  'cesium.heatmap.probe': 'Probe readout',
-  'cesium.heatmap.probeHint': 'Click anywhere on the map to read field strength and distances to each transmitter.',
-  'cesium.heatmap.kpi.span': 'Field span',
-  'cesium.heatmap.kpi.cover60': '60 dB cover',
-
-  /* ---------------- Trajectory: mission planning & playback ---------------- */
-
-  /* ---------------- BoxSelect: spatial query & measure ---------------- */
   'map.gotoOpenlayers': 'Use the OpenLayers map',
   'map.fallbackHint': 'The OpenLayers map shows the same stations and statuses and needs no extra setup.',
   'cesium.basemapFailed.title': 'Basemap tiles failed to load',
@@ -397,4 +383,50 @@ export default {
   'area.tip.cellId': 'Cell {id} · last seen {date}',
   'area.badge':
     'Cells: OpenCelliD (CC BY-SA 4.0) snapshot of {date}, crowd-sourced positions · Basemap © OpenStreetMap',
+  'coverage.title': 'Coverage prediction',
+  'coverage.intro':
+    "Predicted signal for every 280 m square of the Los Angeles basin from real site locations, like a carrier coverage map or a planning tool's prediction.",
+  'coverage.mode': 'Color by',
+  'coverage.mode.rsrp': 'Signal',
+  'coverage.mode.server': 'Best server',
+  'coverage.mode.overlap': 'Overlap',
+  'coverage.kpi': 'Basin totals',
+  'coverage.computing': 'Computing…',
+  'coverage.computingFor': 'Predicting {op} {radio}…',
+  'coverage.noSites': 'The data has almost no sites for this carrier on this radio.',
+  'coverage.kpi.sites': 'Sites (merged)',
+  'coverage.kpi.usable': 'Area at -100 dBm or better',
+  'coverage.kpi.mean': 'Mean signal',
+  'coverage.kpi.overlap': '2+ sites within {db} dB',
+  'coverage.dbm': '{v} dBm',
+  'coverage.area':
+    'About {km2} km² has data. Another {gap}% of squares are data gaps and are left out of the shares above.',
+  'coverage.legend': 'Legend',
+  'coverage.serverNote':
+    'Each color is the area one site serves, and the thin dark lines are handover borders between sites. Smaller patches mean denser sites and more handovers.',
+  'coverage.overlap.none': 'No usable signal (below -110 dBm)',
+  'coverage.overlap.one': '1 site, clean',
+  'coverage.overlap.two': '2 sites',
+  'coverage.overlap.three': '3 sites',
+  'coverage.overlap.more': '4 or more, prone to interference',
+  'coverage.gap': 'Blank: no known site within {km} km (a data gap, not weak signal)',
+  'coverage.method': 'How it is computed',
+  'coverage.methodNote':
+    "Sites come from crowdsourced OpenCelliD data, with sectors merged by carrier and eNB or gNB number. Signal is effective transmit power minus COST-231 Hata path loss (30 m site, 1.5 m handset, 1900 MHz for 4G and 2500 MHz for 5G) minus the antenna's vertical pattern. Buildings, terrain and shadowing are not modeled, so this is a median estimate, not a measurement.",
+  'coverage.point': 'This point',
+  'coverage.close': 'Close',
+  'coverage.pointGap': 'No known site within {km} km here. The data is sparse, so treat this reading as a rough guide.',
+  'coverage.pointNone': 'No site for this carrier and radio within 5 km.',
+  'coverage.pointOverlap': 'Sites within {db} dB',
+  'coverage.servers': 'Strongest sites',
+  'coverage.serving': 'Serving',
+  'coverage.neighbour': 'Neighbour {n}',
+  'coverage.serverRow': '{dbm} dBm · {km} km',
+  'coverage.serversNote':
+    'The serving site has {cells} cells (sectors and carriers) in the data. Click elsewhere to move the point, or press Esc to clear it.',
+  'coverage.lineLabel': '{node} · {dbm} dBm · {km} km',
+  'coverage.tip': '{dbm} dBm · {bin} · {node}',
+  'coverage.tipGap': 'Data gap: no known site nearby',
+  'coverage.hint': 'Hover to read the signal anywhere, click to pin a point',
+  'coverage.badge': 'Sites: OpenCelliD (CC BY-SA 4.0), {date} snapshot · Signal is modeled · Basemap © OpenStreetMap',
 };

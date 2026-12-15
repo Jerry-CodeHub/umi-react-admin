@@ -291,22 +291,16 @@ export const nodeOf = (cells: CellDataset, i: number) => {
 };
 
 /**
- * 收集路线附近（外扩约 8 公里）这家这种制式的基站。
+ * 收集一个经纬度范围内这家这种制式的基站。
  * OpenCelliD 给的是每个小区各自的估算位置（多半落在测量者走过的路上），同一个基站的几个扇区会散在几处；
  * 这里像 CellMapper 那样按「运营商 + 基站号」把扇区并成一个站，位置取各扇区按样本数加权的平均。
  */
-export const collectSites = (route: DriveRoute, cells: CellDataset, operator: OperatorKey, radio: Radio) => {
-  let w = Infinity;
-  let e = -Infinity;
-  let s = Infinity;
-  let n = -Infinity;
-  for (let i = 0; i < route.lon.length; i += 1) {
-    w = Math.min(w, route.lon[i]);
-    e = Math.max(e, route.lon[i]);
-    s = Math.min(s, route.lat[i]);
-    n = Math.max(n, route.lat[i]);
-  }
-  const pad = 0.08;
+export const collectSitesIn = (
+  cells: CellDataset,
+  operator: OperatorKey,
+  radio: Radio,
+  [w, s, e, n]: [number, number, number, number],
+) => {
   const groups = new Map<
     string,
     { lon: number; lat: number; weight: number; node: number; cell: number; cells: number }
@@ -314,7 +308,7 @@ export const collectSites = (route: DriveRoute, cells: CellDataset, operator: Op
   for (let i = 0; i < cells.count; i += 1) {
     const lon = cells.lon[i];
     const lat = cells.lat[i];
-    if (lon < w - pad || lon > e + pad || lat < s - pad || lat > n + pad) continue;
+    if (lon < w || lon > e || lat < s || lat > n) continue;
     if (operatorOf(cells, i) !== operator || radioOf(cells, i) !== radio) continue;
     const node = nodeOf(cells, i);
     const key = `${cells.plmn[i]}:${node}`;
@@ -339,6 +333,22 @@ export const collectSites = (route: DriveRoute, cells: CellDataset, operator: Op
       cells: g.cells,
     }))
     .sort((a, b) => a.lat - b.lat || a.lon - b.lon);
+};
+
+/** 路线附近（外扩约 8 公里）的基站 */
+export const collectSites = (route: DriveRoute, cells: CellDataset, operator: OperatorKey, radio: Radio) => {
+  let w = Infinity;
+  let e = -Infinity;
+  let s = Infinity;
+  let n = -Infinity;
+  for (let i = 0; i < route.lon.length; i += 1) {
+    w = Math.min(w, route.lon[i]);
+    e = Math.max(e, route.lon[i]);
+    s = Math.min(s, route.lat[i]);
+    n = Math.max(n, route.lat[i]);
+  }
+  const pad = 0.08;
+  return collectSitesIn(cells, operator, radio, [w - pad, s - pad, e + pad, n + pad]);
 };
 
 export const analyzeDrive = (

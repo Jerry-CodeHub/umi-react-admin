@@ -23,7 +23,7 @@ export default {
   'page.cesium.direction.desc':
     'How far a direction-finding station can intercept, locate and demodulate signals, with three coverage layers and a live sweep.',
   'page.cesium.heatmap.desc':
-    'How strong a transmitter signal is everywhere: a field-strength heatmap and coverage rings follow transmit power; click anywhere for a reading.',
+    'Predicted 4G and 5G signal across the Los Angeles basin from real site locations: signal strength, best server and overlap, with a readout of the strongest sites at any point.',
   'page.cesium.trajectory.desc':
     'Drive real roads from the Port of LA to Downtown and follow the serving site, signal strength and handovers (OpenCelliD sites, modelled signal).',
   'page.cesium.select.desc':

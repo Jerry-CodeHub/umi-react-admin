@@ -69,8 +69,43 @@ test('Cesium 远景夜间灯光（NASA GIBS）真实加载且可跨域读作纹�
     await navigate(page, '/map/cesium/situation');
     await page.waitForTimeout(15_000);
     const situationState = await page.locator('[data-cesium-night]').first().getAttribute('data-cesium-night');
+    /* eslint-disable @typescript-eslint/no-explicit-any -- 临时诊断：读 Cesium 内部状态 */
+    const probe = await page.evaluate(async () => {
+      const host = document.querySelector('[data-cesium-night]') as unknown as { __nightLayer?: Record<string, any> };
+      const layer = host?.__nightLayer;
+      const C = (window as unknown as { Cesium?: Record<string, any> }).Cesium;
+      if (!layer) return 'no layer';
+      const out: Record<string, unknown> = {
+        ready: layer.ready,
+        show: layer.show,
+        alpha: layer.alpha,
+        cache: Object.keys(layer._imageryCache ?? {}).length,
+        provider: layer.imageryProvider?.constructor?.name,
+        url: String(layer.imageryProvider?.url ?? '').slice(0, 60),
+        maxLevel: layer.imageryProvider?.maximumLevel,
+        stats: C?.RequestScheduler?.statistics ? JSON.stringify(C.RequestScheduler.statistics) : 'n/a',
+      };
+      try {
+        const p = layer.imageryProvider.requestImage(0, 0, 0);
+        out.direct = p ? 'promise' : 'undefined';
+        if (p) {
+          const img = await Promise.race([
+            p,
+            new Promise((r) => {
+              setTimeout(() => r('timeout'), 8000);
+            }),
+          ]);
+          out.directResult =
+            img && typeof img === 'object' ? `${img.constructor?.name} ${img.width}x${img.height}` : String(img);
+        }
+      } catch (error) {
+        out.direct = `threw ${String(error).slice(0, 160)}`;
+      }
+      return JSON.stringify(out);
+    });
+    /* eslint-enable @typescript-eslint/no-explicit-any */
     throw new Error(
-      `态势页对照：新增记录 ${log.length - before} 条（${log.slice(before, before + 6).join(' | ')}），夜景层 ${situationState}。` +
+      `态势页对照：新增记录 ${log.length - before} 条（${log.slice(before, before + 6).join(' | ')}），夜景层 ${situationState}，探针 ${probe}，探针后记录 ${log.slice(before).slice(-4).join(' | ')}。` +
         `GIBS 无成功瓦片。网络记录：${log.slice(0, 12).join(' | ') || '没有任何请求'}；夜景层（透明度@高度/层数）：${nightState}`,
     );
   }

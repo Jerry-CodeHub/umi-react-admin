@@ -169,6 +169,7 @@ const attachNightLights = (instance: Cesium.Viewer) => {
     const alpha = nightLightsAlpha(height);
     // 诊断：镜像到容器 dataset（e2e 与控制台都能读），不影响渲染
     const host = instance.container as HTMLElement | undefined;
+    if (host) (host as unknown as { __nightLayer?: Cesium.ImageryLayer }).__nightLayer = target;
     if (host?.dataset) {
       host.dataset.cesiumNight = `${alpha.toFixed(2)}@${Math.round(height / 1000)}km/${instance.imageryLayers.length}`;
     }

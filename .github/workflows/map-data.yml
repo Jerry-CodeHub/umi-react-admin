@@ -29,10 +29,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # 装进独立 venv：取数脚本以 python -I 运行，-I 会跳过 --user 安装的包，但不跳过 venv 的 site-packages
       - name: Install DuckDB
-        run: python3 -m pip install --user duckdb==2.0.1
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --quiet duckdb==2.0.1
       - name: Fetch and trim
-        run: python3 -I scripts/map-data/fetch_raw.py --out "$RUNNER_TEMP/map-data"
+        run: '"$RUNNER_TEMP/venv/bin/python" -I scripts/map-data/fetch_raw.py --out "$RUNNER_TEMP/map-data"'
       - name: Push to map-data-staging
         env:
           TOKEN: ${{ github.token }}

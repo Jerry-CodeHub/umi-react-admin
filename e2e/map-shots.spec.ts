@@ -50,7 +50,14 @@ test.describe('地图截图', () => {
           timeout: path.includes('cesium') ? 30_000 : 1_000,
         })
         .catch(() => undefined);
-      await page.waitForTimeout(path.includes('cesium') ? 6_000 : 4_000);
+      // Cesium 再等地球瓦片铺满（软件渲染很慢），最多 60 秒；等不到也照拍，表里会看得出
+      if (path.includes('cesium'))
+        await page
+          .waitForFunction(() => document.querySelector('[data-cesium-tiles="1"]') !== null, undefined, {
+            timeout: 60_000,
+          })
+          .catch(() => undefined);
+      await page.waitForTimeout(path.includes('cesium') ? 3_000 : 4_000);
       await page.screenshot({ path: join(OUT, `${name}.png`) });
 
       // 软件渲染下一帧可能很久：采样按墙钟时间截止，不等 rAF 回来

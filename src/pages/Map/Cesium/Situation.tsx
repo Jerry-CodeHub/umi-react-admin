@@ -34,8 +34,8 @@ import { EventFeed, LeftPanel, VesselPanel } from './SituationPanels';
 
 const SPEEDS = [10, 30, 60, 120];
 /** 港区全景：从南边海上往北看，两港、防波堤和锚地都在画面里 */
-const HOME: [number, number, number] = [-118.205, 33.5, 36_000];
-const ENTRY = { heading: 0, pitch: Cesium.Math.toRadians(-58) };
+const HOME: [number, number, number] = [-118.215, 33.57, 22_000];
+const ENTRY = { heading: 0, pitch: Cesium.Math.toRadians(-55) };
 /** React 侧（右栏、悬停卡片）的刷新上限；三维图层每帧自己更新，不经过 React */
 const UI_TICK_MS = 250;
 

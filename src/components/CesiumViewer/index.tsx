@@ -349,6 +349,10 @@ export const useCesiumViewer = ({
     }
     // 相机落位镜像（moveEnd）：入场飞行、页面级 zoomTo/进场镜头、用户拖动后都会刷新
     instance.camera.moveEnd.addEventListener(mirrorCamera);
+    // 截图与验收用：地球瓦片全部到位时在舞台 DOM 上标记（CI 的软件渲染要十几秒才铺满）
+    const removeTileProgress = instance.scene.globe?.tileLoadProgressEvent?.addEventListener?.((queued: number) => {
+      if (stageEl) stageEl.dataset.cesiumTiles = queued === 0 && instance.scene.globe.tilesLoaded ? '1' : '0';
+    });
     // 窗口/侧栏变化后按新尺寸重算像素预算（初始布局完成前 clientWidth 可能为 0，这里也会补上）
     const resizeObserver =
       typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => applyRenderBudget(instance));
@@ -479,6 +483,7 @@ export const useCesiumViewer = ({
       dprQuery?.removeEventListener?.('change', onDprChange);
       stopObserving();
       if (!instance.isDestroyed()) instance.camera.moveEnd.removeEventListener(mirrorCamera);
+      removeTileProgress?.();
       nightLightsDetachers.get(instance)?.();
       window.removeEventListener('unhandledrejection', onRejection);
       detachProviderErrors?.();

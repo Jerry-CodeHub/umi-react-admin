@@ -243,16 +243,17 @@ export interface AisEvent {
 const RUN_SEC = 300;
 
 /**
- * 从报告里推出事件：首次出现（窗口开始 2 分钟后才出现）、消失（窗口结束 2 分钟前就不再报告）、
+ * 从报告里推出事件：首次出现（窗口开始 10 分钟后才第一次报告）、消失（窗口结束前 10 分钟以上就不再报告）、
  * 起航（静止 ≥5 分钟后航速升到 3 节以上并保持 ≥5 分钟）、停船（反过来）。全部是对真实报告的判读。
+ * 出现、消失的门槛与断线阈值一致（10 分钟）：B 类设备、锚泊船最慢 3 分钟才报一次，门槛低了开场会刷出一串假的「进入」
  */
 export const deriveEvents = (ds: AisDataset): AisEvent[] => {
   const events: AisEvent[] = [];
   for (const v of ds.vessels) {
     const n = v.t.length;
     if (!n) continue;
-    if (v.t[0] > 120) events.push({ id: `${v.mmsi}-a`, mmsi: v.mmsi, kind: 'appear', sec: v.t[0] });
-    if (v.t[n - 1] < ds.durationSec - 120)
+    if (v.t[0] > MAX_GAP_SEC) events.push({ id: `${v.mmsi}-a`, mmsi: v.mmsi, kind: 'appear', sec: v.t[0] });
+    if (v.t[n - 1] < ds.durationSec - MAX_GAP_SEC)
       events.push({ id: `${v.mmsi}-v`, mmsi: v.mmsi, kind: 'vanish', sec: v.t[n - 1] });
     // 连续段：still（≤0.5 节）/ moving（≥3 节），中间值和未报不改变当前段
     type Run = { state: 'still' | 'moving'; from: number; to: number };

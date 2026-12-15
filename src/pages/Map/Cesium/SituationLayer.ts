@@ -14,7 +14,7 @@ const TRAIL_ALPHA = [0.12, 0.3, 0.62];
 const TRAIL_REFRESH_MS = 500;
 /** 大船（≥180 米）在近处常显船名，其余只在悬停、选中时显示 */
 const BIG_SHIP_M = 180;
-const BIG_LABEL_RANGE_M = 45_000;
+const BIG_LABEL_RANGE_M = 12_000;
 
 const makeCanvas = (size: number, draw: (ctx: CanvasRenderingContext2D) => void) => {
   const canvas = document.createElement('canvas');

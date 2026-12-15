@@ -5,6 +5,7 @@ import * as Cesium from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import * as mgrsModule from 'mgrs';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { markMapRender, perfEnabled } from '../MapPerf/perfStore';
 import { SceneStatusBar } from './StatusBar';
 import './cesium.css';
 import { nightLightsAlpha } from './nightLights';
@@ -75,25 +76,6 @@ const createGradedOsmLayer = () => {
   layer.contrast = 1.12;
   layer.saturation = 0.55;
   layer.hue = -0.02;
-  return layer;
-};
-
-/** 高德栅格底图（免 Key 的公共瓦片，CSP 的 *.autonavi.com 已放行）：
- *  无 token 且 OSM 不可达时的最终兜底（部分内网/代理环境只有高德可达）。
- *  注意高德瓦片是 GCJ-02 坐标系，与 WGS-84 业务图层存在数百米偏移——
- *  只作底图兜底不参与量测，且同样加夜航滤镜保持暗色观感。 */
-const createGradedAmapLayer = () => {
-  const layer = new Cesium.ImageryLayer(
-    new Cesium.UrlTemplateImageryProvider({
-      url: 'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',
-      subdomains: ['1', '2', '3', '4'],
-      credit: '© AutoNavi (GCJ-02)',
-      maximumLevel: 18,
-    }),
-  );
-  layer.brightness = 0.46;
-  layer.contrast = 1.1;
-  layer.saturation = 0.55;
   return layer;
 };
 
@@ -210,13 +192,11 @@ const probeTile = async (url: string, timeoutMs = 5000): Promise<boolean> => {
 };
 
 const OSM_PROBE_URL = 'https://tile.openstreetmap.org/2/1/1.png';
-const AMAP_PROBE_URL = 'https://webrd01.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=1&y=1&z=2';
-type BasemapProvider = 'ion' | 'osm' | 'amap';
+type BasemapProvider = 'ion' | 'osm';
 /** 各底图供应方的瓦片主机：网络层失败只计当前供应方（主机清单与 tileFailures.ts 的 TILE_HOSTS 对齐） */
 const PROVIDER_HOSTS: Record<BasemapProvider, RegExp> = {
   ion: /\.cesium\.com|\.virtualearth\.net/,
   osm: /tile\.openstreetmap\.org/,
-  amap: /\.autonavi\.com/,
 };
 const OSM_DEAD_CACHE_KEY = 'cesium:osm:dead';
 
@@ -302,7 +282,7 @@ type UseCesiumViewerOptions = {
 /**
  * 六个 Cesium 场景共用的生命周期：创建、初始视角、错误态、卸载时销毁（含 onReady 注册的清理）。
  * 底图失败检测 = 引用计数单例（tileFailures.ts，网络层）+ 当前底图层的 provider errorEvent（HTTP 层）：
- * ion 连续失败静默回落 OSM，OSM 不可达再兜底高德，高德也不可达才置 basemapFailed
+ * ion 连续失败静默回落 OSM，OSM 也不可达才置 basemapFailed
  * 交给 SceneStage 展示说明与重试。
  */
 export const useCesiumViewer = ({
@@ -389,8 +369,8 @@ export const useCesiumViewer = ({
     }
     /* 底图链路（状态机）：
      * - ion（有 token + 安全上下文）：失败 3 次 → 静默回落「夜航滤镜」OSM
-     * - osm-graded（默认）：OSM 探针不可达或失败 3 次 → 探测高德，可达则换「夜航滤镜」高德，不可达才置 basemapFailed
-     * - amap（终极兜底）：失败 3 次 → 置 basemapFailed（最后防线） */
+     * - osm-graded（默认）：OSM 探针不可达或失败 3 次 → 置 basemapFailed，页面给出底图不可用提示。
+     *   不再用免 Key 的高德公共瓦片兜底：高德要求带 Key 调用，且瓦片是 GCJ-02 坐标，与业务图层有偏移 */
     let tileFailures = 0;
     let provider: BasemapProvider = shouldUseIonImagery() ? 'ion' : 'osm';
     // dev 诊断手柄：控制台读 window.__cesiumStage；同时镜像到舞台 DOM 的 dataset（跨世界可读）
@@ -418,8 +398,6 @@ export const useCesiumViewer = ({
      * - 当前底图层 imageryProvider.errorEvent：HTTP 层失败（429 限流、403、5xx），XHR 的 error 事件看不到它们。
      *   网络层失败（无状态码）两路都会报，这里跳过以免重复计数。注意 ImageryLayer 自身的 errorEvent
      *   只在 provider 异步创建失败时触发，不报瓦片失败。换层时监听随层迁移 */
-    let amapProbing = false;
-    let amapUnreachable = false;
     let detachProviderErrors: (() => void) | undefined;
     // 状态机依赖下方的换层函数，而换层又要给新层挂监听：先占位，定义完换层后再赋值（监听调用时读取当前绑定）
     let onTileFailure: () => void = () => undefined;
@@ -450,30 +428,6 @@ export const useCesiumViewer = ({
       debug.provider = provider;
       swapBaseLayer(reason, createGradedOsmLayer());
     };
-    const swapToAmap = (reason: string) => {
-      provider = 'amap';
-      debug.provider = provider;
-      swapBaseLayer(reason, createGradedAmapLayer());
-    };
-    /** 终极兜底：探测高德瓦片，可用则切换，不可用才亮「底图失败」告警。
-     *  两个分支都只在仍停留在 osm 时生效（探针在途期间重试/卸载都可能改变当前底图） */
-    const tryAmapFallback = (reason: string) => {
-      // 连续失败会反复触发：同一时刻只留一个探针，已判定不可达后不再重复探测
-      if (amapUnreachable) {
-        if (provider === 'osm') setBasemapFailed(true);
-        return;
-      }
-      if (amapProbing) return;
-      amapProbing = true;
-      void probeTile(AMAP_PROBE_URL).then((amapOk) => {
-        amapProbing = false;
-        amapUnreachable = !amapOk;
-        debug.probes.amap = amapOk;
-        if (instance.isDestroyed() || provider !== 'osm') return;
-        if (amapOk) swapToAmap(reason);
-        else setBasemapFailed(true);
-      });
-    };
     onTileFailure = () => {
       if (instance.isDestroyed()) return;
       tileFailures += 1;
@@ -484,17 +438,13 @@ export const useCesiumViewer = ({
         swapToGradedOsm('tile-errors:3');
         return;
       }
-      if (provider === 'osm') {
-        tryAmapFallback('tile-errors:3');
-        return;
-      }
       setBasemapFailed(true);
     };
     if (provider === 'osm' && process.env.NODE_ENV !== 'test') {
-      // OSM 也不可达的环境（部分内网/代理只有高德可达）：缓存后直达，避免每次探针
+      // OSM 不可达的环境：缓存判定，避免每次进页都等探针
       const osmDead = typeof sessionStorage !== 'undefined' && sessionStorage.getItem(OSM_DEAD_CACHE_KEY) === '1';
       if (osmDead) {
-        tryAmapFallback('cache:osm-dead');
+        setBasemapFailed(true);
       } else {
         void probeTile(OSM_PROBE_URL).then((osmOk) => {
           debug.probes.osm = osmOk;
@@ -504,7 +454,7 @@ export const useCesiumViewer = ({
             } catch {
               /* 忽略缓存失败 */
             }
-            tryAmapFallback('probe:osm-unreachable');
+            setBasemapFailed(true);
           }
         });
       }
@@ -519,7 +469,12 @@ export const useCesiumViewer = ({
     };
     window.addEventListener('unhandledrejection', onRejection);
     watchProviderErrors(instance.imageryLayers?.get(0));
+    // ?perf=1 时记录真实渲染帧（requestRenderMode 下空闲不出帧，所以按 postRender 计，而不是按 rAF）
+    const onPostRender = () => markMapRender('cesium', performance.now());
+    const perfOn = perfEnabled() && Boolean(instance.scene?.postRender);
+    if (perfOn) instance.scene.postRender.addEventListener(onPostRender);
     const teardown = (cleanup?: () => void) => {
+      if (perfOn && !instance.isDestroyed()) instance.scene.postRender.removeEventListener(onPostRender);
       resizeObserver?.disconnect();
       dprQuery?.removeEventListener?.('change', onDprChange);
       stopObserving();

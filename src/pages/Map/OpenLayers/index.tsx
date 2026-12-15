@@ -9,6 +9,7 @@
  * - 视图状态写回地址栏，复制链接即分享同一画面。
  */
 import DemoPage from '@/components/DemoPage';
+import { markMapRender, perfEnabled } from '@/components/MapPerf/perfStore';
 import { DEVICE_STATUS_CSS } from '@/constants/semantic';
 import { useApi } from '@/hooks/useApi';
 import { useChartTheme } from '@/hooks/useChartTheme';
@@ -226,6 +227,9 @@ export default function OpenLayersPage() {
       ]),
       view,
     });
+
+    // ?perf=1 时面板按真实渲染帧计帧率（OpenLayers 只在视图或数据变化时出帧）
+    if (perfEnabled()) map.on('postrender', () => markMapRender('openlayers', performance.now()));
 
     map.on('pointermove', (event) => {
       if (event.dragging) return;

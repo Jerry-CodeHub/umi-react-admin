@@ -5,6 +5,7 @@
  * 直接调用 JS API 2.0（不经 @pansy/react-amap：其 Marker 依赖 React 19 已删除的 unmountComponentAtNode）。
  */
 import DemoPage from '@/components/DemoPage';
+import { markMapRender, perfEnabled } from '@/components/MapPerf/perfStore';
 import { DEVICE_STATUS_CSS } from '@/constants/semantic';
 import { useApi } from '@/hooks/useApi';
 import { useChartTheme } from '@/hooks/useChartTheme';
@@ -85,6 +86,8 @@ export default function Amap() {
           mapStyle: dark ? 'amap://styles/dark' : 'amap://styles/whitesmoke',
         } as AMap.Map.Options);
         mapRef.current = map;
+        // 高德没有逐帧事件：只记首帧（底图加载完成），供 ?perf=1 面板算首屏时间
+        if (perfEnabled()) map.on('complete', () => markMapRender('amap', performance.now()));
         // 比例尺与缩放条：高德官方插件，异步加载，失败不影响主图
         AMapApi.plugin(['AMap.Scale', 'AMap.ToolBar'], () => {
           if (disposed) return;

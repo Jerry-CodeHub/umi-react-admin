@@ -9,7 +9,7 @@
 
 /** 全部底图链路的瓦片主机：OSM、高德兜底、ion（含其引用的 Bing 影像）。
  *  漏掉某个主机 = 该底图运行期的网络失败完全不可观测（曾漏掉高德，兜底层挂了也不告警） */
-const TILE_HOSTS = /tile\.openstreetmap\.org|\.autonavi\.com|\.cesium\.com|\.virtualearth\.net/;
+const TILE_HOSTS = /tile\.openstreetmap\.org|\.cesium\.com|\.virtualearth\.net/;
 
 type FailureListener = (url: string) => void;
 type XhrOpen = (...args: never[]) => void;

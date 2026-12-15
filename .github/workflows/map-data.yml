@@ -1,0 +1,49 @@
+name: Map data
+
+# 下载地图演示用的美国公开原始数据（OpenCelliD 公开镜像、NOAA AIS），裁剪后推到孤立分支 map-data-staging。
+# 这些站点在开发用的云端环境里访问不到，所以放在 Actions 里取；之后由 scripts/map-data/ 的 Node 脚本
+# 把原始文件加工成 public/data/map/ 下的成品，成品连同来源与许可说明一起提交。
+# 只在取数脚本或本文件改动时运行，也可以手动触发。产物分支与 master 历史无关，可随时删除。
+on:
+  push:
+    branches: [feat/map-realism]
+    paths:
+      - scripts/map-data/fetch_raw.py
+      - .github/workflows/map-data.yml
+  workflow_dispatch:
+
+concurrency:
+  group: map-data
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install DuckDB
+        run: python3 -m pip install --user duckdb==2.0.1
+      - name: Fetch and trim
+        run: python3 -I scripts/map-data/fetch_raw.py --out "$RUNNER_TEMP/map-data"
+      - name: Push to map-data-staging
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SRC_SHA: ${{ github.sha }}
+        run: |
+          cd "$RUNNER_TEMP/map-data"
+          ls -la
+          git init -q -b map-data-staging
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            add -A
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m "map data raw extract from $SRC_SHA"
+          git push -f "https://x-access-token:${TOKEN}@github.com/${REPO}.git" map-data-staging

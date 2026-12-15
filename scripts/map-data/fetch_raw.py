@@ -1,0 +1,182 @@
+"""下载地图演示用的美国公开原始数据，裁剪成小文件（只在 CI 的 map-data 工作流里跑，见 .github/workflows/map-data.yml）。
+
+不需要任何账号或 token：
+- OpenCelliD 基站（CC BY-SA 4.0）：Hugging Face 公开镜像 yuiseki/opencellid 的 2026-10-06 快照，
+  镜像逐字节保存 OpenCelliD 官方导出，并把同样的行转成 GeoParquet（来源见其 provenance.yaml）。
+- NOAA 全国 AIS 2024（CC0 1.0）：NOAA PMEL 的 ERDDAP 服务 AIS2024_AIS（数据同 MarineCadastre 的每日文件）；
+  ERDDAP 不可用时退回 coast.noaa.gov 的当日压缩包。
+
+产物写到 --out 目录：cells_us_grid.csv.gz、cells_la.csv.gz、ais_lalb.csv.gz、manifest.json。
+用法：python -I scripts/map-data/fetch_raw.py --out <目录>
+"""
+
+import argparse
+import datetime as dt
+import gzip
+import hashlib
+import json
+import os
+import shutil
+import urllib.parse
+import urllib.request
+import zipfile
+
+import duckdb
+
+CELLS_URL = (
+    'https://huggingface.co/datasets/yuiseki/opencellid/resolve/main/'
+    'parquet/2026-10-06/cell_towers.parquet'
+)
+# 洛杉矶盆地（含长滩、圣莫尼卡、帕萨迪纳）
+LA_BBOX = (-118.70, 33.60, -117.70, 34.40)
+# 洛杉矶港与长滩港（圣佩德罗湾）及进出港航道
+PORT_BBOX = (-118.40, 33.50, -117.95, 33.80)
+# 2024-06-12（周三）08:00—11:00 太平洋夏令时
+AIS_START = '2024-06-12T15:00:00Z'
+AIS_END = '2024-06-12T18:00:00Z'
+AIS_DAY = '2024_06_12'
+ERDDAP = 'https://data.pmel.noaa.gov/pmel/erddap/tabledap/AIS2024_AIS.csv0'
+AIS_COLUMNS = [
+    'MMSI', 'time', 'Lat', 'Lon', 'SOG', 'COG', 'Heading', 'VesselName', 'IMO', 'CallSign',
+    'VesselType', 'Status', 'Length', 'Width', 'Draft', 'Cargo', 'TransceiverClass',
+]
+UA = {'User-Agent': 'umi-react-admin-map-data/1.0'}
+
+
+def download(url, path):
+    req = urllib.request.Request(url, headers=UA)
+    with urllib.request.urlopen(req, timeout=600) as res, open(path, 'wb') as out:
+        shutil.copyfileobj(res, out, 1 << 20)
+    digest = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            digest.update(chunk)
+    return {'url': url, 'bytes': os.path.getsize(path), 'sha256': digest.hexdigest()}
+
+
+def gzip_file(src, dst):
+    with open(src, 'rb') as f, open(dst, 'wb') as raw, gzip.GzipFile(fileobj=raw, mode='wb', compresslevel=9, mtime=0) as g:
+        shutil.copyfileobj(f, g)
+    os.remove(src)
+
+
+def cells(con, work, out, manifest):
+    parquet = os.path.join(work, 'cell_towers.parquet')
+    manifest['cells_source'] = download(CELLS_URL, parquet)
+    con.execute(f"CREATE VIEW c AS SELECT * FROM read_parquet('{parquet}') WHERE mcc BETWEEN 310 AND 316")
+    # 全美：按 0.05° 格汇总（只为算六边形密度，不保留单个基站）
+    grid = os.path.join(out, 'cells_us_grid.csv')
+    con.execute(
+        f"""COPY (
+          SELECT round(round(lon / 0.05) * 0.05, 2) AS lon, round(round(lat / 0.05) * 0.05, 2) AS lat,
+                 count(*) AS cells,
+                 count(*) FILTER (WHERE radio = 'NR') AS nr,
+                 count(*) FILTER (WHERE radio = 'LTE') AS lte,
+                 count(*) FILTER (WHERE radio IN ('UMTS', 'GSM', 'CDMA')) AS legacy
+          FROM c WHERE lon BETWEEN -180 AND -60 AND lat BETWEEN 15 AND 72
+          GROUP BY 1, 2 ORDER BY 2, 1
+        ) TO '{grid}' (HEADER)"""
+    )
+    w, s, e, n = LA_BBOX
+    la = os.path.join(out, 'cells_la.csv')
+    con.execute(
+        f"""COPY (
+          SELECT radio, mcc, net, area, cell, unit, round(lon, 6) AS lon, round(lat, 6) AS lat,
+                 range, samples, created, updated
+          FROM c WHERE lon BETWEEN {w} AND {e} AND lat BETWEEN {s} AND {n}
+          ORDER BY mcc, net, area, cell
+        ) TO '{la}' (HEADER)"""
+    )
+    manifest['cells_us_grid_rows'] = con.execute(f"SELECT count(*) FROM read_csv('{grid}')").fetchone()[0]
+    manifest['cells_la_rows'] = con.execute(f"SELECT count(*) FROM read_csv('{la}')").fetchone()[0]
+    manifest['cells_us_total'] = con.execute('SELECT count(*) FROM c').fetchone()[0]
+    gzip_file(grid, grid + '.gz')
+    gzip_file(la, la + '.gz')
+    os.remove(parquet)
+
+
+def ais_erddap(work):
+    w, s, e, n = PORT_BBOX
+    query = ','.join(AIS_COLUMNS) + '&' + '&'.join(
+        urllib.parse.quote(c, safe='=')
+        for c in [
+            f'time>={AIS_START}', f'time<{AIS_END}',
+            f'Lat>={s}', f'Lat<={n}', f'Lon>={w}', f'Lon<={e}',
+        ]
+    )
+    path = os.path.join(work, 'ais.csv')
+    info = download(f'{ERDDAP}?{query}', path)
+    return path, info
+
+
+def ais_daily_zip(work):
+    url = f'https://coast.noaa.gov/htdata/CMSP/AISDataHandler/2024/AIS_{AIS_DAY}.zip'
+    zpath = os.path.join(work, 'ais.zip')
+    info = download(url, zpath)
+    with zipfile.ZipFile(zpath) as z:
+        name = next(n for n in z.namelist() if n.endswith('.csv'))
+        z.extract(name, work)
+    os.remove(zpath)
+    return os.path.join(work, name), info
+
+
+def ais(con, work, out, manifest):
+    try:
+        path, info = ais_erddap(work)
+        manifest['ais_source'] = info | {'via': 'erddap'}
+        src = f"read_csv('{path}', header=false, names={AIS_COLUMNS!r}, all_varchar=true)"
+        time_expr = 'time'
+    except Exception as err:  # ERDDAP 挂掉时退回官方当日压缩包
+        manifest['ais_erddap_error'] = repr(err)[:300]
+        path, info = ais_daily_zip(work)
+        manifest['ais_source'] = info | {'via': 'daily-zip'}
+        src = f"read_csv('{path}', header=true, all_varchar=true)"
+        time_expr = 'BaseDateTime'
+    w, s, e, n = PORT_BBOX
+    dst = os.path.join(out, 'ais_lalb.csv')
+    con.execute(
+        f"""COPY (
+          SELECT MMSI AS mmsi, strftime(CAST({time_expr} AS TIMESTAMP), '%Y-%m-%dT%H:%M:%SZ') AS time,
+                 CAST(Lat AS DOUBLE) AS lat, CAST(Lon AS DOUBLE) AS lon,
+                 TRY_CAST(SOG AS DOUBLE) AS sog, TRY_CAST(COG AS DOUBLE) AS cog,
+                 TRY_CAST(Heading AS DOUBLE) AS heading, VesselName AS name, IMO AS imo,
+                 CallSign AS callsign, TRY_CAST(VesselType AS INTEGER) AS vessel_type,
+                 TRY_CAST(Status AS INTEGER) AS status, TRY_CAST(Length AS DOUBLE) AS length,
+                 TRY_CAST(Width AS DOUBLE) AS width, TRY_CAST(Draft AS DOUBLE) AS draft,
+                 TransceiverClass AS class
+          FROM {src}
+          WHERE CAST({time_expr} AS TIMESTAMP) >= TIMESTAMP '{AIS_START[:-1]}'
+            AND CAST({time_expr} AS TIMESTAMP) < TIMESTAMP '{AIS_END[:-1]}'
+            AND CAST(Lat AS DOUBLE) BETWEEN {s} AND {n} AND CAST(Lon AS DOUBLE) BETWEEN {w} AND {e}
+          ORDER BY mmsi, time
+        ) TO '{dst}' (HEADER)"""
+    )
+    manifest['ais_rows'] = con.execute(f"SELECT count(*) FROM read_csv('{dst}')").fetchone()[0]
+    manifest['ais_vessels'] = con.execute(f"SELECT count(DISTINCT mmsi) FROM read_csv('{dst}')").fetchone()[0]
+    gzip_file(dst, dst + '.gz')
+    os.remove(path)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--out', required=True)
+    parser.add_argument('--only', choices=['cells', 'ais'])
+    args = parser.parse_args()
+    out = os.path.abspath(args.out)
+    work = os.path.join(out, '.work')
+    os.makedirs(work, exist_ok=True)
+    manifest = {'fetched_at': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+                'la_bbox': LA_BBOX, 'port_bbox': PORT_BBOX, 'ais_window': [AIS_START, AIS_END]}
+    con = duckdb.connect()
+    if args.only in (None, 'cells'):
+        cells(con, work, out, manifest)
+    if args.only in (None, 'ais'):
+        ais(con, work, out, manifest)
+    shutil.rmtree(work)
+    with open(os.path.join(out, 'manifest.json'), 'w') as f:
+        json.dump(manifest, f, indent=2)
+    print(json.dumps(manifest, indent=2))
+
+
+if __name__ == '__main__':
+    main()

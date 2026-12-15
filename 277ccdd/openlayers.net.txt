@@ -1,0 +1,4 @@
+tiles flag: none
+localhost:4173 200	13
+tile.openstreetmap.org 200	12
+--- console

@@ -1,0 +1,8 @@
+tiles flag: 0
+ 200	2
+cdn.jsdelivr.net 200	10
+cdn.jsdelivr.net FAILED csp	2
+localhost:4173 200	14
+tile.openstreetmap.org 200	1
+--- console
+Entity geometry outlines are unsupported on terrain. Outlines will be disabled. To enable outlines, disable geometry terrain clamping by explicitly setting height to 0.

@@ -1,0 +1,7 @@
+tiles flag: 0
+ 200	2
+cdn.jsdelivr.net 200	10
+cdn.jsdelivr.net FAILED csp	2
+localhost:4173 200	14
+tile.openstreetmap.org 200	1
+--- console

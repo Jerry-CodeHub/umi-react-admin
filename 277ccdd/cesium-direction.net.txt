@@ -1,0 +1,12 @@
+tiles flag: 0
+ 200	3
+cdn.jsdelivr.net 200	10
+cdn.jsdelivr.net FAILED csp	3
+localhost:4173 200	12
+tile.openstreetmap.org 200	1
+--- console
+[.WebGL-0x325402238800]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+Entity geometry outlines are unsupported on terrain. Outlines will be disabled. To enable outlines, disable geometry terrain clamping by explicitly setting height to 0.
+[.WebGL-0x325402238800]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+[.WebGL-0x325402238800]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+[.WebGL-0x325402238800]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)

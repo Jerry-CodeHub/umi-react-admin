@@ -9,6 +9,7 @@
  * - us-cell-grid.json   全美 0.05° 网格基站计数（OpenCelliD，CC BY-SA 4.0）
  * - lalb-ais.json       洛杉矶港 / 长滩港 2024-06-12 三小时 AIS 航迹（NOAA，CC0 1.0）
  * - la-drive.json       路测路线：洛杉矶港 → I-110 → 市中心（OSRM 按 OpenStreetMap 道路计算，ODbL 1.0）
+ * - us-places.json      美国人口 10 万以上的居民点（Natural Earth 1:10m，公有领域）
  * 来源、许可和清洗规则写在 public/data/map/DATA_SOURCES.md，改规则时一并更新。
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -342,6 +343,40 @@ export function buildDrive(osrm, manifest) {
 
 /* ------------------------------ 入口 ------------------------------ */
 
+/* ------------------------------ 居民点 ------------------------------ */
+
+/** Natural Earth 居民点只留人口（POP_MAX，含都市区）10 万以上的；按人口降序，同人口按 NE_ID，保证输出稳定 */
+export function buildPlaces(rows, manifest, minPop = 100_000) {
+  const kept = rows
+    .filter((r) => r.POP_MAX >= minPop && Number.isFinite(r.LATITUDE) && Number.isFinite(r.LONGITUDE))
+    .sort((a, b) => b.POP_MAX - a.POP_MAX || a.NE_ID - b.NE_ID);
+  const states = [...new Set(kept.map((r) => r.ADM1NAME))].sort();
+  const round4 = (v) => Math.round(v * 1e4) / 1e4;
+  return {
+    meta: {
+      title: '美国主要居民点（Natural Earth 1:10m）',
+      source: 'Natural Earth ne_10m_populated_places（GitHub nvkelso/natural-earth-vector）',
+      license: 'Public domain',
+      attribution: 'Made with Natural Earth',
+      sourceUrl: manifest.places_source?.url,
+      sourceSha256: manifest.places_source?.sha256,
+      minPop,
+      count: kept.length,
+      format: 1,
+      encoding: 'pop 为 Natural Earth 的 POP_MAX（都市区人口估计）；state 为 states 的下标；lon/lat 保留 4 位小数',
+    },
+    states,
+    places: kept.map((r) => [
+      r.NAME.replace(/\s+/g, ' ').trim(),
+      r.NAME_ZH ?? '',
+      states.indexOf(r.ADM1NAME),
+      r.POP_MAX,
+      round4(r.LONGITUDE),
+      round4(r.LATITUDE),
+    ]),
+  };
+}
+
 function main() {
   const args = Object.fromEntries(
     process.argv
@@ -363,6 +398,8 @@ function main() {
   write('lalb-ais.json', buildAis(readGzCsv(join(args.staging, 'ais_lalb.csv.gz')), manifest));
   const osrm = JSON.parse(gunzipSync(readFileSync(join(args.staging, 'route_i110.json.gz'))).toString('utf8'));
   write('la-drive.json', buildDrive(osrm, manifest));
+  const places = JSON.parse(gunzipSync(readFileSync(join(args.staging, 'places_us.json.gz'))).toString('utf8'));
+  write('us-places.json', buildPlaces(places, manifest));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();

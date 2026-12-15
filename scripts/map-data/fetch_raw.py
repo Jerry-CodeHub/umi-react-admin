@@ -52,6 +52,12 @@ OSRM_HOSTS = [
     'https://routing.openstreetmap.de/routed-car/route/v1/driving/',
 ]
 UA = {'User-Agent': 'umi-react-admin-map-data/1.0'}
+# Natural Earth 1:10m 居民点（公有领域），只留美国的，给密度格子和范围统计配城市名
+PLACES_URL = (
+    'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/'
+    'ne_10m_populated_places.geojson'
+)
+PLACE_FIELDS = ['NAME', 'NAME_ZH', 'ADM1NAME', 'POP_MAX', 'LATITUDE', 'LONGITUDE', 'NE_ID']
 
 
 def download(url, path):
@@ -234,10 +240,25 @@ def route(out, manifest):
         g.write(body)
 
 
+def places(work, out, manifest):
+    path = os.path.join(work, 'places.geojson')
+    download(PLACES_URL, path)
+    with open(path, 'rb') as f:
+        body = f.read()
+    data = json.loads(body)
+    rows = [{k: feat['properties'].get(k) for k in PLACE_FIELDS}
+            for feat in data['features'] if feat['properties'].get('ADM0_A3') == 'USA']
+    manifest['places_source'] = {
+        'url': PLACES_URL, 'bytes': len(body), 'sha256': hashlib.sha256(body).hexdigest(), 'us_places': len(rows),
+    }
+    with gzip.open(os.path.join(out, 'places_us.json.gz'), 'wb', compresslevel=9) as g:
+        g.write(json.dumps(rows, ensure_ascii=False).encode('utf-8'))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--out', required=True)
-    parser.add_argument('--only', choices=['cells', 'ais', 'route'])
+    parser.add_argument('--only', choices=['cells', 'ais', 'route', 'places'])
     args = parser.parse_args()
     out = os.path.abspath(args.out)
     work = os.path.join(out, '.work')
@@ -256,6 +277,8 @@ def main():
         ais(con, work, out, manifest)
     if args.only in (None, 'route'):
         route(out, manifest)
+    if args.only in (None, 'places'):
+        places(work, out, manifest)
     shutil.rmtree(work)
     with open(os.path.join(out, 'manifest.json'), 'w') as f:
         json.dump(manifest, f, indent=2)

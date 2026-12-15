@@ -19,7 +19,7 @@ export default {
   'page.openlayers.desc':
     '23,596 real cells in the Los Angeles Basin (OpenCelliD): hexagons for density, single cells up close, box-select into the table and export.',
   'page.cesium.geohash.desc':
-    'Where stations are most concentrated, on a 3D map: stations are grouped into grid columns; hover to see the counts.',
+    '689k US radio cells merged into GeoHash columns in 3D: see where coverage is densest and where 5G leads, hover for the city, click for details.',
   'page.cesium.direction.desc':
     'How far a direction-finding station can intercept, locate and demodulate signals, with three coverage layers and a live sweep.',
   'page.cesium.heatmap.desc':

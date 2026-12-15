@@ -5,8 +5,8 @@
  * 车程按 OSRM 依道路等级和限速估算。小区是真实的 OpenCelliD 洛杉矶小区（la-cells.json）。
  *
  * 信号是模型算出来的，不是实测：车每走 1 秒取一个点，对附近同运营商、同制式的每个站址
- * 按 COST-231 Hata（大城市、基站 30 m、车内 1.5 m）算参考信号强度（RSRP），
- * 再按 A3 事件的思路（邻区比服务小区强 3 dB 且持续 2 秒）判定切换。
+ * 按 COST-231 Hata（中等城市与郊区修正、基站 30 m、车顶 1.5 m）加 3GPP 天线垂直方向图算参考信号强度（RSRP），
+ * 再叠加沿路相关的阴影衰落（6 dB、50 m），然后按 A3 事件的思路（邻区比服务小区强 3 dB 且持续 2 秒）判定切换。
  * OpenCelliD 的位置本身是众包估算，所以界面上把结果标成「模型估算」。
  */
 import { haversineKm } from './aisData';
@@ -156,23 +156,60 @@ const BASE_HEIGHT_M = 30;
 const MOBILE_HEIGHT_M = 1.5;
 /**
  * 参考信号每个资源粒子的等效全向发射功率（dBm）：20 MHz 载波 46 dBm 总功率摊到 1200 个子载波约 15 dBm，
- * 加天线增益 17 dBi、减馈线 3 dB。路测用车顶外置天线，不计车体损耗。
+ * 加天线增益 17 dBi；射频单元装在天线旁，跳线损耗按 0 计。路测用车顶外置天线，不计车体损耗。
  */
-export const EFFECTIVE_RS_DBM = 29;
+export const EFFECTIVE_RS_DBM = 32;
 /** 太近时 Hata 公式发散，按 50 米封底 */
 const MIN_DISTANCE_KM = 0.05;
 
-/** COST-231 Hata 路径损耗（dB），大城市修正 */
+/** COST-231 Hata 路径损耗（dB）：中等城市与郊区修正（Cm = 0），高速路两侧开阔，不按大城市密集街区算 */
 export const hataLossDb = (distanceKm: number, mhz: number) => {
   const d = Math.max(distanceKm, MIN_DISTANCE_KM);
   const hb = BASE_HEIGHT_M;
-  const aHm = 3.2 * Math.log10(11.75 * MOBILE_HEIGHT_M) ** 2 - 4.97;
-  return (
-    46.3 + 33.9 * Math.log10(mhz) - 13.82 * Math.log10(hb) - aHm + (44.9 - 6.55 * Math.log10(hb)) * Math.log10(d) + 3
-  );
+  const lf = Math.log10(mhz);
+  const aHm = (1.1 * lf - 0.7) * MOBILE_HEIGHT_M - (1.56 * lf - 0.8);
+  return 46.3 + 33.9 * lf - 13.82 * Math.log10(hb) - aHm + (44.9 - 6.55 * Math.log10(hb)) * Math.log10(d);
 };
 
-export const estimateRsrp = (distanceKm: number, mhz: number) => EFFECTIVE_RS_DBM - hataLossDb(distanceKm, mhz);
+/** 天线下倾角与垂直半功率波束宽度（度），3GPP TR 36.814 的宏站取值 */
+const DOWNTILT_DEG = 6;
+const VERTICAL_BEAM_DEG = 10;
+const VERTICAL_MAX_DB = 20;
+
+/**
+ * 天线垂直方向图衰减（dB，3GPP TR 36.814）：主瓣朝下倾 6° 打向几百米外，站正下方反而落在旁瓣里。
+ * 没有这一项，车从塔下开过时 Hata 会算出一个几十 dB 的尖峰，真实路测里看不到这种尖峰。
+ */
+export const verticalLossDb = (distanceKm: number) => {
+  const elevation = (Math.atan2(BASE_HEIGHT_M - MOBILE_HEIGHT_M, distanceKm * 1000) * 180) / Math.PI;
+  return Math.min(12 * ((elevation - DOWNTILT_DEG) / VERTICAL_BEAM_DEG) ** 2, VERTICAL_MAX_DB);
+};
+
+/** 中值 RSRP（dBm）：等效发射功率 − Hata 路径损耗 − 垂直方向图衰减，不含阴影衰落 */
+export const estimateRsrp = (distanceKm: number, mhz: number) =>
+  EFFECTIVE_RS_DBM - hataLossDb(distanceKm, mhz) - verticalLossDb(distanceKm);
+
+/** 阴影衰落：对数正态，标准差 6 dB、相关距离 50 米（3GPP 城区宏站 NLOS 取值，Gudmundson 指数相关） */
+export const SHADOW_SIGMA_DB = 6;
+export const SHADOW_DECORR_M = 50;
+
+/** 确定性伪随机（mulberry32）：同一个站每次算出同一条阴影衰落曲线，页面刷新数字不变 */
+const mulberry32 = (seed: number) => {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+/** 标准正态（Box–Muller） */
+const gaussian = (rand: () => number) => {
+  const u = Math.max(rand(), 1e-12);
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rand());
+};
 
 /** 无服务：附近 6 公里内没有这家这种制式的站 */
 export const NO_SERVICE_DBM = -140;
@@ -336,6 +373,22 @@ export const analyzeDrive = (
   const used = new Set<number>();
   const reach = Math.ceil(SEARCH_KM / 111 / GRID_DEG);
 
+  // 每个站一条沿路相关的阴影衰落：s_k = ρ·s_(k−1) + √(1−ρ²)·σ·n，ρ 由两次采样间走过的距离决定
+  const shadow = new Map<number, { value: number; rand: () => number; km: number }>();
+  const shadowAt = (si: number, atKm: number) => {
+    let state = shadow.get(si);
+    if (!state) {
+      const rand = mulberry32((sites[si].node * 2654435761) ^ (radio === 'NR' ? 0x9e3779b9 : 0x85ebca6b));
+      state = { value: gaussian(rand) * SHADOW_SIGMA_DB, rand, km: atKm };
+      shadow.set(si, state);
+    } else if (atKm !== state.km) {
+      const rho = Math.exp(-(Math.abs(atKm - state.km) * 1000) / SHADOW_DECORR_M);
+      state.value = rho * state.value + Math.sqrt(1 - rho * rho) * SHADOW_SIGMA_DB * gaussian(state.rand);
+      state.km = atKm;
+    }
+    return state.value;
+  };
+
   let current = -1;
   let candidate = -1;
   let candidateSince = 0;
@@ -357,7 +410,7 @@ export const analyzeDrive = (
           const d = haversineKm(p.lon, p.lat, sites[si].lon, sites[si].lat);
           if (d > SEARCH_KM) continue;
           nearest = Math.min(nearest, d);
-          const level = estimateRsrp(d, mhz);
+          const level = estimateRsrp(d, mhz) + shadowAt(si, p.km);
           levels.set(si, level);
           if (level > bestLevel) {
             bestLevel = level;

@@ -1,6 +1,6 @@
 name: Map data
 
-# 下载地图演示用的美国公开原始数据（OpenCelliD 公开镜像、NOAA AIS），裁剪后推到孤立分支 map-data-staging。
+# 下载地图演示用的美国公开原始数据（OpenCelliD 公开镜像、NOAA AIS、OSRM 路线、Natural Earth 居民点），裁剪后推到孤立分支 map-data-staging。
 # 这些站点在开发用的云端环境里访问不到，所以放在 Actions 里取；之后由 scripts/map-data/ 的 Node 脚本
 # 把原始文件加工成 public/data/map/ 下的成品，成品连同来源与许可说明一起提交。
 # 只在取数脚本或本文件改动时运行，也可以手动触发。产物分支与 master 历史无关，可随时删除。
@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: 只重取一项（cells / ais / route），留空则全部重取
+        description: 只重取一项（cells / ais / route / places），留空则全部重取
         required: false
         default: ''
 
@@ -53,7 +53,7 @@ jobs:
           ONLY: ${{ inputs.only }}
         run: |
           set -- --out "$RUNNER_TEMP/map-data"
-          case "$ONLY" in cells|ais|route) set -- "$@" --only "$ONLY" ;; '') ;; *) echo "bad input: $ONLY"; exit 1 ;; esac
+          case "$ONLY" in cells|ais|route|places) set -- "$@" --only "$ONLY" ;; '') ;; *) echo "bad input: $ONLY"; exit 1 ;; esac
           "$RUNNER_TEMP/venv/bin/python" -I scripts/map-data/fetch_raw.py "$@"
       - name: Push to map-data-staging
         env:

@@ -106,7 +106,7 @@ export const DriveLeftPanel = memo(function DriveLeftPanel(props: LeftProps) {
 
       {a && (
         <PanelSection title={t('drive.kpi')}>
-          {a.usedSites.length === 0 ? (
+          {a.usedSites.length === 0 || covered === 0 ? (
             <div className="text-[13px] text-[var(--ant-color-text-secondary)]">{t('drive.noSites')}</div>
           ) : (
             <>

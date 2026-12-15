@@ -13,7 +13,8 @@ export default {
     '洛杉矶盆地各运营商的跟踪区（OpenCelliD 真实小区）：谁在哪里、多少小区、5G 占几成。点运营商卡片筛选，J / K 逐个看。',
   'page.openlayers.desc':
     '洛杉矶盆地 23,596 个真实蜂窝小区（OpenCelliD）：六边形看密度、放大看单站，框选进表格并导出。',
-  'page.cesium.geohash.desc': '在三维地图上看监测站分布在哪里最密：按网格聚合成柱体，悬停查看数量分布。',
+  'page.cesium.geohash.desc':
+    '全美 68.9 万个小区按 GeoHash 合并成三维柱子：哪里最密、哪里 5G 最多，悬停看城市，点击看明细。',
   'page.cesium.direction.desc': '测向站能截获、定位、解调多远的信号：三层覆盖范围与扫描方向实时联动。',
   'page.cesium.heatmap.desc': '发射机信号在各处有多强：场强热力图与覆盖圈随发射功率变化，点击任意位置读数。',
   'page.cesium.trajectory.desc':

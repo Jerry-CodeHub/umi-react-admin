@@ -387,3 +387,42 @@
 .sit-event[aria-current='true'] {
   background: var(--ant-color-primary-bg);
 }
+
+/* 全美密度：地图左下角图例 */
+.density-legend {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  z-index: 2;
+  width: 200px;
+  padding: 8px 10px;
+  font-size: 11px;
+  line-height: 16px;
+  color: rgb(255 255 255 / 88%);
+  pointer-events: none;
+  background: rgb(10 18 32 / 76%);
+  border-radius: 6px;
+}
+
+.density-legend-title {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.density-legend-bar {
+  height: 8px;
+  border-radius: 4px;
+}
+
+.density-legend-ticks {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+  color: rgb(255 255 255 / 64%);
+}
+
+.density-legend-note {
+  margin-top: 4px;
+  color: rgb(255 255 255 / 64%);
+}

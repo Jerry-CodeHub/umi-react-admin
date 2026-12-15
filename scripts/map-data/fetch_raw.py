@@ -3,8 +3,9 @@
 不需要任何账号或 token：
 - OpenCelliD 基站（CC BY-SA 4.0）：Hugging Face 公开镜像 yuiseki/opencellid 的 2026-10-06 快照，
   镜像逐字节保存 OpenCelliD 官方导出，并把同样的行转成 GeoParquet（来源见其 provenance.yaml）。
-- NOAA 全国 AIS 2024（CC0 1.0）：NOAA PMEL 的 ERDDAP 服务 AIS2024_AIS（数据同 MarineCadastre 的每日文件）；
-  ERDDAP 不可用时退回 coast.noaa.gov 的当日压缩包。
+- NOAA 全国 AIS 2024（CC0 1.0）：MarineCadastre 在 coast.noaa.gov 发布的当日压缩包（原始约 1 分钟一个点）；
+  压缩包取不到时退回 NOAA PMEL 的 ERDDAP 服务 AIS2024_AIS。实测 ERDDAP 那份是抽稀过的
+  （2024-06-12 三小时港区只有 37 艘各 1 个点），画不出航迹，所以只作兜底，并在 manifest 里标出。
 
 产物写到 --out 目录：cells_us_grid.csv.gz、cells_la.csv.gz、ais_lalb.csv.gz、manifest.json。
 用法：python -I scripts/map-data/fetch_raw.py --out <目录>
@@ -122,16 +123,16 @@ def ais_daily_zip(work):
 
 def ais(con, work, out, manifest):
     try:
-        path, info = ais_erddap(work)
-        manifest['ais_source'] = info | {'via': 'erddap'}
-        src = f"read_csv('{path}', header=false, names={AIS_COLUMNS!r}, all_varchar=true)"
-        time_expr = 'time'
-    except Exception as err:  # ERDDAP 挂掉时退回官方当日压缩包
-        manifest['ais_erddap_error'] = repr(err)[:300]
         path, info = ais_daily_zip(work)
         manifest['ais_source'] = info | {'via': 'daily-zip'}
         src = f"read_csv('{path}', header=true, all_varchar=true)"
         time_expr = 'BaseDateTime'
+    except Exception as err:  # 当日压缩包取不到时退回 ERDDAP（抽稀数据，只够兜底）
+        manifest['ais_daily_zip_error'] = repr(err)[:300]
+        path, info = ais_erddap(work)
+        manifest['ais_source'] = info | {'via': 'erddap', 'note': 'decimated, not enough for tracks'}
+        src = f"read_csv('{path}', header=false, names={AIS_COLUMNS!r}, all_varchar=true)"
+        time_expr = 'time'
     w, s, e, n = PORT_BBOX
     dst = os.path.join(out, 'ais_lalb.csv')
     con.execute(

@@ -46,7 +46,19 @@ export const parseViewState = (search: string): MapViewState => {
 };
 
 /**
- * 只写和默认值不同的字段，地址栏保持短；中心取 4 位小数（约 10 米，足够复现视野，又不会长成一串）。
+ * 分享链接里的中心只保留 2 位小数（纬向约 1.1 公里）：足够复现「看的是哪一片」，
+ * 但视野中心即使停在某个站点上，链接也带不出站点的精确位置（站点坐标受权限控制，见 services/types）。
+ */
+export const SHARE_CENTER_DIGITS = 2;
+
+/** 把经纬度取整到分享精度；同时用于判断视野中心是否「就停在」某个站点上 */
+export const roundShareCenter = ([lng, lat]: [number, number]): [number, number] => [
+  Number(lng.toFixed(SHARE_CENTER_DIGITS)),
+  Number(lat.toFixed(SHARE_CENTER_DIGITS)),
+];
+
+/**
+ * 只写和默认值不同的字段，地址栏保持短；中心按 SHARE_CENTER_DIGITS 取整。
  * `defaultBasemap` 随主题变化（浅色主题默认 light，暗色主题默认 dark），等于默认值时不写。
  */
 export const serializeViewState = (state: MapViewState, defaultBasemap: Basemap) => {
@@ -54,7 +66,7 @@ export const serializeViewState = (state: MapViewState, defaultBasemap: Basemap)
   if (state.focus) params.set('focus', state.focus);
   if (state.status) params.set('status', state.status);
   if (state.zoom !== undefined) params.set('z', state.zoom.toFixed(2).replace(/\.?0+$/, ''));
-  if (state.center) params.set('c', state.center.map((v) => v.toFixed(4)).join(','));
+  if (state.center) params.set('c', state.center.map((v) => v.toFixed(SHARE_CENTER_DIGITS)).join(','));
   if (state.basemap && state.basemap !== defaultBasemap) params.set('basemap', state.basemap);
   if (state.heat) params.set('heat', '1');
   const query = params.toString().replace(/%2C/g, ',');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseViewState, serializeViewState } from './viewState';
+import { parseViewState, roundShareCenter, serializeViewState } from './viewState';
 
 describe('viewState', () => {
   it('round-trips every field and keeps focus first', () => {
@@ -7,14 +7,19 @@ describe('viewState', () => {
       focus: 'DEV-SCN-01',
       status: 'fault' as const,
       zoom: 9.5,
-      center: [116.2871, 39.8579] as [number, number],
+      center: [116.29, 39.86] as [number, number],
       basemap: 'osm' as const,
       heat: true,
     };
     const query = serializeViewState(state, 'light');
     expect(query.startsWith('?focus=DEV-SCN-01&')).toBe(true);
-    expect(query).toContain('c=116.2871,39.8579');
+    expect(query).toContain('c=116.29,39.86');
     expect(parseViewState(query)).toEqual(state);
+  });
+
+  it('rounds the shared centre to about 1 km so it never carries an exact station position', () => {
+    expect(serializeViewState({ center: [116.287123, 39.857945] }, 'light')).toBe('?c=116.29,39.86');
+    expect(roundShareCenter([116.287123, 39.857945])).toEqual([116.29, 39.86]);
   });
 
   it('omits defaults so the address stays short', () => {

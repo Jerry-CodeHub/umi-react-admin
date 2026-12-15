@@ -49,7 +49,7 @@ import { countByStatus, coverageKm, neighboursWithin, stepAnomaly, triageSort } 
 import { createBasemapSource } from './basemaps';
 import { clusterStyle } from './clusterStyle';
 import './openlayers.css';
-import { parseViewState, serializeViewState, type Basemap } from './viewState';
+import { parseViewState, roundShareCenter, serializeViewState, type Basemap } from './viewState';
 
 /** 单站点样式：故障在最上、离线其次、在线垫底（密集处少数红点不被几百个绿点盖住） */
 const STATUS_Z_INDEX: Record<string, number> = { online: 1, offline: 2, fault: 3 };
@@ -430,15 +430,20 @@ export default function OpenLayersPage() {
     const map = mapRef.current;
     if (!map || !focusedRef.current) return undefined;
     const view = map.getView();
-    const center = view.getCenter();
+    const viewCenter = view.getCenter();
+    let center = viewCenter ? roundShareCenter(toLonLat(viewCenter) as [number, number]) : undefined;
+    // 视野就停在选中站点上（取整后同一格）时不写中心：收到链接的人按自己有权看到的站点坐标居中。
+    // 平移到别处后照常写取整后的中心，视野得以保留，又不携带站点精确位置
+    if (center && selected) {
+      const [lng, lat] = roundShareCenter([selected.lng, selected.lat]);
+      if (center[0] === lng && center[1] === lat) center = undefined;
+    }
     const query = serializeViewState(
       {
         focus: selected?.id,
         status: filter === 'all' ? undefined : filter,
         zoom: view.getZoom(),
-        // 选中站点时只写站点编号、不写中心：坐标受权限控制（无权限者拿到的是粗化坐标），
-        // 收到链接的人按自己有权看到的坐标定位，链接本身不携带精确位置
-        center: center && !selected ? (toLonLat(center) as [number, number]) : undefined,
+        center,
         basemap,
         heat,
       },

@@ -127,6 +127,26 @@ test('Cesium 远景夜间灯光（NASA GIBS）真实加载且可跨域读作纹�
       } catch (error) {
         out.tiles = `threw ${String(error).slice(0, 80)}`;
       }
+      out.terrain = (host.__viewer?.scene?.globe?._surface?._levelZeroTiles ?? [])
+        .map((t: any) => `${t.x}:${t.data?.terrainState}`)
+        .join(',');
+      out.csp = ((window as any).__csp ?? []).slice(0, 4).join(' ; ');
+      try {
+        const workerUrl = C?.buildModuleUrl?.('Workers/createVerticesFromHeightmap.js');
+        out.workerUrl = workerUrl;
+        const blob = URL.createObjectURL(
+          new Blob([`import "${workerUrl}"; postMessage("loaded");`], { type: 'text/javascript' }),
+        );
+        const worker = new Worker(blob, { type: 'module' });
+        out.workerTest = await new Promise((resolve) => {
+          worker.onerror = (event: any) => resolve(`error ${event?.message ?? ''}`);
+          worker.onmessage = (event: any) => resolve(`message ${event.data}`);
+          setTimeout(() => resolve('no event in 8s'), 8000);
+        });
+        worker.terminate();
+      } catch (error) {
+        out.workerTest = `threw ${String(error).slice(0, 120)}`;
+      }
       try {
         const p = layer.imageryProvider.requestImage(0, 0, 0);
         out.direct = p ? 'promise' : 'undefined';

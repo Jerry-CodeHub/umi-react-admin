@@ -19,7 +19,8 @@ export default {
   'page.cesium.heatmap.desc': '发射机信号在各处有多强：场强热力图与覆盖圈随发射功率变化，点击任意位置读数。',
   'page.cesium.trajectory.desc':
     '沿洛杉矶港到市中心的真实道路开一趟车，看服务基站、信号强度和切换（OpenCelliD 基站，信号按传播模型估算）。',
-  'page.cesium.select.desc': '框选、圈选或测距：在地图上划定范围，汇总范围内站点的状态。',
+  'page.cesium.select.desc':
+    '洛杉矶盆地 23,596 个真实小区（OpenCelliD）：画圆、矩形或多边形统计范围内的小区与基站，按运营商和制式拆开，还能测距。',
   'page.cesium.situation.desc':
     '洛杉矶港、长滩港 300 艘船 3 小时的真实 AIS 回放：箭头是航行中的船，圆点是停泊的；点船看详情，点右侧动态跳到那一刻。',
   'page.calendar.desc': '团队的值班交接、现场巡检和复盘评审日程，按月、周、日查看。',

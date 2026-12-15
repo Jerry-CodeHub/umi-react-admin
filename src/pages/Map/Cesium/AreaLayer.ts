@@ -1,0 +1,287 @@
+/**
+ * 范围统计页的三维图层：
+ * - 全部 23,596 个小区画成一层点（PointPrimitiveCollection，一次绘制），按运营商品牌色；
+ *   有范围时范围外的点压暗，范围内的一眼跳出来（Esri 选择集的做法）；
+ * - 范围内的每个基站（eNB / gNB）立一根圆柱，柱高是它的小区数，同样一个 Primitive 合批；
+ * - 范围边界画成半透明的围墙，斜着看也知道统计的是哪一块；
+ * - 画范围和测距时的橡皮筋预览、测距每段的读数。
+ */
+import { requestFrame } from '@/components/CesiumViewer';
+import * as Cesium from 'cesium';
+import { shapeRing, type AreaShape, type LonLat, type NodeColumn } from '../Shared/areaQuery';
+import { OPERATOR_COLOR, type CellDataset } from '../Shared/cellData';
+
+/** 每个小区柱高（米）；最高 12 个小区的站约 840 米，斜看 10 公里外仍分得清 */
+export const METERS_PER_CELL = 70;
+const NODE_RADIUS = 42;
+const WALL_HEIGHT = 450;
+const ACCENT = '#ffd666';
+const OUTLINE = Cesium.Color.fromCssColorString('#0b1220');
+
+export interface AreaLayer {
+  setShape(shape: AreaShape | undefined, inside: ReadonlySet<number> | undefined): void;
+  setNodes(nodes: NodeColumn[]): void;
+  highlight(cell: number | undefined, node: number | undefined): void;
+  /** 画图预览（橡皮筋）：范围或测距折线；undefined 清空 */
+  preview(shape: AreaShape | undefined, path?: LonLat[]): void;
+  /** 测距结果：折线 + 每段读数 + 终点合计 */
+  measure(path: LonLat[], labels: string[], total: string | undefined): void;
+  pick(position: Cesium.Cartesian2): { cell?: number; node?: number } | undefined;
+  /** 屏幕点 → 地面经纬度 */
+  ground(position: Cesium.Cartesian2): LonLat | undefined;
+  destroy(): void;
+}
+
+const lonLatsToCartesians = (points: readonly LonLat[], height = 0) =>
+  Cesium.Cartesian3.fromDegreesArrayHeights(points.flatMap(([lon, lat]) => [lon, lat, height]));
+
+export const createAreaLayer = (viewer: Cesium.Viewer, ds: CellDataset, labelFont: string): AreaLayer => {
+  const { scene } = viewer;
+  const brand = ds.operators.map((key) => Cesium.Color.fromCssColorString(OPERATOR_COLOR[key]));
+  const dim = brand.map((c) => c.withAlpha(0.16));
+
+  const points = scene.primitives.add(new Cesium.PointPrimitiveCollection()) as Cesium.PointPrimitiveCollection;
+  const scale = new Cesium.NearFarScalar(1_500, 2.4, 120_000, 0.7);
+  for (let i = 0; i < ds.count; i += 1) {
+    points.add({
+      id: i,
+      position: Cesium.Cartesian3.fromDegrees(ds.lon[i], ds.lat[i], 2),
+      pixelSize: 4,
+      color: brand[ds.op[i]],
+      scaleByDistance: scale,
+    });
+  }
+
+  // 高亮用单独的一个点：不改两万多个点里的那一个，撤销时也不用记旧值
+  const focus = scene.primitives.add(new Cesium.PointPrimitiveCollection()) as Cesium.PointPrimitiveCollection;
+  const focusPoint = focus.add({
+    show: false,
+    pixelSize: 11,
+    color: Cesium.Color.WHITE,
+    outlineColor: Cesium.Color.fromCssColorString(ACCENT),
+    outlineWidth: 3,
+    disableDepthTestDistance: Number.POSITIVE_INFINITY,
+  });
+
+  const entities = new Cesium.CustomDataSource('area');
+  viewer.dataSources.add(entities);
+  const previewEntities = new Cesium.CustomDataSource('area-preview');
+  viewer.dataSources.add(previewEntities);
+
+  let nodePrimitive: Cesium.Primitive | undefined;
+  let nodes: NodeColumn[] = [];
+  let litNode: number | undefined;
+
+  const paintNode = (index: number, color: Cesium.Color) => {
+    if (!nodePrimitive?.ready) return;
+    const attrs = nodePrimitive.getGeometryInstanceAttributes(index);
+    if (attrs) attrs.color = Cesium.ColorGeometryInstanceAttribute.toValue(color, attrs.color);
+  };
+  let wantedNode: number | undefined;
+  const applyNode = () => {
+    if (litNode !== undefined && nodes[litNode]) paintNode(litNode, brand[nodes[litNode].op]);
+    litNode = undefined;
+    if (wantedNode !== undefined && nodes[wantedNode]) {
+      paintNode(wantedNode, Cesium.Color.fromCssColorString(ACCENT));
+      litNode = wantedNode;
+    }
+  };
+
+  const drawShape = (layer: Cesium.CustomDataSource, shape: AreaShape, preview: boolean) => {
+    const ring = shapeRing(shape);
+    const closed = [...ring, ring[0]];
+    const accent = Cesium.Color.fromCssColorString(ACCENT);
+    layer.entities.add({
+      polygon: {
+        hierarchy: new Cesium.PolygonHierarchy(lonLatsToCartesians(ring)),
+        material: accent.withAlpha(preview ? 0.12 : 0.06),
+        height: 0,
+      },
+    });
+    layer.entities.add({
+      polyline: { positions: lonLatsToCartesians(closed, 3), width: 2.5, material: accent },
+    });
+    if (!preview)
+      layer.entities.add({
+        wall: {
+          positions: lonLatsToCartesians(closed),
+          maximumHeights: closed.map(() => WALL_HEIGHT),
+          minimumHeights: closed.map(() => 0),
+          material: new Cesium.StripeMaterialProperty({
+            evenColor: accent.withAlpha(0.16),
+            oddColor: accent.withAlpha(0.02),
+            orientation: Cesium.StripeOrientation.HORIZONTAL,
+            repeat: 6,
+          }),
+        },
+      });
+  };
+
+  const label = (layer: Cesium.CustomDataSource, at: LonLat, text: string, strong = false) =>
+    layer.entities.add({
+      position: Cesium.Cartesian3.fromDegrees(at[0], at[1], 4),
+      label: {
+        text,
+        font: strong ? `700 ${labelFont}` : labelFont,
+        fillColor: Cesium.Color.WHITE,
+        outlineColor: OUTLINE,
+        outlineWidth: 3,
+        style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+        showBackground: strong,
+        backgroundColor: OUTLINE.withAlpha(0.78),
+        pixelOffset: new Cesium.Cartesian2(0, -10),
+        verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      },
+    });
+
+  const measureLayer = new Cesium.CustomDataSource('area-measure');
+  viewer.dataSources.add(measureLayer);
+
+  return {
+    setShape(shape, inside) {
+      entities.entities.removeAll();
+      for (let i = 0; i < points.length; i += 1) {
+        const p = points.get(i);
+        const op = ds.op[i];
+        p.color = !inside || inside.has(i) ? brand[op] : dim[op];
+      }
+      if (shape) drawShape(entities, shape, false);
+      requestFrame(viewer);
+    },
+    setNodes(next) {
+      if (nodePrimitive) scene.primitives.remove(nodePrimitive);
+      nodePrimitive = undefined;
+      nodes = next;
+      litNode = undefined;
+      if (next.length === 0) {
+        requestFrame(viewer);
+        return;
+      }
+      const instances = next.map((node, index) => {
+        const height = node.cells.length * METERS_PER_CELL;
+        const base = Cesium.Transforms.eastNorthUpToFixedFrame(Cesium.Cartesian3.fromDegrees(node.lon, node.lat, 0));
+        return new Cesium.GeometryInstance({
+          id: index,
+          geometry: new Cesium.CylinderGeometry({
+            length: height,
+            topRadius: NODE_RADIUS,
+            bottomRadius: NODE_RADIUS,
+            slices: 12,
+            vertexFormat: Cesium.PerInstanceColorAppearance.VERTEX_FORMAT,
+          }),
+          modelMatrix: Cesium.Matrix4.multiplyByTranslation(
+            base,
+            new Cesium.Cartesian3(0, 0, height / 2),
+            new Cesium.Matrix4(),
+          ),
+          attributes: { color: Cesium.ColorGeometryInstanceAttribute.fromColor(brand[node.op]) },
+        });
+      });
+      const pending = scene.primitives.add(
+        new Cesium.Primitive({
+          geometryInstances: instances,
+          appearance: new Cesium.PerInstanceColorAppearance({ translucent: false, closed: true }),
+          asynchronous: true,
+        }),
+      ) as Cesium.Primitive;
+      nodePrimitive = pending;
+      const remove = scene.postRender.addEventListener(() => {
+        if (pending !== nodePrimitive) {
+          remove();
+          return;
+        }
+        if (!pending.ready) {
+          requestFrame(viewer);
+          return;
+        }
+        remove();
+        applyNode();
+      });
+      requestFrame(viewer);
+    },
+    highlight(cell, node) {
+      if (cell === undefined) focusPoint.show = false;
+      else {
+        focusPoint.show = true;
+        focusPoint.position = Cesium.Cartesian3.fromDegrees(ds.lon[cell], ds.lat[cell], 4);
+      }
+      wantedNode = node;
+      applyNode();
+      requestFrame(viewer);
+    },
+    preview(shape, path) {
+      previewEntities.entities.removeAll();
+      if (shape) drawShape(previewEntities, shape, true);
+      if (path && path.length >= 2)
+        previewEntities.entities.add({
+          polyline: {
+            positions: lonLatsToCartesians(path, 3),
+            width: 2,
+            material: new Cesium.PolylineDashMaterialProperty({ color: Cesium.Color.fromCssColorString(ACCENT) }),
+          },
+        });
+      requestFrame(viewer);
+    },
+    measure(path, labels, total) {
+      measureLayer.entities.removeAll();
+      if (path.length >= 1) {
+        measureLayer.entities.add({
+          polyline: {
+            positions: lonLatsToCartesians(path, 3),
+            width: 3,
+            material: new Cesium.PolylineOutlineMaterialProperty({
+              color: Cesium.Color.WHITE,
+              outlineColor: OUTLINE,
+              outlineWidth: 1.5,
+            }),
+          },
+        });
+        path.forEach(([lon, lat]) =>
+          measureLayer.entities.add({
+            position: Cesium.Cartesian3.fromDegrees(lon, lat, 3),
+            point: {
+              pixelSize: 7,
+              color: Cesium.Color.WHITE,
+              outlineColor: OUTLINE,
+              outlineWidth: 2,
+              disableDepthTestDistance: Number.POSITIVE_INFINITY,
+            },
+          }),
+        );
+        labels.forEach((text, k) => {
+          const a = path[k];
+          const b = path[k + 1];
+          if (b) label(measureLayer, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], text);
+        });
+        if (total) label(measureLayer, path[path.length - 1], total, true);
+      }
+      requestFrame(viewer);
+    },
+    pick(position) {
+      const picked = scene.pick(position) as { id?: unknown; primitive?: unknown; collection?: unknown } | undefined;
+      if (!picked || typeof picked.id !== 'number') return undefined;
+      if (picked.primitive === nodePrimitive) return { node: picked.id };
+      if (picked.collection === points) return { cell: picked.id };
+      return undefined;
+    },
+    ground(position) {
+      const ray = viewer.camera.getPickRay(position);
+      const hit = ray ? scene.globe.pick(ray, scene) : undefined;
+      const cartesian = hit ?? viewer.camera.pickEllipsoid(position, scene.globe.ellipsoid);
+      if (!cartesian) return undefined;
+      const c = Cesium.Cartographic.fromCartesian(cartesian);
+      return [Cesium.Math.toDegrees(c.longitude), Cesium.Math.toDegrees(c.latitude)];
+    },
+    destroy() {
+      if (viewer.isDestroyed()) return;
+      scene.primitives.remove(points);
+      scene.primitives.remove(focus);
+      if (nodePrimitive) scene.primitives.remove(nodePrimitive);
+      viewer.dataSources.remove(entities, true);
+      viewer.dataSources.remove(previewEntities, true);
+      viewer.dataSources.remove(measureLayer, true);
+      requestFrame(viewer);
+    },
+  };
+};

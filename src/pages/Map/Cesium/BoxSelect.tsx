@@ -1,491 +1,542 @@
-import { cesiumColor, SceneStage, useCesiumViewer } from '@/components/CesiumViewer';
-import { pulseRing, tagLabel } from '@/components/CesiumViewer/effects';
-import { ACCENT_CSS } from '@/components/CesiumViewer/palette';
-import { addStationPoints, pickLngLat, STATUS_CSS } from '@/components/CesiumViewer/stations';
+/**
+ * 范围统计：在洛杉矶盆地的真实小区上画一块范围（圆、矩形、多边形），立刻看到里面有多少小区、多少基站、
+ * 各家运营商和各种制式各占多少；也能连续测距。数据是 OpenCelliD 2026-10 快照（CC BY-SA 4.0）。
+ *
+ * 交互取自同类产品里真正好用的部分：
+ * - Esri Map Viewer 的「选择 + 汇总 + 属性表」：范围外的点压暗，范围内的进底部表格，可导出 CSV / GeoJSON；
+ * - Google 地图的「测量距离」：单击加点，逐段读数和合计跟着走，双击结束；
+ * - kepler.gl 的三维柱：范围内每个基站立一根柱子，柱高是它的小区数，斜着看就知道哪几个站最重；
+ * - 常用区域一键套用（市中心、机场、港口、好莱坞，各 3 公里半径），打开就有结果，不是一张空地图；
+ * - 范围、选中的小区和单位写进地址栏，复制链接就是同一个画面。
+ */
+import { ON_DEMAND_RENDERING, requestFrame, useCesiumViewer } from '@/components/CesiumViewer';
 import DemoPage from '@/components/DemoPage';
-import { DEVICE_STATUS_KEYS } from '@/constants/enums';
-import { useApi } from '@/hooks/useApi';
-import { useEnums } from '@/hooks/useEnums';
-import { listAllDevices } from '@/services/ops';
-import type { Device } from '@/services/types';
-import { distanceKm, circle as geodesyCircle } from '@/utils/MapCompute/geodesy';
-import {
-  AimOutlined,
-  ClearOutlined,
-  ColumnWidthOutlined,
-  GatewayOutlined,
-  RadiusSettingOutlined,
-} from '@ant-design/icons';
-import { useIntl } from '@umijs/max';
-import { Badge, Button, Listy, Segmented, Space, Typography } from 'antd';
+import { CellPanel } from '@/pages/Map/OpenLayers/CellPanel';
+import { CellTable } from '@/pages/Map/OpenLayers/CellTable';
+import { radioName, useOperatorName } from '@/pages/Map/OpenLayers/FilterPanel';
+import { TableOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Tooltip } from 'antd';
 import * as Cesium from 'cesium';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  cellsInShape,
+  decodeShape,
+  encodeShape,
+  lonLatKm,
+  nodesOf,
+  pathKm,
+  shapeAreaKm2,
+  shapeCenter,
+  type AreaShape,
+  type LonLat,
+} from '../Shared/areaQuery';
+import {
+  cellKey,
+  cellParts,
+  cellStats,
+  dayToIso,
+  downloadText,
+  findCell,
+  loadCells,
+  operatorOf,
+  radioOf,
+  toCsv,
+  toGeoJson,
+  type CellDataset,
+  type OperatorKey,
+} from '../Shared/cellData';
+import { CesiumMap } from '../Shared/CesiumMap';
+import { DataBadge, isTypingTarget, MapWorkbench } from '../Shared/MapWorkbench';
+import { createAreaLayer, type AreaLayer } from './AreaLayer';
+import {
+  AreaLeftPanel,
+  PRESET_RADIUS_KM,
+  PRESETS,
+  useAreaFormat,
+  type AreaSummary,
+  type AreaTool,
+  type PresetKey,
+  type Units,
+} from './AreaPanels';
 
-type Tool = 'box' | 'polygon' | 'circle' | 'measure';
+const PITCH = -42;
+const presetShape = (key: PresetKey): AreaShape => {
+  const preset = PRESETS.find((p) => p.key === key) ?? PRESETS[0];
+  return { kind: 'circle', center: [preset.center[0], preset.center[1]], radiusKm: PRESET_RADIUS_KM };
+};
+const presetOf = (shape: AreaShape | undefined) =>
+  shape ? PRESETS.find((p) => encodeShape(presetShape(p.key)) === encodeShape(shape))?.key : undefined;
 
-const NMI_PER_KM = 1 / 1.852;
+/** 范围的「半径」（公里）：取等面积圆，镜头按它退后 */
+const reachKm = (shape: AreaShape) => Math.max(0.4, Math.sqrt(shapeAreaKm2(shape) / Math.PI));
 
-/** 多边形内判定（射线法，经纬平面；演示尺度足够） */
-const pointInPolygon = (p: [number, number], polygon: [number, number][]) => {
-  let inside = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const [xi, yi] = polygon[i];
-    const [xj, yj] = polygon[j];
-    if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
+/** 斜看一个点：相机放在它南边，俯角 42°，视线长 distanceKm */
+const viewFrom = ([lon, lat]: LonLat, distanceKm: number): [number, number, number] => {
+  const pitch = Cesium.Math.toRadians(-PITCH);
+  return [lon, lat - (distanceKm * Math.cos(pitch)) / 110.574, distanceKm * Math.sin(pitch) * 1000];
 };
 
-/**
- * 空间查询与量测页：四种工具——按住拖拽的矩形框选、点击加点双击收口的多边形套索、
- * 两击定圆的圆形选择（半径实时预览）、多段连续量测（逐段标注 + 累计里程，km/nmi 切换）。
- * 选中站点在右列面板汇总（状态分布 + 列表），hover 列表项在地图上脉冲高亮该站。
- */
+const readQuery = () => {
+  const p = new URLSearchParams(window.location.search);
+  const raw = p.get('a');
+  return {
+    shape: raw === 'none' ? undefined : (decodeShape(raw) ?? presetShape('dtla')),
+    cell: p.get('cell') ?? undefined,
+    units: (p.get('u') === 'mi' ? 'mi' : 'km') as Units,
+  };
+};
+
 export default function BoxSelect() {
-  const intl = useIntl();
-  const t = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
-  const enums = useEnums();
-  const { data: devices } = useApi(listAllDevices);
-  const [tool, setTool] = useState<Tool>();
-  const [selected, setSelected] = useState<Device[]>();
-  const [measureTotal, setMeasureTotal] = useState<number>();
-  const [units, setUnits] = useState<'km' | 'nmi'>('km');
-  const [hoverDevice, setHoverDevice] = useState<Device>();
+  const { message } = App.useApp();
+  const { t, fmt, length } = useAreaFormat();
+  const opName = useOperatorName();
+  const initial = useMemo(readQuery, []);
+  const [ds, setDs] = useState<CellDataset>();
+  const [loadError, setLoadError] = useState<string>();
+  const [shape, setShape] = useState<AreaShape | undefined>(initial.shape);
+  const [tool, setTool] = useState<AreaTool>('pan');
+  const [units, setUnits] = useState<Units>(initial.units);
+  const [selected, setSelected] = useState<number>();
+  const [selectedNode, setSelectedNode] = useState<number>();
+  const [hoverCell, setHoverCell] = useState<number>();
+  const [hoverNode, setHoverNode] = useState<number>();
+  const [tip, setTip] = useState<{ x: number; y: number; cell?: number; node?: number }>();
+  const [measurePath, setMeasurePath] = useState<LonLat[]>([]);
+  const [tableOpen, setTableOpen] = useState(true);
+  const [layer, setLayer] = useState<AreaLayer>();
 
-  const toolRef = useRef<Tool>(undefined);
-  const devicesRef = useRef<Device[]>([]);
-  // 提交图形层（start/clear 会整层清空）与预览实体分离：橡皮筋/预览边/圆预览/测量线
-  // 若与提交图形同层，首次 start() 的 removeAll() 就会把它们移出可视化管线，之后
-  // show=true 全部作用在已脱管实体上——四种实时预览静默失效
-  const layerRef = useRef<Cesium.CustomDataSource>(null);
-  const previewsRef = useRef<Cesium.Entity[]>([]);
-  const highlightRef = useRef<Cesium.Entity>(null);
-  // 各工具的进行时状态（不进 React state，避免每帧渲染）
-  const boxDragRef = useRef<{ start?: [number, number]; current?: [number, number] }>({});
-  const polygonRef = useRef<[number, number][]>([]);
-  const circleRef = useRef<{ center?: [number, number]; edge?: [number, number] }>({});
-  const measureRef = useRef<[number, number][]>([]);
-  devicesRef.current = devices ?? [];
-  toolRef.current = tool;
-  // fmtLen 被 onReady 里的 CallbackProperty/标签闭包长期持有，直接读 state 会冻结在首次渲染的
-  // 单位上（切 km→nmi 后侧板变了、圆半径与量测标签不变）：走 ref 取当前值
-  const unitsRef = useRef(units);
-  unitsRef.current = units;
+  useEffect(() => {
+    loadCells().then(
+      (cells) => {
+        setDs(cells);
+        if (initial.cell) setSelected(findCell(cells, initial.cell));
+      },
+      (error: unknown) => setLoadError(String(error)),
+    );
+  }, [initial.cell]);
 
-  const fmtLen = (km: number) =>
-    unitsRef.current === 'km' ? `${km.toFixed(1)} km` : `${(km * NMI_PER_KM).toFixed(1)} nmi`;
+  const inside = useMemo(() => (ds && shape ? cellsInShape(ds, shape) : undefined), [ds, shape]);
+  const insideSet = useMemo(() => (inside ? new Set(inside) : undefined), [inside]);
+  const nodes = useMemo(() => (ds && inside ? nodesOf(ds, inside) : []), [ds, inside]);
+  const summary: AreaSummary | undefined = useMemo(() => {
+    if (!ds || !shape || !inside) return undefined;
+    const nodesByOperator: Record<OperatorKey, number> = { tmobile: 0, att: 0, verizon: 0, boost: 0, other: 0 };
+    nodes.forEach((n) => {
+      nodesByOperator[ds.operators[n.op]] += 1;
+    });
+    return {
+      areaKm2: shapeAreaKm2(shape),
+      stats: cellStats(ds, inside),
+      nodes,
+      nodesByOperator,
+      tacs: new Set(inside.map((i) => `${ds.plmn[i]}-${ds.area[i]}`)).size,
+    };
+  }, [ds, shape, inside, nodes]);
 
+  const home = useMemo(
+    () =>
+      initial.shape
+        ? viewFrom(shapeCenter(initial.shape), reachKm(initial.shape) * 3.6)
+        : viewFrom([-118.25, 33.95], 50),
+    [initial.shape],
+  );
   const { containerRef, viewer, error, basemapFailed, retry } = useCesiumViewer({
-    home: [108, 35, 4_600_000],
-    entry: { pitch: Cesium.Math.toRadians(-90) },
-    onReady: (instance) => {
-      const layer = new Cesium.CustomDataSource('select');
-      instance.dataSources.add(layer);
-      layerRef.current = layer;
-      // 预览实体专层：从不清空，仅靠 show 开关（见上方 previewsRef 注释）
-      const previewLayer = new Cesium.CustomDataSource('select-preview');
-      instance.dataSources.add(previewLayer);
-
-      const cursor = (next?: Tool) => {
-        (instance.container as HTMLElement).style.cursor = next ? 'crosshair' : '';
-      };
-
-      /* 矩形：按住拖拽（LEFT_DOWN 起点、MOUSE_MOVE 橡皮筋、LEFT_UP 定选） */
-      const rubberBand = previewLayer.entities.add({
-        rectangle: {
-          coordinates: new Cesium.CallbackProperty(() => {
-            const { start, current } = boxDragRef.current;
-            if (!start || !current) return new Cesium.Rectangle(0, 0, 0, 0);
-            return Cesium.Rectangle.fromDegrees(
-              Math.min(start[0], current[0]),
-              Math.min(start[1], current[1]),
-              Math.max(start[0], current[0]),
-              Math.max(start[1], current[1]),
-            );
-          }, false),
-          material: cesiumColor(ACCENT_CSS.selection, 0.15),
-          outline: true,
-          outlineColor: cesiumColor(ACCENT_CSS.selection),
-        },
-      });
-      rubberBand.show = false;
-
-      /* 多边形：点击加点 + 指向光标的预览边；双击收口（光标点存闭包变量，每帧变不值 setState） */
-      let polygonCursor: [number, number] | undefined;
-      const previewLine = previewLayer.entities.add({
-        polyline: {
-          positions: new Cesium.CallbackProperty(() => {
-            const points = polygonRef.current;
-            if (points.length === 0) return [];
-            const seq = points.flatMap((p) => [p[0], p[1]]);
-            if (polygonCursor) seq.push(polygonCursor[0], polygonCursor[1]);
-            if (points.length >= 2) seq.push(points[0][0], points[0][1]);
-            return Cesium.Cartesian3.fromDegreesArray(seq);
-          }, false),
-          width: 2,
-          material: cesiumColor(ACCENT_CSS.selection, 0.9),
-          clampToGround: true,
-        },
-      });
-      previewLine.show = false;
-
-      /* 圆形：两击定圆（中心 → 边缘），半径实时预览 */
-      const circleRadiusKm = () => {
-        const { center, edge } = circleRef.current;
-        return center && edge ? distanceKm(center, edge) : 0;
-      };
-      const circlePreview = previewLayer.entities.add({
-        ellipse: {
-          semiMajorAxis: new Cesium.CallbackProperty(() => circleRadiusKm() * 1000, false),
-          semiMinorAxis: new Cesium.CallbackProperty(() => circleRadiusKm() * 1000, false),
-          material: cesiumColor(ACCENT_CSS.selection, 0.14),
-          outline: true,
-          outlineColor: cesiumColor(ACCENT_CSS.selection),
-        },
-        position: new Cesium.CallbackPositionProperty(() => {
-          const c = circleRef.current.center;
-          return c ? Cesium.Cartesian3.fromDegrees(c[0], c[1]) : undefined;
-        }, false),
-        label: {
-          ...tagLabel({ font: '11px ui-monospace, Menlo, monospace' }),
-          text: new Cesium.CallbackProperty(() => {
-            const r = circleRadiusKm();
-            return r > 0 ? fmtLen(r) : '';
-          }, false) as unknown as string,
-          eyeOffset: new Cesium.Cartesian3(0, 0, -10),
-        },
-      });
-      circlePreview.show = false;
-
-      /* 量测：多段折线 + 逐段标注 + 累计 */
-      const measureLine = previewLayer.entities.add({
-        polyline: {
-          positions: new Cesium.CallbackProperty(() => {
-            const seq = measureRef.current.flatMap((p) => [p[0], p[1]]);
-            return seq.length >= 4 ? Cesium.Cartesian3.fromDegreesArray(seq) : [];
-          }, false),
-          width: 2.4,
-          material: cesiumColor('#fadb14', 0.95),
-          clampToGround: true,
-        },
-      });
-      measureLine.show = false;
-      previewsRef.current = [rubberBand, previewLine, circlePreview, measureLine];
-
-      const finishMeasure = () => {
-        const points = measureRef.current;
-        let total = 0;
-        for (let i = 1; i < points.length; i++) total += distanceKm(points[i - 1], points[i]);
-        if (points.length >= 2) setMeasureTotal(total);
-        measureRef.current = [];
-      };
-
-      const handler = new Cesium.ScreenSpaceEventHandler(instance.scene.canvas);
-      handler.setInputAction((down: { position: Cesium.Cartesian2 }) => {
-        if (toolRef.current !== 'box') return;
-        const lngLat = pickLngLat(instance, down.position);
-        if (!lngLat) return;
-        boxDragRef.current = { start: lngLat, current: lngLat };
-        rubberBand.show = true;
-      }, Cesium.ScreenSpaceEventType.LEFT_DOWN);
-      handler.setInputAction((move: { endPosition: Cesium.Cartesian2 }) => {
-        const active = toolRef.current;
-        const lngLat = pickLngLat(instance, move.endPosition);
-        if (!lngLat || !active) {
-          if (!active) polygonCursor = undefined;
-          return;
-        }
-        if (active === 'box' && boxDragRef.current.start) {
-          boxDragRef.current.current = lngLat;
-        } else if (active === 'polygon') {
-          polygonCursor = lngLat;
-        } else if (active === 'circle' && circleRef.current.center) {
-          circleRef.current.edge = lngLat;
-        }
-      }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
-      handler.setInputAction((_up: { position: Cesium.Cartesian2 }) => {
-        if (toolRef.current !== 'box') return;
-        const { start, current } = boxDragRef.current;
-        boxDragRef.current = {};
-        rubberBand.show = false;
-        if (!start || !current) return;
-        const rect = Cesium.Rectangle.fromDegrees(
-          Math.min(start[0], current[0]),
-          Math.min(start[1], current[1]),
-          Math.max(start[0], current[0]),
-          Math.max(start[1], current[1]),
-        );
-        layer.entities.add({
-          rectangle: {
-            coordinates: rect,
-            material: cesiumColor(ACCENT_CSS.selection, 0.1),
-            outline: true,
-            outlineColor: cesiumColor(ACCENT_CSS.selection, 0.9),
-          },
-        });
-        setSelected(
-          devicesRef.current.filter((d) =>
-            Cesium.Rectangle.contains(rect, Cesium.Cartographic.fromDegrees(d.lng, d.lat)),
-          ),
-        );
-        setTool(undefined);
-        cursor(undefined);
-      }, Cesium.ScreenSpaceEventType.LEFT_UP);
-      handler.setInputAction((click: { position: Cesium.Cartesian2 }) => {
-        const active = toolRef.current;
-        const lngLat = pickLngLat(instance, click.position);
-        if (!active || !lngLat) return;
-        if (active === 'polygon') {
-          polygonRef.current.push(lngLat);
-          layer.entities.add({
-            position: Cesium.Cartesian3.fromDegrees(...lngLat),
-            point: {
-              pixelSize: 7,
-              color: cesiumColor(ACCENT_CSS.selection),
-              outlineColor: Cesium.Color.BLACK,
-              outlineWidth: 1,
-            },
-          });
-          previewLine.show = true;
-        } else if (active === 'circle') {
-          if (!circleRef.current.center) {
-            circleRef.current = { center: lngLat };
-            circlePreview.show = true;
-          } else {
-            circleRef.current.edge = lngLat;
-            const { center, edge } = circleRef.current;
-            const radius = distanceKm(center, edge);
-            const ring = geodesyCircle(center[0], center[1], radius, 6);
-            layer.entities.add({
-              polygon: {
-                hierarchy: Cesium.Cartesian3.fromDegreesArray([...ring, ring[0]].flat()),
-                material: cesiumColor(ACCENT_CSS.selection, 0.1),
-                outline: true,
-                outlineColor: cesiumColor(ACCENT_CSS.selection, 0.9),
-              },
-            });
-            setSelected(devicesRef.current.filter((d) => distanceKm([d.lng, d.lat], center) <= radius));
-            circleRef.current = {};
-            circlePreview.show = false;
-            setTool(undefined);
-            cursor(undefined);
-          }
-        } else if (active === 'measure') {
-          const points = measureRef.current;
-          const prev = points[points.length - 1];
-          measureRef.current.push(lngLat);
-          measureLine.show = true;
-          layer.entities.add({
-            position: Cesium.Cartesian3.fromDegrees(...lngLat),
-            point: { pixelSize: 7, color: cesiumColor('#fadb14'), outlineColor: Cesium.Color.BLACK, outlineWidth: 1 },
-          });
-          if (prev) {
-            let cum = 0;
-            for (let i = 1; i < measureRef.current.length - 1; i++)
-              cum += distanceKm(measureRef.current[i - 1], measureRef.current[i]);
-            const seg = distanceKm(prev, lngLat);
-            layer.entities.add({
-              position: Cesium.Cartesian3.fromDegrees((prev[0] + lngLat[0]) / 2, (prev[1] + lngLat[1]) / 2),
-              label: {
-                ...tagLabel({ font: '11px ui-monospace, Menlo, monospace', fillCss: '#ffe58f' }),
-                text: fmtLen(seg),
-                eyeOffset: new Cesium.Cartesian3(0, 0, -10),
-              },
-            });
-            setMeasureTotal(cum + seg);
-          }
-        }
-      }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
-      handler.setInputAction(() => {
-        const active = toolRef.current;
-        if (active === 'polygon' && polygonRef.current.length >= 3) {
-          const polygon = [...polygonRef.current];
-          layer.entities.add({
-            polygon: {
-              hierarchy: Cesium.Cartesian3.fromDegreesArray([...polygon, polygon[0]].flat()),
-              material: cesiumColor(ACCENT_CSS.selection, 0.1),
-              outline: true,
-              outlineColor: cesiumColor(ACCENT_CSS.selection, 0.9),
-            },
-          });
-          setSelected(devicesRef.current.filter((d) => pointInPolygon([d.lng, d.lat], polygon)));
-          polygonRef.current = [];
-          previewLine.show = false;
-          setTool(undefined);
-          cursor(undefined);
-        } else if (active === 'measure') {
-          finishMeasure();
-          setTool(undefined);
-          cursor(undefined);
-        }
-      }, Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
-
-      return () => {
-        handler.destroy();
-        polygonCursor = undefined;
-        previewsRef.current = [];
-        if (!instance.isDestroyed()) {
-          instance.dataSources.remove(previewLayer, true);
-          instance.dataSources.remove(layer, true);
-        }
-      };
-    },
+    home,
+    entry: { heading: 0, pitch: Cesium.Math.toRadians(PITCH) },
+    viewerOptions: ON_DEMAND_RENDERING,
   });
 
+  // 图层：Viewer 和数据都到了才建
   useEffect(() => {
-    if (!viewer || !devices) return undefined;
-    const points = addStationPoints(viewer, devices);
+    if (!viewer || !ds) return undefined;
+    const next = createAreaLayer(viewer, ds, '600 12px system-ui, sans-serif');
+    // 双击默认会「跟踪实体」把镜头拉走：多边形和测距要用双击收口，关掉它
+    viewer.cesiumWidget.screenSpaceEventHandler.removeInputAction(Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
+    setLayer(next);
     return () => {
-      if (!viewer.isDestroyed()) viewer.scene.primitives.remove(points);
+      next.destroy();
+      setLayer(undefined);
     };
-  }, [viewer, devices]);
+  }, [viewer, ds]);
 
-  /* 列表 hover → 地图脉冲高亮 */
+  useEffect(() => layer?.setShape(shape, insideSet), [layer, shape, insideSet]);
+  useEffect(() => layer?.setNodes(nodes), [layer, nodes]);
+  useEffect(
+    () => layer?.highlight(hoverCell ?? selected, hoverNode ?? selectedNode),
+    [layer, hoverCell, selected, hoverNode, selectedNode],
+  );
+  const lengthRef = useRef(length);
+  lengthRef.current = length;
   useEffect(() => {
-    if (!viewer || viewer.isDestroyed()) return;
-    if (highlightRef.current) {
-      viewer.entities.remove(highlightRef.current);
-      highlightRef.current = null;
-    }
-    if (!hoverDevice) return;
-    highlightRef.current = viewer.entities.add({
-      position: Cesium.Cartesian3.fromDegrees(hoverDevice.lng, hoverDevice.lat, 1000),
-      ellipse: pulseRing(ACCENT_CSS.selection, 26_000, 1.4),
-    });
-  }, [viewer, hoverDevice]);
+    if (!layer) return;
+    const fmtLen = lengthRef.current;
+    const segments = measurePath.slice(1).map((p, k) => fmtLen(lonLatKm(measurePath[k], p), units));
+    layer.measure(measurePath, segments, measurePath.length >= 3 ? fmtLen(pathKm(measurePath), units) : undefined);
+  }, [layer, measurePath, units]);
 
-  // 只清提交图形层；预览实体在专层上常驻，随工具状态重置一并隐藏
-  const resetShapes = () => {
-    layerRef.current?.entities.removeAll();
-    previewsRef.current.forEach((entity) => {
-      entity.show = false;
-    });
-    boxDragRef.current = {};
-    polygonRef.current = [];
-    circleRef.current = {};
-    measureRef.current = [];
-    setSelected(undefined);
-    setMeasureTotal(undefined);
-  };
+  // 换了范围，原来选中的基站下标就对不上了
+  useEffect(() => {
+    setSelectedNode(undefined);
+    setHoverNode(undefined);
+  }, [nodes]);
 
-  const start = (next: Tool) => {
-    resetShapes();
-    setTool(next);
-    // viewer 未就绪（首帧、底图重试换实例的空窗）时只切工具状态，不碰光标
-    if (viewer) (viewer.container as HTMLElement).style.cursor = 'crosshair';
-  };
+  // 地址栏：范围、选中的小区、单位
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('a', shape ? encodeShape(shape) : 'none');
+    if (ds && selected !== undefined) url.searchParams.set('cell', cellKey(ds, selected));
+    else url.searchParams.delete('cell');
+    if (units === 'mi') url.searchParams.set('u', 'mi');
+    else url.searchParams.delete('u');
+    window.history.replaceState(window.history.state, '', url);
+  }, [shape, selected, units, ds]);
 
-  const clear = () => {
-    resetShapes();
-    setTool(undefined);
-    if (viewer) (viewer.container as HTMLElement).style.cursor = '';
-  };
-
-  const legend = (
-    <div className="scene-panel">
-      <Space direction="vertical" size={2}>
-        {DEVICE_STATUS_KEYS.map((status) => (
-          <Badge
-            key={status}
-            color={STATUS_CSS[status]}
-            text={enums.label('deviceStatus', status)}
-            className="text-xs"
-          />
-        ))}
-      </Space>
-    </div>
+  const flyTo = useCallback(
+    (at: LonLat, distanceKm: number, duration: number) => {
+      if (!viewer) return;
+      const [lon, lat, height] = viewFrom(at, distanceKm);
+      viewer.camera.flyTo({
+        destination: Cesium.Cartesian3.fromDegrees(lon, lat, height),
+        orientation: { heading: 0, pitch: Cesium.Math.toRadians(PITCH), roll: 0 },
+        duration,
+      });
+    },
+    [viewer],
+  );
+  const flyToShape = useCallback(
+    (target: AreaShape) => flyTo(shapeCenter(target), reachKm(target) * 3.6, 1.2),
+    [flyTo],
   );
 
-  const resultPanel =
-    selected && selected.length > 0 ? (
-      <div className="scene-panel">
-        <div className="scene-panel-title">
-          {t('cesium.select.result', {
-            count: selected.length,
-            online: selected.filter((d) => d.status === 'online').length,
-          })}
+  const commitShape = useCallback((next: AreaShape | undefined) => {
+    setShape(next);
+    setTool('pan');
+  }, []);
+
+  const choosePreset = useCallback(
+    (key: PresetKey) => {
+      const next = presetShape(key);
+      commitShape(next);
+      flyToShape(next);
+    },
+    [commitShape, flyToShape],
+  );
+
+  const selectCell = useCallback(
+    (index: number | undefined, fly = false) => {
+      setSelected(index);
+      if (index !== undefined && ds && fly) flyTo([ds.lon[index], ds.lat[index]], 2.2, 1);
+    },
+    [ds, flyTo],
+  );
+
+  /** 基站里样本最多的小区：右栏打开它，同址列表里能看到这个站的其他扇区 */
+  const bestCellOf = useCallback(
+    (cells: number[]) =>
+      ds ? cells.reduce((best, i) => (ds.samples[i] > ds.samples[best] ? i : best), cells[0]) : cells[0],
+    [ds],
+  );
+
+  const selectNode = useCallback(
+    (k: number) => {
+      const node = nodes[k];
+      if (!node) return;
+      setSelectedNode(k);
+      setSelected(bestCellOf(node.cells));
+      flyTo([node.lon, node.lat], 2.2, 1);
+    },
+    [nodes, bestCellOf, flyTo],
+  );
+
+  // 地图交互：浏览时悬停 / 点选；画图工具各有各的手势
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
+  const bestRef = useRef(bestCellOf);
+  bestRef.current = bestCellOf;
+  useEffect(() => {
+    if (!viewer || !layer) return undefined;
+    const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+    const camera = viewer.scene.screenSpaceCameraController;
+    let anchor: LonLat | undefined;
+    let ring: LonLat[] = [];
+    let measuring = false;
+    let lastMeasure: LonLat | undefined;
+    let raf = 0;
+    let pending: Cesium.Cartesian2 | undefined;
+    const reset = () => {
+      anchor = undefined;
+      ring = [];
+      measuring = false;
+      camera.enableInputs = true;
+      layer.preview(undefined);
+    };
+    reset();
+
+    const onMove = () => {
+      raf = 0;
+      if (!pending || viewer.isDestroyed()) return;
+      if (tool === 'pan') {
+        const hit = layer.pick(pending);
+        setTip(hit ? { x: pending.x, y: pending.y, ...hit } : undefined);
+        setHoverCell(hit?.cell);
+        setHoverNode(hit?.node);
+        viewer.scene.canvas.style.cursor = hit ? 'pointer' : '';
+        return;
+      }
+      viewer.scene.canvas.style.cursor = 'crosshair';
+      const at = layer.ground(pending);
+      if (!at) return;
+      if (tool === 'circle' && anchor)
+        layer.preview({ kind: 'circle', center: anchor, radiusKm: Math.max(0.01, lonLatKm(anchor, at)) });
+      else if (tool === 'box' && anchor)
+        layer.preview({
+          kind: 'box',
+          west: Math.min(anchor[0], at[0]),
+          south: Math.min(anchor[1], at[1]),
+          east: Math.max(anchor[0], at[0]),
+          north: Math.max(anchor[1], at[1]),
+        });
+      else if (tool === 'polygon' && ring.length > 0)
+        layer.preview(ring.length >= 2 ? { kind: 'polygon', ring: [...ring, at] } : undefined, [...ring, at]);
+      else if (tool === 'measure' && measuring && lastMeasure) layer.preview(undefined, [lastMeasure, at]);
+    };
+
+    handler.setInputAction((movement: Cesium.ScreenSpaceEventHandler.MotionEvent) => {
+      pending = movement.endPosition;
+      if (!raf) raf = requestAnimationFrame(onMove);
+    }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+
+    handler.setInputAction((down: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
+      if (tool !== 'box') return;
+      anchor = layer.ground(down.position);
+      // 拖框时地球不能跟着转
+      if (anchor) camera.enableInputs = false;
+    }, Cesium.ScreenSpaceEventType.LEFT_DOWN);
+
+    handler.setInputAction((up: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
+      if (tool !== 'box' || !anchor) return;
+      const at = layer.ground(up.position);
+      const start = anchor;
+      reset();
+      if (!at || lonLatKm(start, at) < 0.1) return;
+      commitShape({
+        kind: 'box',
+        west: Math.min(start[0], at[0]),
+        south: Math.min(start[1], at[1]),
+        east: Math.max(start[0], at[0]),
+        north: Math.max(start[1], at[1]),
+      });
+    }, Cesium.ScreenSpaceEventType.LEFT_UP);
+
+    handler.setInputAction((click: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
+      if (tool === 'pan') {
+        const hit = layer.pick(click.position);
+        const node = hit?.node === undefined ? undefined : nodesRef.current[hit.node];
+        setSelectedNode(node ? hit?.node : undefined);
+        setSelected(node ? bestRef.current(node.cells) : hit?.cell);
+        return;
+      }
+      const at = layer.ground(click.position);
+      if (!at) return;
+      if (tool === 'circle') {
+        if (!anchor) anchor = at;
+        else {
+          const center = anchor;
+          const radiusKm = lonLatKm(center, at);
+          reset();
+          if (radiusKm >= 0.05) commitShape({ kind: 'circle', center, radiusKm });
+        }
+      } else if (tool === 'polygon') {
+        ring.push(at);
+      } else if (tool === 'measure') {
+        if (!measuring) {
+          measuring = true;
+          setMeasurePath([at]);
+        } else setMeasurePath((path) => [...path, at]);
+        lastMeasure = at;
+      }
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
+    handler.setInputAction(() => {
+      // 双击前的两次单击各加了一个点：去掉重复的那个
+      const dedupe = (pts: LonLat[]) => pts.filter((p, k) => k === 0 || lonLatKm(pts[k - 1], p) > 0.005);
+      if (tool === 'polygon') {
+        const pts = dedupe(ring);
+        reset();
+        if (pts.length >= 3) commitShape({ kind: 'polygon', ring: pts });
+      } else if (tool === 'measure') {
+        measuring = false;
+        layer.preview(undefined);
+        setMeasurePath(dedupe);
+      }
+    }, Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
+
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || isTypingTarget(event.target)) return;
+      reset();
+      setTool('pan');
+    };
+    window.addEventListener('keydown', onKey);
+    setTip(undefined);
+    setHoverCell(undefined);
+    setHoverNode(undefined);
+    requestFrame(viewer);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      cancelAnimationFrame(raf);
+      handler.destroy();
+      if (!viewer.isDestroyed()) {
+        camera.enableInputs = true;
+        viewer.scene.canvas.style.cursor = '';
+        layer.preview(undefined);
+      }
+    };
+  }, [viewer, layer, tool, commitShape]);
+
+  const exportRows = (format: 'csv' | 'geojson') => {
+    if (!ds || !inside) return;
+    const name = `la-cells-area-${inside.length}`;
+    if (format === 'csv') downloadText(`${name}.csv`, toCsv(ds, inside), 'text/csv');
+    else downloadText(`${name}.geojson`, toGeoJson(ds, inside), 'application/geo+json');
+  };
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      message.success(t('map.share.copied'));
+    } catch {
+      message.info(window.location.href);
+    }
+  };
+
+  const tipContent = () => {
+    if (!ds || !tip) return null;
+    if (tip.node !== undefined) {
+      const node = nodes[tip.node];
+      if (!node) return null;
+      return (
+        <>
+          <div className="font-semibold">
+            {opName(ds.operators[node.op])} · {node.nr ? 'gNB' : 'eNB'} {node.node}
+          </div>
+          {t('area.tip.node', { n: fmt(node.cells.length) })}
+        </>
+      );
+    }
+    if (tip.cell === undefined) return null;
+    const i = tip.cell;
+    const parts = cellParts(ds, i);
+    return (
+      <>
+        <div className="font-semibold">
+          {opName(operatorOf(ds, i))} · {radioName(radioOf(ds, i))}
         </div>
-        <Listy
-          items={selected}
-          rowKey="id"
-          styles={{ item: { paddingBlock: 6, paddingInline: 0 } }}
-          itemRender={(device: Device) => (
-            <div
-              className="flex cursor-pointer items-center justify-between gap-2 rounded px-1"
-              onMouseEnter={() => setHoverDevice(device)}
-              onMouseLeave={() => setHoverDevice(undefined)}
-            >
-              <Badge color={STATUS_CSS[device.status]} text={device.name} className="text-xs" />
-              <Typography.Text type="secondary" className="font-mono text-[11px]">
-                {device.uptime30d}%
-              </Typography.Text>
-            </div>
-          )}
-        />
-      </div>
-    ) : measureTotal !== undefined ? (
-      <div className="scene-panel">
-        <div className="scene-panel-title">{t('cesium.select.measureResult')}</div>
-        <Typography.Text strong className="font-mono text-lg">
-          {fmtLen(measureTotal)}
-        </Typography.Text>
-      </div>
-    ) : undefined;
+        {parts.node !== undefined
+          ? t('area.tip.cell', { node: parts.node, sector: parts.local ?? '-', date: dayToIso(ds.updated[i]) })
+          : t('area.tip.cellId', { id: ds.cell[i], date: dayToIso(ds.updated[i]) })}
+      </>
+    );
+  };
+
+  const measureKm = measurePath.length >= 2 ? pathKm(measurePath) : undefined;
 
   return (
     <DemoPage descriptionId="page.cesium.select.desc" source="src/pages/Map/Cesium/BoxSelect.tsx">
-      <SceneStage
-        containerRef={containerRef}
-        viewer={viewer}
-        error={error}
-        basemapFailed={basemapFailed}
-        onRetryBasemap={retry}
-        title={t('cesium.select.title')}
-        kpis={[
-          { label: t('cesium.select.kpi.stations'), value: devices?.length ?? 0 },
-          ...(selected
-            ? [{ label: t('cesium.select.kpi.selected'), value: selected.length, tone: 'warning' as const }]
-            : []),
-          ...(measureTotal !== undefined
-            ? [{ label: t('cesium.select.kpi.length'), value: fmtLen(measureTotal) }]
-            : []),
-        ]}
-        actions={
-          <>
-            <Segmented
-              size="small"
-              value={tool}
-              onChange={(value) => start(value as Tool)}
-              options={[
-                { value: 'box', icon: <GatewayOutlined />, label: t('cesium.select.box') },
-                { value: 'polygon', icon: <AimOutlined />, label: t('cesium.select.polygon') },
-                { value: 'circle', icon: <RadiusSettingOutlined />, label: t('cesium.select.circle') },
-                { value: 'measure', icon: <ColumnWidthOutlined />, label: t('cesium.select.measure') },
-              ]}
+      <MapWorkbench
+        left={
+          ds ? (
+            <AreaLeftPanel
+              ds={ds}
+              tool={tool}
+              onTool={setTool}
+              preset={presetOf(shape)}
+              onPreset={choosePreset}
+              units={units}
+              onUnits={setUnits}
+              summary={summary}
+              onClear={() => commitShape(undefined)}
+              measureKm={measureKm}
+              measureSegments={Math.max(0, measurePath.length - 1)}
+              onClearMeasure={() => setMeasurePath([])}
+              selectedNode={selectedNode}
+              onNode={selectNode}
+              onHoverNode={setHoverNode}
             />
-            <Segmented
-              size="small"
-              value={units}
-              onChange={(value) => setUnits(value as 'km' | 'nmi')}
-              options={[
-                { value: 'km', label: 'km' },
-                { value: 'nmi', label: 'nmi' },
-              ]}
-            />
-            <Button size="small" icon={<ClearOutlined />} onClick={clear}>
-              {t('map.clear')}
-            </Button>
-          </>
+          ) : null
         }
-        panels={resultPanel}
-        legend={legend}
+        right={
+          ds && selected !== undefined ? (
+            <CellPanel
+              ds={ds}
+              index={selected}
+              onSelect={(i) => selectCell(i)}
+              onHover={setHoverCell}
+              onFly={() => selectCell(selected, true)}
+              onCopyLink={copyLink}
+              onClose={() => {
+                setSelected(undefined);
+                setSelectedNode(undefined);
+              }}
+            />
+          ) : undefined
+        }
+        table={
+          ds && inside ? (
+            <CellTable
+              ds={ds}
+              rows={inside}
+              mode="selection"
+              selected={selected}
+              onHover={setHoverCell}
+              onSelect={(i) => selectCell(i, true)}
+              onExport={exportRows}
+              onClearSelection={() => commitShape(undefined)}
+              onClose={() => setTableOpen(false)}
+            />
+          ) : undefined
+        }
+        tableOpen={tableOpen}
+        onToggleTable={() => setTableOpen((v) => !v)}
       >
-        {tool && (
-          <div className="absolute inset-x-0 top-3 z-20 mx-auto w-fit">
-            <div className="scene-panel">{t(`cesium.select.${tool}Hint`)}</div>
-          </div>
-        )}
-      </SceneStage>
+        <CesiumMap
+          containerRef={containerRef}
+          viewer={viewer}
+          error={error}
+          basemapFailed={basemapFailed}
+          onRetryBasemap={retry}
+        >
+          {loadError && (
+            <div className="absolute inset-x-3 top-3 z-20">
+              <Alert type="error" showIcon title={`${t('wb.loadFailed')}: ${loadError}`} />
+            </div>
+          )}
+          {viewer && (
+            <div className="map-wb-toolbar">
+              {tool !== 'pan' && <span className="map-wb-hint">{t(`area.hint.${tool}`)}</span>}
+              {shape && (
+                <Button size="small" onClick={() => flyToShape(shape)}>
+                  {t('area.focus')}
+                </Button>
+              )}
+              <Tooltip title={t('wb.tool.table')}>
+                <Button
+                  size="small"
+                  icon={<TableOutlined />}
+                  type={tableOpen ? 'primary' : 'default'}
+                  aria-label={t('wb.tool.table')}
+                  onClick={() => setTableOpen((v) => !v)}
+                />
+              </Tooltip>
+            </div>
+          )}
+          {tip && (
+            <div className="map-wb-tip absolute z-10" style={{ left: tip.x + 14, top: tip.y + 14 }}>
+              {tipContent()}
+            </div>
+          )}
+          <DataBadge>{t('area.badge', { date: ds ? dayToIso(ds.meta.snapshotDay) : '…' })}</DataBadge>
+        </CesiumMap>
+      </MapWorkbench>
     </DemoPage>
   );
 }

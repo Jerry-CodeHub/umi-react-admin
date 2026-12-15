@@ -161,6 +161,16 @@
   align-items: center;
 }
 
+.map-wb-hint {
+  padding: 3px 10px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ant-color-text);
+  background: var(--ant-color-bg-elevated);
+  border-radius: 6px;
+  box-shadow: var(--ant-box-shadow-secondary, 0 6px 16px rgb(0 0 0 / 8%));
+}
+
 .map-wb-tip {
   padding: 6px 10px;
   font-size: 12px;

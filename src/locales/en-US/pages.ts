@@ -27,7 +27,7 @@ export default {
   'page.cesium.trajectory.desc':
     'Drive real roads from the Port of LA to Downtown and follow the serving site, signal strength and handovers (OpenCelliD sites, modelled signal).',
   'page.cesium.select.desc':
-    'Select by box, lasso or circle, or measure distances, and see the status of the stations inside the area.',
+    'Real OpenCelliD cells in the Los Angeles basin: draw a circle, box or polygon to count the cells and base stations inside, split by carrier and technology, or measure distances.',
   'page.cesium.situation.desc':
     'Three hours of real AIS reports from 300 vessels at the Ports of Los Angeles and Long Beach. Arrows are under way, dots are moored; click a ship for details or an activity entry to jump to that moment.',
   'page.calendar.desc': 'Team schedules for handovers, site inspections and reviews, by month, week or day.',

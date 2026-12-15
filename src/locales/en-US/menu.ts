@@ -20,7 +20,7 @@ export default {
   'menu.map.cesium.direction': 'Bearing & range',
   'menu.map.cesium.heatmap': 'Field strength',
   'menu.map.cesium.trajectory': 'Drive test',
-  'menu.map.cesium.select': 'Select & measure',
+  'menu.map.cesium.select': 'Area statistics',
   'menu.map.cesium.situation': 'Port traffic',
   'menu.components': 'Components',
   'menu.components.calendar': 'Calendar',

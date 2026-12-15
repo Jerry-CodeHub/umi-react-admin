@@ -167,9 +167,8 @@ const attachNightLights = (instance: Cesium.Viewer) => {
     if (instance.isDestroyed()) return;
     const height = camera.positionCartographic?.height ?? Number.POSITIVE_INFINITY;
     const alpha = nightLightsAlpha(height);
-    // 诊断：镜像到容器 dataset（e2e 与控制台都能读），不影响渲染
+    // 状态镜像到容器 dataset（e2e 与排查时读取），只在相机明显移动时写
     const host = instance.container as HTMLElement | undefined;
-    if (host) Object.assign(host, { __nightLayer: target, __viewer: instance });
     if (host?.dataset) {
       host.dataset.cesiumNight = `${alpha.toFixed(2)}@${Math.round(height / 1000)}km/${instance.imageryLayers.length}`;
     }

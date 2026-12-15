@@ -44,10 +44,10 @@ describe('static asset CDN', () => {
         .split('; ')
         .map((part) => [part.split(' ')[0], part.split(' ').slice(1)] as const),
     );
-    for (const name of ['script-src', 'style-src', 'img-src', 'connect-src']) {
+    for (const name of ['script-src', 'worker-src', 'style-src', 'img-src', 'connect-src']) {
       expect(directives.get(name)).toContain('https://cdn.jsdelivr.net');
     }
-    for (const name of ['default-src', 'font-src', 'media-src', 'worker-src', 'frame-src']) {
+    for (const name of ['default-src', 'font-src', 'media-src', 'frame-src']) {
       expect(directives.get(name)).not.toContain('https://cdn.jsdelivr.net');
     }
     expect(buildCsp({ meta: true })).not.toContain('jsdelivr');

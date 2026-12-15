@@ -70,11 +70,12 @@ const META_UNSUPPORTED = new Set(['frame-ancestors']);
 
 /**
  * 静态资源 CDN（config/staticCdn.ts，目前只有 GitHub Pages 产线启用）要放行的指令：
- * script（Cesium 跨域 worker 由同源 blob `import` CDN 上的模块）、style（InfoBox iframe 引用 Widgets 样式）、
+ * script / worker（Cesium 跨域 worker 由同源 blob `import` CDN 上的模块；模块 worker 的静态 import 按 worker-src 校验，
+ * 缺了它 Chrome 会拦下全部 Workers，地形网格建不出来，地球一片黑、影像瓦片一张也不请求）、style（InfoBox iframe 引用 Widgets 样式）、
  * img（天空盒、图标等纹理）、connect（Cesium Assets 的 json / 二进制与 pdf.js 的 cmaps / 字体）。
  * 静态副本（vercel.json、nginx）对应的产线不启用 CDN，不受影响。
  */
-const CDN_DIRECTIVES = new Set(['script-src', 'style-src', 'img-src', 'connect-src']);
+const CDN_DIRECTIVES = new Set(['script-src', 'worker-src', 'style-src', 'img-src', 'connect-src']);
 
 export const buildCsp = ({ meta = false, cdnOrigin }: { meta?: boolean; cdnOrigin?: string } = {}) =>
   CSP_DIRECTIVES.filter(([name]) => !(meta && META_UNSUPPORTED.has(name)))

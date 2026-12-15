@@ -45,9 +45,11 @@ test.describe('地图截图', () => {
         const key = `${new URL(res.url()).host} ${res.status()}`;
         net.set(key, (net.get(key) ?? 0) + 1);
       });
+      const failedUrls: string[] = [];
       page.on('requestfailed', (req) => {
         const key = `${new URL(req.url()).host} FAILED ${req.failure()?.errorText ?? ''}`;
         net.set(key, (net.get(key) ?? 0) + 1);
+        if (failedUrls.length < 12) failedUrls.push(`${req.resourceType()} ${req.url().slice(0, 160)}`);
       });
       const consoleErrors: string[] = [];
       page.on('console', (msg) => {
@@ -81,6 +83,8 @@ test.describe('地图截图', () => {
         [
           `tiles flag: ${tilesFlag ?? 'none'}`,
           ...[...net].sort().map(([k, v]) => `${k}\t${v}`),
+          '--- failed',
+          ...failedUrls,
           '--- console',
           ...consoleErrors.slice(0, 40),
         ].join('\n'),

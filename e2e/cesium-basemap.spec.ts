@@ -71,7 +71,10 @@ test('Cesium 远景夜间灯光（NASA GIBS）真实加载且可跨域读作纹�
     const situationState = await page.locator('[data-cesium-night]').first().getAttribute('data-cesium-night');
     /* eslint-disable @typescript-eslint/no-explicit-any -- 临时诊断：读 Cesium 内部状态 */
     const probe = await page.evaluate(async () => {
-      const host = document.querySelector('[data-cesium-night]') as unknown as { __nightLayer?: Record<string, any> };
+      const host = document.querySelector('[data-cesium-night]') as unknown as {
+        __nightLayer?: Record<string, any>;
+        __viewer?: Record<string, any>;
+      };
       const layer = host?.__nightLayer;
       const C = (window as unknown as { Cesium?: Record<string, any> }).Cesium;
       if (!layer) return 'no layer';
@@ -85,6 +88,36 @@ test('Cesium 远景夜间灯光（NASA GIBS）真实加载且可跨域读作纹�
         maxLevel: layer.imageryProvider?.maximumLevel,
         stats: C?.RequestScheduler?.statistics ? JSON.stringify(C.RequestScheduler.statistics) : 'n/a',
       };
+      out.imagery = Object.values(layer._imageryCache ?? {})
+        .slice(0, 8)
+        .map((im: any) => `${im.level}/${im.x}/${im.y}:${im.state}:${im.request?.state ?? '-'}`)
+        .join(',');
+      try {
+        const tiles: string[] = [];
+        const walk = (tile: any, depth: number) => {
+          if (!tile || depth > 3 || tiles.length > 10) return;
+          const list = tile.data?.imagery ?? [];
+          if (list.length) {
+            tiles.push(
+              `${tile.level}/${tile.x}/${tile.y}[${tile.state}]` +
+                list
+                  .map(
+                    (ti: any) =>
+                      `${ti.loadingImagery?.imageryLayer === layer || ti.readyImagery?.imageryLayer === layer ? 'N' : 'B'}${ti.loadingImagery?.state ?? 'r'}`,
+                  )
+                  .join(''),
+            );
+          }
+          (tile._southwestChild
+            ? [tile._southwestChild, tile._southeastChild, tile._northwestChild, tile._northeastChild]
+            : []
+          ).forEach((c: any) => walk(c, depth + 1));
+        };
+        (host.__viewer?.scene?.globe?._surface?._levelZeroTiles ?? []).forEach((t: any) => walk(t, 0));
+        out.tiles = tiles.join(' ');
+      } catch (error) {
+        out.tiles = `threw ${String(error).slice(0, 80)}`;
+      }
       try {
         const p = layer.imageryProvider.requestImage(0, 0, 0);
         out.direct = p ? 'promise' : 'undefined';

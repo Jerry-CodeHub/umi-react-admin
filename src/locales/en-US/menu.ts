@@ -19,7 +19,7 @@ export default {
   'menu.map.cesium.geohash': 'GeoHash grid',
   'menu.map.cesium.direction': 'Bearing & range',
   'menu.map.cesium.heatmap': 'Field strength',
-  'menu.map.cesium.trajectory': 'Routes & coverage',
+  'menu.map.cesium.trajectory': 'Drive test',
   'menu.map.cesium.select': 'Select & measure',
   'menu.map.cesium.situation': 'Port traffic',
   'menu.components': 'Components',

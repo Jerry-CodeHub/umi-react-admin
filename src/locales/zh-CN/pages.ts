@@ -16,7 +16,8 @@ export default {
   'page.cesium.geohash.desc': '在三维地图上看监测站分布在哪里最密：按网格聚合成柱体，悬停查看数量分布。',
   'page.cesium.direction.desc': '测向站能截获、定位、解调多远的信号：三层覆盖范围与扫描方向实时联动。',
   'page.cesium.heatmap.desc': '发射机信号在各处有多强：场强热力图与覆盖圈随发射功率变化，点击任意位置读数。',
-  'page.cesium.trajectory.desc': '规划和回放巡检航线：拖动航点编辑路线，回放时查看覆盖走廊与高度剖面。',
+  'page.cesium.trajectory.desc':
+    '沿洛杉矶港到市中心的真实道路开一趟车，看服务基站、信号强度和切换（OpenCelliD 基站，信号按传播模型估算）。',
   'page.cesium.select.desc': '框选、圈选或测距：在地图上划定范围，汇总范围内站点的状态。',
   'page.cesium.situation.desc':
     '洛杉矶港、长滩港 300 艘船 3 小时的真实 AIS 回放：箭头是航行中的船，圆点是停泊的；点船看详情，点右侧动态跳到那一刻。',

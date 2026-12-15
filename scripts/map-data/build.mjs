@@ -8,6 +8,7 @@
  * - la-cells.json       洛杉矶盆地基站（OpenCelliD，CC BY-SA 4.0）
  * - us-cell-grid.json   全美 0.05° 网格基站计数（OpenCelliD，CC BY-SA 4.0）
  * - lalb-ais.json       洛杉矶港 / 长滩港 2024-06-12 三小时 AIS 航迹（NOAA，CC0 1.0）
+ * - la-drive.json       路测路线：洛杉矶港 → I-110 → 市中心（OSRM 按 OpenStreetMap 道路计算，ODbL 1.0）
  * 来源、许可和清洗规则写在 public/data/map/DATA_SOURCES.md，改规则时一并更新。
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -279,6 +280,66 @@ export function buildAis(rows, manifest) {
   };
 }
 
+/* ------------------------------ 路测路线 ------------------------------ */
+
+/** 找离 (lon, lat) 最近的折线点下标（从 from 往后找，步骤是按顺序排的） */
+const nearestIndex = (coords, [lon, lat], from) => {
+  let best = from;
+  let bestD = Infinity;
+  for (let i = from; i < coords.length; i += 1) {
+    const d = (coords[i][0] - lon) ** 2 + (coords[i][1] - lat) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  }
+  return best;
+};
+
+export function buildDrive(osrm, manifest) {
+  const route = osrm.routes[0];
+  const coords = route.geometry.coordinates;
+  const ann = route.legs[0].annotation;
+  if (ann.duration.length !== coords.length - 1) throw new Error('OSRM annotation 与折线点数对不上');
+  // 每个点的累计用时（0.1 秒）
+  const t = [0];
+  ann.duration.forEach((d, i) => t.push(t[i] + d));
+  // 道路分段：每个步骤的起点对到折线上；匝道没有路名，记为 null
+  const roads = [];
+  let from = 0;
+  for (const step of route.legs[0].steps) {
+    if (step.maneuver.type === 'arrive') break;
+    const index = nearestIndex(coords, step.maneuver.location, from);
+    from = index;
+    const ref = step.ref ? step.ref.replace(/^I (\d+)/, 'I-$1').replace(/^CA (\d+)/, 'CA-$1') : null;
+    const name = step.name || null;
+    const prev = roads.at(-1);
+    if (prev && prev.name === name && prev.ref === ref) continue;
+    if (prev && prev.from === index) roads.pop();
+    roads.push({ from: index, name, ref });
+  }
+  return {
+    meta: {
+      title: '路测路线：洛杉矶港世界邮轮中心 → I-110 港湾高速 → 洛杉矶市中心',
+      source: 'OSRM 公开演示服务（router.project-osrm.org）按 OpenStreetMap 道路计算的驾车路线',
+      license: 'ODbL 1.0',
+      attribution: '© OpenStreetMap contributors',
+      sourceUrl: manifest.route_source?.url,
+      sourceSha256: manifest.route_source?.sha256,
+      distanceM: Math.round(route.distance),
+      durationS: Math.round(route.duration),
+      pointCount: coords.length,
+      format: 1,
+      encoding:
+        'lon/lat 为度×1e5 的整数并做差分；t 为到达该点的累计车程（0.1 秒，按 OSRM 依道路等级和限速估算的用时），也做差分；roads 每项从折线下标 from 开始，ref 为道路编号（I-110、CA-47），name 为路名，二者都为 null 时是匝道',
+    },
+    lon: delta(coords.map(([lon]) => e5(lon))),
+    lat: delta(coords.map(([, lat]) => e5(lat))),
+    t: delta(t.map((v) => Math.round(v * 10))),
+    roads,
+  };
+}
+
 /* ------------------------------ 入口 ------------------------------ */
 
 function main() {
@@ -300,6 +361,8 @@ function main() {
   write('us-cell-grid.json', grid);
   console.log('dropped grid anomalies:', anomalies.map((g) => `${g.ix / 20},${g.iy / 20}=${g.cells}`).join(' '));
   write('lalb-ais.json', buildAis(readGzCsv(join(args.staging, 'ais_lalb.csv.gz')), manifest));
+  const osrm = JSON.parse(gunzipSync(readFileSync(join(args.staging, 'route_i110.json.gz'))).toString('utf8'));
+  write('la-drive.json', buildDrive(osrm, manifest));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();

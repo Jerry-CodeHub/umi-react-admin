@@ -25,7 +25,7 @@ export default {
   'page.cesium.heatmap.desc':
     'How strong a transmitter signal is everywhere: a field-strength heatmap and coverage rings follow transmit power; click anywhere for a reading.',
   'page.cesium.trajectory.desc':
-    'Plan and replay patrol routes: drag waypoints to edit the route, and watch the coverage corridor and altitude profile during replay.',
+    'Drive real roads from the Port of LA to Downtown and follow the serving site, signal strength and handovers (OpenCelliD sites, modelled signal).',
   'page.cesium.select.desc':
     'Select by box, lasso or circle, or measure distances, and see the status of the stations inside the area.',
   'page.cesium.situation.desc':

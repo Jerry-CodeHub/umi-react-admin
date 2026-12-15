@@ -327,3 +327,63 @@
   background: rgb(10 18 32 / 72%);
   border-radius: 6px;
 }
+
+/* 路测回放：指标格、分档条、剖面图图例 */
+.drive-kpis {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 12px;
+}
+
+.drive-kpis > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.drive-kpis b {
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 24px;
+}
+
+.drive-kpis span {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ant-color-text-tertiary);
+}
+
+.drive-bar {
+  display: flex;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 5px;
+}
+
+.drive-bar-gap {
+  background: repeating-linear-gradient(45deg, #6b7280 0 3px, #9ca3af 3px 6px);
+}
+
+.drive-legend-line {
+  display: inline-block;
+  width: 16px;
+  border-top: 2px solid var(--ant-color-text);
+}
+
+.drive-legend-dash {
+  border-top: 2px dashed var(--ant-color-text-quaternary);
+}
+
+.drive-legend-tick {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  border-right: 4px solid transparent;
+  border-bottom: 7px solid var(--ant-color-primary);
+  border-left: 4px solid transparent;
+}
+
+.sit-event[aria-current='true'] {
+  background: var(--ant-color-primary-bg);
+}

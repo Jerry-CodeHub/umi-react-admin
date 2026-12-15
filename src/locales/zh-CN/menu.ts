@@ -19,7 +19,7 @@ export default {
   'menu.map.cesium.geohash': 'GeoHash 网格',
   'menu.map.cesium.direction': '方位测距',
   'menu.map.cesium.heatmap': '场强热力图',
-  'menu.map.cesium.trajectory': '路线与覆盖',
+  'menu.map.cesium.trajectory': '路测回放',
   'menu.map.cesium.select': '框选与测距',
   'menu.map.cesium.situation': '港口船舶',
   'menu.components': '组件',

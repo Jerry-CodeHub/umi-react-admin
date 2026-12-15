@@ -1,0 +1,488 @@
+/**
+ * 路测回放的面板：左栏选运营商与制式、看整条路的指标和切换列表；右栏是此刻这一秒的读数；
+ * 底部是 RSRP 沿里程的剖面图（路测软件的「信号随距离」图），和地图、时间轴三向联动。
+ */
+import { useIntl } from '@umijs/max';
+import { Segmented, Tooltip } from 'antd';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { OPERATOR_NAME } from '../OpenLayers/FilterPanel';
+import { OPERATOR_COLOR, plmnOf, type CellDataset } from '../Shared/cellData';
+import {
+  CARRIER_MHZ,
+  fmtDriveTime,
+  GAP_KM,
+  HANDOVER_OFFSET_DB,
+  HANDOVER_TTT_SEC,
+  longestWeakStretch,
+  meanServingKm,
+  NO_SERVICE_DBM,
+  positionAt,
+  roadLabel,
+  RSRP_BINS,
+  rsrpBin,
+  type DriveAnalysis,
+  type DriveRoute,
+} from '../Shared/driveData';
+import { PanelSection } from '../Shared/MapWorkbench';
+
+export const DRIVE_OPERATORS = ['tmobile', 'att', 'verizon'] as const;
+export type DriveOperator = (typeof DRIVE_OPERATORS)[number];
+export type DriveRadio = 'LTE' | 'NR';
+
+const useT = () => {
+  const intl = useIntl();
+  return {
+    t: (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values),
+    fmt: (n: number, digits = 0) =>
+      n.toLocaleString(intl.locale, { minimumFractionDigits: digits, maximumFractionDigits: digits }),
+  };
+};
+
+const BIN_KEYS = ['excellent', 'good', 'fair', 'poor', 'bad'] as const;
+
+/* ------------------------------ 左栏 ------------------------------ */
+
+interface LeftProps {
+  route: DriveRoute;
+  analysis?: DriveAnalysis;
+  operator: DriveOperator;
+  onOperator: (op: DriveOperator) => void;
+  radio: DriveRadio;
+  onRadio: (radio: DriveRadio) => void;
+  sec: number;
+  onSeek: (sec: number) => void;
+}
+
+export const DriveLeftPanel = memo(function DriveLeftPanel(props: LeftProps) {
+  const { t, fmt } = useT();
+  const { route, analysis: a } = props;
+  const weak = useMemo(() => (a ? longestWeakStretch(a) : undefined), [a]);
+  const covered = a ? a.binKm.reduce((s, v) => s + v, 0) : 0;
+  const goodShare = a && covered > 0 ? (a.binKm[0] + a.binKm[1] + a.binKm[2]) / covered : 0;
+  let current = -1;
+  a?.handovers.forEach((h, i) => {
+    if (h.sec <= props.sec) current = i;
+  });
+
+  return (
+    <>
+      <PanelSection title={t('drive.title')}>
+        <div className="text-xs leading-5 text-[var(--ant-color-text-secondary)]">
+          {t('drive.summary', {
+            km: fmt(route.distanceKm, 1),
+            min: fmt(route.durationSec / 60),
+          })}
+        </div>
+        <div className="mt-3 text-xs text-[var(--ant-color-text-tertiary)]">{t('drive.operator')}</div>
+        <Segmented
+          className="mt-1"
+          block
+          size="small"
+          value={props.operator}
+          onChange={(v) => props.onOperator(v as DriveOperator)}
+          options={DRIVE_OPERATORS.map((op) => ({
+            value: op,
+            label: (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="map-wb-swatch" style={{ background: OPERATOR_COLOR[op] }} />
+                {OPERATOR_NAME[op]}
+              </span>
+            ),
+          }))}
+        />
+        <div className="mt-3 text-xs text-[var(--ant-color-text-tertiary)]">{t('drive.radio')}</div>
+        <Segmented
+          className="mt-1"
+          block
+          size="small"
+          value={props.radio}
+          onChange={(v) => props.onRadio(v as DriveRadio)}
+          options={[
+            { value: 'LTE', label: t('drive.radio.lte', { mhz: CARRIER_MHZ.LTE }) },
+            { value: 'NR', label: t('drive.radio.nr', { mhz: CARRIER_MHZ.NR }) },
+          ]}
+        />
+      </PanelSection>
+
+      {a && (
+        <PanelSection title={t('drive.kpi')}>
+          {a.usedSites.length === 0 ? (
+            <div className="text-[13px] text-[var(--ant-color-text-secondary)]">{t('drive.noSites')}</div>
+          ) : (
+            <>
+              <div className="drive-kpis">
+                <div>
+                  <b>{fmt(a.handovers.length)}</b>
+                  <span>{t('drive.kpi.handovers', { per: fmt(a.handovers.length / route.distanceKm, 1) })}</span>
+                </div>
+                <div>
+                  <b>{t('drive.km', { km: fmt(meanServingKm(a), 2) })}</b>
+                  <span>{t('drive.kpi.distance')}</span>
+                </div>
+                <div>
+                  <b>{fmt(goodShare * 100)}%</b>
+                  <span>{t('drive.kpi.good')}</span>
+                </div>
+                <div>
+                  <b>{t('drive.km', { km: fmt(weak?.km ?? 0, 1) })}</b>
+                  <span>{t('drive.kpi.weak')}</span>
+                </div>
+              </div>
+              <div className="drive-bar mt-3" aria-hidden>
+                {RSRP_BINS.map((b, i) =>
+                  a.binKm[i] > 0 ? <span key={b.color} style={{ flex: a.binKm[i], background: b.color }} /> : null,
+                )}
+                {a.gapKm > 0 && <span className="drive-bar-gap" style={{ flex: a.gapKm }} />}
+              </div>
+              <ul className="m-0 mt-2 list-none p-0 text-[13px]">
+                {RSRP_BINS.map((b, i) => (
+                  <li key={b.color} className="flex items-center gap-2 py-0.5">
+                    <span className="map-wb-swatch" style={{ background: b.color }} />
+                    <span className="flex-1">{t(`drive.bin.${BIN_KEYS[i]}`)}</span>
+                    <span className="map-wb-count">{t('drive.km', { km: fmt(a.binKm[i], 1) })}</span>
+                  </li>
+                ))}
+                {a.gapKm > 0 && (
+                  <li className="flex items-center gap-2 py-0.5">
+                    <span className="map-wb-swatch drive-bar-gap" />
+                    <Tooltip title={t('drive.gap.hint', { km: GAP_KM })}>
+                      <span className="flex-1 underline decoration-dotted underline-offset-2">{t('drive.gap')}</span>
+                    </Tooltip>
+                    <span className="map-wb-count">{t('drive.km', { km: fmt(a.gapKm, 1) })}</span>
+                  </li>
+                )}
+              </ul>
+            </>
+          )}
+        </PanelSection>
+      )}
+
+      {a && a.handovers.length > 0 && (
+        <section className="flex min-h-0 flex-1 flex-col">
+          <div className="map-wb-section-title px-4 pt-3">
+            <span>{t('drive.handovers')}</span>
+            <Tooltip title={t('drive.handovers.rule', { db: HANDOVER_OFFSET_DB, sec: HANDOVER_TTT_SEC })}>
+              <span className="font-normal underline decoration-dotted underline-offset-2">
+                {t('drive.handovers.ruleShort')}
+              </span>
+            </Tooltip>
+          </div>
+          <ul className="m-0 list-none overflow-y-auto px-2 pb-2">
+            {a.handovers.map((h, i) => (
+              <li key={h.sec}>
+                <button
+                  type="button"
+                  className="sit-event"
+                  aria-current={i === current}
+                  onClick={() => props.onSeek(Math.max(0, h.sec - 5))}
+                >
+                  <span className="w-12 shrink-0 tabular-nums text-[var(--ant-color-text-tertiary)]">
+                    {fmtDriveTime(h.sec)}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate tabular-nums">
+                    #{a.sites[h.from].node} → #{a.sites[h.to].node}
+                  </span>
+                  <span className="shrink-0 tabular-nums text-[var(--ant-color-text-secondary)]">
+                    {t('drive.km', { km: fmt(h.km, 1) })}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+});
+
+/* ------------------------------ 右栏：此刻读数 ------------------------------ */
+
+interface NowProps {
+  route: DriveRoute;
+  analysis?: DriveAnalysis;
+  cells: CellDataset;
+  sec: number;
+}
+
+const RsrpValue = ({ dbm, gap }: { dbm: number; gap?: boolean }) => {
+  const { t } = useT();
+  if (gap || dbm <= NO_SERVICE_DBM)
+    return <span className="text-[var(--ant-color-text-tertiary)]">{t('drive.none')}</span>;
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span className="map-wb-swatch" style={{ background: RSRP_BINS[rsrpBin(dbm)].color }} />
+      {t('drive.dbm', { v: Math.round(dbm) })}
+    </span>
+  );
+};
+
+export const DriveNowPanel = ({ route, analysis: a, cells, sec }: NowProps) => {
+  const { t, fmt } = useT();
+  const p = positionAt(route, sec);
+  const k = a ? Math.min(a.serving.length - 1, Math.max(0, Math.round(sec))) : 0;
+  const s = a ? a.serving[k] : -1;
+  const site = a && s >= 0 ? a.sites[s] : undefined;
+  const road = route.roads[p.road];
+  const next = a?.handovers.find((h) => h.sec > k);
+  const gap = a ? a.gap[k] === 1 : false;
+
+  return (
+    <div className="flex h-full flex-col overflow-y-auto">
+      <PanelSection title={t('drive.now')}>
+        <div className="text-base font-semibold">{roadLabel(road) ?? t('drive.ramp')}</div>
+        {road.ref && road.name && <div className="text-xs text-[var(--ant-color-text-secondary)]">{road.name}</div>}
+        <div className="drive-kpis mt-3">
+          <div>
+            <b>{fmt(p.speed)}</b>
+            <span>{t('drive.speed')}</span>
+          </div>
+          <div>
+            <b>
+              {fmt(p.km, 1)} / {fmt(route.distanceKm, 1)}
+            </b>
+            <span>{t('drive.progress')}</span>
+          </div>
+        </div>
+      </PanelSection>
+      {a && (
+        <PanelSection title={t('drive.serving')}>
+          {site ? (
+            <dl className="map-wb-kv m-0">
+              <dt>{t('drive.rsrp')}</dt>
+              <dd className="font-semibold">
+                <RsrpValue dbm={a.rsrp[k]} gap={gap} />
+              </dd>
+              <dt>{t('drive.node', { radio: a.radio === 'NR' ? 'gNB' : 'eNB' })}</dt>
+              <dd>
+                #{site.node} · {t('drive.sectors', { n: site.cells })}
+              </dd>
+              <dt>{t('drive.cell')}</dt>
+              <dd>
+                {plmnOf(cells, site.cell)}-{cells.area[site.cell]}-{cells.cell[site.cell]}
+              </dd>
+              <dt>{t('drive.siteDistance')}</dt>
+              <dd>{t('drive.km', { km: fmt(a.distance[k], 2) })}</dd>
+              <dt>{t('drive.neighbour')}</dt>
+              <dd>
+                <RsrpValue dbm={a.neighbour[k]} />
+              </dd>
+              <dt>{t('drive.nextHo')}</dt>
+              <dd>{next ? t('drive.km', { km: fmt(next.km - p.km, 1) }) : t('drive.none')}</dd>
+            </dl>
+          ) : (
+            <div className="text-[13px] text-[var(--ant-color-text-secondary)]">{t('drive.noService')}</div>
+          )}
+          {gap && <div className="mt-2 text-xs text-[var(--ant-color-warning-text)]">{t('drive.gap.now')}</div>}
+        </PanelSection>
+      )}
+      <PanelSection title={t('drive.method')}>
+        <div className="text-xs leading-5 text-[var(--ant-color-text-secondary)]">{t('drive.method.body')}</div>
+      </PanelSection>
+    </div>
+  );
+};
+
+/* ------------------------------ 底部：RSRP 剖面 ------------------------------ */
+
+const Y_TOP = -60;
+const Y_BOTTOM = -125;
+const PAD = { left: 44, right: 12, top: 22, bottom: 20 };
+
+interface ChartProps {
+  route: DriveRoute;
+  analysis?: DriveAnalysis;
+  sec: number;
+  onSeek: (sec: number) => void;
+}
+
+export const DriveChart = ({ route, analysis: a, sec, onSeek }: ChartProps) => {
+  const { t, fmt } = useT();
+  const box = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ w: 600, h: 180 });
+  const [hover, setHover] = useState<number>();
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return undefined;
+    const ro = new ResizeObserver(([entry]) =>
+      setSize({ w: Math.max(300, entry.contentRect.width), h: Math.max(140, entry.contentRect.height) }),
+    );
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const { w, h } = size;
+  const plotW = w - PAD.left - PAD.right;
+  const plotH = h - PAD.top - PAD.bottom;
+  const x = (km: number) => PAD.left + (km / route.distanceKm) * plotW;
+  const y = (dbm: number) =>
+    PAD.top + ((Y_TOP - Math.min(Y_TOP, Math.max(Y_BOTTOM, dbm))) / (Y_TOP - Y_BOTTOM)) * plotH;
+
+  const paths = useMemo(() => {
+    if (!a) return { serving: '', neighbour: '', gaps: [] as [number, number][] };
+    let serving = '';
+    let neighbour = '';
+    const gaps: [number, number][] = [];
+    let gapStart = -1;
+    for (let k = 0; k < a.km.length; k += 1) {
+      const px = x(a.km[k]).toFixed(1);
+      serving += `${k ? 'L' : 'M'}${px},${y(a.rsrp[k]).toFixed(1)}`;
+      neighbour += `${k ? 'L' : 'M'}${px},${y(a.neighbour[k]).toFixed(1)}`;
+      if (a.gap[k] && gapStart < 0) gapStart = k;
+      if ((!a.gap[k] || k === a.km.length - 1) && gapStart >= 0) {
+        gaps.push([a.km[gapStart], a.km[k]]);
+        gapStart = -1;
+      }
+    }
+    return { serving, neighbour, gaps };
+    // x、y 只依赖尺寸
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [a, w, h]);
+
+  const kmAt = (clientX: number) => {
+    const rect = box.current?.getBoundingClientRect();
+    if (!rect) return 0;
+    return Math.min(route.distanceKm, Math.max(0, ((clientX - rect.left - PAD.left) / plotW) * route.distanceKm));
+  };
+  const secAtKm = (km: number) => {
+    if (!a) return 0;
+    let lo = 0;
+    let hi = a.km.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (a.km[mid] <= km) lo = mid;
+      else hi = mid;
+    }
+    return lo;
+  };
+
+  const now = positionAt(route, sec);
+  const hk = hover !== undefined && a ? hover : undefined;
+  const ticks = [-70, -80, -90, -100, -110, -120];
+  const roadSpans = route.roads.map((r, i) => ({
+    r,
+    x0: x(route.km[r.from]),
+    x1: x(i + 1 < route.roads.length ? route.km[route.roads[i + 1].from] : route.distanceKm),
+  }));
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="map-wb-section-title px-4 pt-2">
+        <span>{t('drive.chart')}</span>
+        <span className="flex items-center gap-3 font-normal">
+          <span className="inline-flex items-center gap-1">
+            <span className="drive-legend-line" />
+            {t('drive.chart.serving')}
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="drive-legend-line drive-legend-dash" />
+            {t('drive.chart.neighbour')}
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="drive-legend-tick" />
+            {t('drive.chart.ho')}
+          </span>
+        </span>
+      </div>
+      <div
+        ref={box}
+        className="relative min-h-0 flex-1 cursor-crosshair select-none"
+        onMouseMove={(e) => setHover(secAtKm(kmAt(e.clientX)))}
+        onMouseLeave={() => setHover(undefined)}
+        onClick={(e) => onSeek(secAtKm(kmAt(e.clientX)))}
+      >
+        <svg width={w} height={h} className="absolute inset-0" role="img" aria-label={t('drive.chart')}>
+          {RSRP_BINS.map((b, i) => {
+            const top = i === 0 ? Y_TOP : RSRP_BINS[i - 1].min;
+            const bottom = Number.isFinite(b.min) ? b.min : Y_BOTTOM;
+            return (
+              <rect
+                key={b.color}
+                x={PAD.left}
+                width={plotW}
+                y={y(top)}
+                height={y(bottom) - y(top)}
+                fill={b.color}
+                opacity={0.09}
+              />
+            );
+          })}
+          {paths.gaps.map(([k0, k1]) => (
+            <rect
+              key={k0}
+              x={x(k0)}
+              width={Math.max(1, x(k1) - x(k0))}
+              y={PAD.top}
+              height={plotH}
+              fill="url(#drive-hatch)"
+            />
+          ))}
+          <defs>
+            <pattern id="drive-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <line x1="0" y1="0" x2="0" y2="6" stroke="var(--ant-color-text-quaternary)" strokeWidth="2" />
+            </pattern>
+          </defs>
+          {ticks.map((v) => (
+            <g key={v}>
+              <line x1={PAD.left} x2={w - PAD.right} y1={y(v)} y2={y(v)} stroke="var(--ant-color-split)" />
+              <text x={PAD.left - 6} y={y(v) + 4} textAnchor="end" fontSize={10} fill="var(--ant-color-text-tertiary)">
+                {v}
+              </text>
+            </g>
+          ))}
+          {roadSpans.map(({ r, x0, x1 }) => {
+            const label = roadLabel(r);
+            return (
+              <g key={r.from}>
+                <line x1={x0} x2={x0} y1={4} y2={PAD.top - 4} stroke="var(--ant-color-border)" />
+                {label && x1 - x0 > label.length * 6.5 + 8 && (
+                  <text x={x0 + 4} y={14} fontSize={10} fill="var(--ant-color-text-secondary)">
+                    {label}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+          <path d={paths.neighbour} fill="none" stroke="var(--ant-color-text-quaternary)" strokeDasharray="3 3" />
+          <path d={paths.serving} fill="none" stroke="var(--ant-color-text)" strokeWidth={1.4} />
+          {a?.handovers.map((ho) => (
+            <path key={ho.sec} d={`M${x(ho.km)},${h - PAD.bottom}l-3.5,6h7z`} fill="var(--ant-color-primary)" />
+          ))}
+          <line
+            x1={x(now.km)}
+            x2={x(now.km)}
+            y1={PAD.top}
+            y2={h - PAD.bottom}
+            stroke="var(--ant-color-primary)"
+            strokeWidth={1.5}
+          />
+          {hk !== undefined && a && (
+            <line
+              x1={x(a.km[hk])}
+              x2={x(a.km[hk])}
+              y1={PAD.top}
+              y2={h - PAD.bottom}
+              stroke="var(--ant-color-text-tertiary)"
+              strokeDasharray="2 2"
+            />
+          )}
+          <text x={w - PAD.right} y={h - 4} textAnchor="end" fontSize={10} fill="var(--ant-color-text-tertiary)">
+            {t('drive.km', { km: fmt(route.distanceKm, 1) })}
+          </text>
+          <text x={PAD.left} y={h - 4} fontSize={10} fill="var(--ant-color-text-tertiary)">
+            {t('drive.chart.axis')}
+          </text>
+        </svg>
+        {hk !== undefined && a && (
+          <div className="map-wb-tip absolute z-10" style={{ left: Math.min(x(a.km[hk]) + 10, w - 200), top: PAD.top }}>
+            {t('drive.chart.tip', {
+              time: fmtDriveTime(hk),
+              km: fmt(a.km[hk], 1),
+              rsrp: a.gap[hk] ? t('drive.gap') : t('drive.dbm', { v: Math.round(a.rsrp[hk]) }),
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

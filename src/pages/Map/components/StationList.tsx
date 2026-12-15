@@ -12,7 +12,7 @@ import type { Device } from '@/services/types';
 import { SearchOutlined } from '@ant-design/icons';
 import { useIntl } from '@umijs/max';
 import { Input } from 'antd';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { matchesKeyword, triageSort } from './stationGeo';
 
 interface StationListProps {
@@ -82,6 +82,12 @@ const Row = memo(function Row({
 export const StationList = ({ devices, selectedId, hoveredId, onHover, onSelect }: StationListProps) => {
   const intl = useIntl();
   const [keyword, setKeyword] = useState('');
+  // 两页传进来的回调多是内联函数：直接下发给 memo 行会让每次悬停都重渲染全部 200 行。
+  // 回调存进 ref、给行一对恒定引用，悬停时只有进出的两行重渲染
+  const handlersRef = useRef({ onHover, onSelect });
+  handlersRef.current = { onHover, onSelect };
+  const stableHover = useCallback((id: string | undefined) => handlersRef.current.onHover(id), []);
+  const stableSelect = useCallback((device: Device) => handlersRef.current.onSelect(device), []);
   const sorted = useMemo(() => triageSort(devices), [devices]);
   const matched = useMemo(() => sorted.filter((d) => matchesKeyword(d, keyword)), [sorted, keyword]);
   // 选中的站不在前 PAGE 行里（例如在地图上点了一个排在第 600 的在线站）时，把它补进渲染范围
@@ -122,8 +128,8 @@ export const StationList = ({ devices, selectedId, hoveredId, onHover, onSelect 
               device={device}
               active={device.id === selectedId}
               hovered={device.id === hoveredId}
-              onHover={onHover}
-              onSelect={onSelect}
+              onHover={stableHover}
+              onSelect={stableSelect}
             />
           </div>
         ))}

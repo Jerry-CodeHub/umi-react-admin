@@ -130,3 +130,43 @@
   height: 100vh;
   border-radius: 0;
 }
+
+/*
+ * 故障站脉冲光环：DOM 覆盖物 + CSS 动画（transform/opacity 只走合成层），
+ * 不再逐帧重绘整张地图。光环不接管指针，悬停/点击照常落到下面的站点上。
+ */
+.ol-fault-pulse-host {
+  pointer-events: none;
+}
+
+.ol-fault-pulse {
+  display: block;
+  width: 46px;
+  height: 46px;
+  border: 2px solid rgb(255 77 79 / 75%);
+  border-radius: 50%;
+  transform: scale(0.3);
+  opacity: 0;
+  animation: ol-fault-pulse 1.6s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes ol-fault-pulse {
+  0% {
+    transform: scale(0.3);
+    opacity: 0.9;
+  }
+
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ol-fault-pulse {
+    transform: scale(0.6);
+    opacity: 0.6;
+    animation: none;
+  }
+}

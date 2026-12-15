@@ -88,6 +88,8 @@ export default function Trajectory() {
   const startRef = useRef<Cesium.JulianDate>(null);
   const planeRef = useRef<Cesium.Entity>(null);
   const corridorEntityRef = useRef<Cesium.Entity>(null);
+  /** 走廊几何最近一次同步：墙钟时刻与前缀长度 */
+  const corridorSyncRef = useRef({ at: 0, length: 0 });
   // 统计在渲染时直读采样数组：progress 每次变化都会触发重渲染，无需 memo/ref 依赖
   const stats = samplesRef.current.length ? missionStats(samplesRef.current) : undefined;
 
@@ -186,6 +188,15 @@ export default function Trajectory() {
       // 每次都从整条航线取前缀：在上一帧的前缀上再截只会越截越短，走廊永远长不出来
       positionsRef.current = route.slice(0, prog);
       setProgress(prog);
+      // 走廊几何按墙钟节流重建（≤2.5 次/秒，走到头或倒流时立刻同步）：曾用 CallbackProperty
+      // 直读前缀，贴地走廊每帧整条重新三角化，回放时整页掉到个位数帧
+      const corridor = corridorEntityRef.current?.corridor;
+      const wallMs = performance.now();
+      const shrank = prog < corridorSyncRef.current.length;
+      if (corridor && (shrank || prog === route.length || wallMs - corridorSyncRef.current.at >= 400)) {
+        corridor.positions = new Cesium.ConstantProperty(positionsRef.current);
+        corridorSyncRef.current = { at: wallMs, length: prog };
+      }
       const dots = dotsRef.current;
       if (dots) {
         // 时间倒流（LOOP_STOP 回绕、剖面图/TimeDeck 往回拖）：采样点随走廊一起回退重铺
@@ -284,10 +295,10 @@ export default function Trajectory() {
             }),
         path: { leadTime: 0, trailTime: 25, width: 3, material: glowMaterial(ACCENT_CSS.route, 0.9) },
       });
-      // 覆盖走廊：positions 只取当前进度以内的采样（onTick 里截断 positionsRef）
+      // 覆盖走廊：positions 只取当前进度以内的采样（onTick 里截断 positionsRef，节流同步到几何）
       corridorEntityRef.current = instance.entities.add({
         corridor: {
-          positions: new Cesium.CallbackProperty(() => positionsRef.current, false),
+          positions: new Cesium.ConstantProperty(positionsRef.current),
           width: corridorWidth,
           cornerType: Cesium.CornerType.ROUNDED,
           material: glowMaterial(ACCENT_CSS.corridor, 0.55),

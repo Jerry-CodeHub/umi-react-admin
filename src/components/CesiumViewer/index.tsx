@@ -7,6 +7,7 @@ import * as mgrsModule from 'mgrs';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { SceneStatusBar } from './StatusBar';
 import './cesium.css';
+import { renderPixelRatio } from './renderBudget';
 import { observeTileFailures } from './tileFailures';
 
 /* mgrs 互操作加固：ESM 入口是命名导出，UMD 构建挂在 default 上（与 milsymbol 同类坑，解法同 symbols.ts）。
@@ -123,6 +124,16 @@ const PROVIDER_HOSTS: Record<BasemapProvider, RegExp> = {
 };
 const OSM_DEAD_CACHE_KEY = 'cesium:osm:dead';
 
+/** 按像素预算设定出图像素比（renderBudget.ts）；画布尺寸变化时由 useCesiumViewer 的 ResizeObserver 重算 */
+const applyRenderBudget = (instance: Cesium.Viewer) => {
+  if (instance.isDestroyed()) return;
+  const canvas = instance.scene?.canvas as HTMLCanvasElement | undefined;
+  const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
+  const ratio = renderPixelRatio(canvas?.clientWidth ?? 0, canvas?.clientHeight ?? 0, dpr);
+  const scale = ratio / dpr;
+  if (Math.abs(instance.resolutionScale - scale) > 0.01) instance.resolutionScale = scale;
+};
+
 /**
  * 创建演示页 Viewer。WebGL 不可用等初始化失败时返回 null，调用方渲染错误态而不是整块空白。
  * 注意：不要隐藏 cesiumWidget.creditContainer——Cesium ion 与影像/地形数据提供方的条款要求显示署名。
@@ -136,14 +147,15 @@ export const createDemoViewer = (container: string | Element, options: Cesium.Vi
     const instance = new Cesium.Viewer(container, {
       ...DEMO_VIEWER_OPTIONS,
       geocoder: false,
-      // 高清渲染：默认按 CSS 像素出图，Retina 屏上标签、军标与细线全是糊的。
-      // 改按设备像素出图，但 DPR>2 的手机封顶 2 倍，避免四倍以上的片元开销
+      // 出图像素比由 applyRenderBudget 按像素预算决定（见 renderBudget.ts）：关掉浏览器推荐分辨率，
+      // 让 resolutionScale 以设备像素为基准
       useBrowserRecommendedResolution: false,
       ...(baseLayer ? { baseLayer } : {}),
       ...options,
     });
-    const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
-    if (dpr > 2) instance.resolutionScale = 2 / dpr;
+    applyRenderBudget(instance);
+    // 瓦片缓存放大到 300（默认 100）：来回拖动、缩放时不再反复重拉、重建同一批地形/影像瓦片
+    instance.scene.globe.tileCacheSize = 300;
     // 深色「夜海」兜底：瓦片未覆盖/加载中的区域不再是黑幕，而是与暗色底图同族的深海色
     instance.scene.globe.baseColor = Cesium.Color.fromCssColorString('#0a1a2f');
     instance.scene.globe.showGroundAtmosphere = true;
@@ -259,6 +271,10 @@ export const useCesiumViewer = ({
     }
     // 相机落位镜像（moveEnd）：入场飞行、页面级 zoomTo/进场镜头、用户拖动后都会刷新
     instance.camera.moveEnd.addEventListener(mirrorCamera);
+    // 窗口/侧栏变化后按新尺寸重算像素预算（初始布局完成前 clientWidth 可能为 0，这里也会补上）
+    const resizeObserver =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => applyRenderBudget(instance));
+    resizeObserver?.observe(stageEl);
     /* 底图链路（状态机）：
      * - ion（有 token + 安全上下文）：失败 3 次 → 静默回落「夜航滤镜」OSM
      * - osm-graded（默认）：OSM 探针不可达或失败 3 次 → 探测高德，可达则换「夜航滤镜」高德，不可达才置 basemapFailed
@@ -391,6 +407,7 @@ export const useCesiumViewer = ({
     window.addEventListener('unhandledrejection', onRejection);
     watchProviderErrors(instance.imageryLayers?.get(0));
     const teardown = (cleanup?: () => void) => {
+      resizeObserver?.disconnect();
       stopObserving();
       if (!instance.isDestroyed()) instance.camera.moveEnd.removeEventListener(mirrorCamera);
       window.removeEventListener('unhandledrejection', onRejection);

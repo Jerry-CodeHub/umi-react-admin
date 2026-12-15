@@ -174,6 +174,9 @@ export default function Situation() {
           path: {
             leadTime: 0,
             trailTime: target.kind === 'aircraft' ? 1800 : 5400,
+            // 航迹每帧按 resolution 重新采样：默认 60s 一点，61 条航迹每帧要插值几千个点；
+            // 采样本身是 90s 一个，再细也只是在直线段上插点
+            resolution: target.kind === 'aircraft' ? 90 : 270,
             width: 2,
             material: Cesium.Color.fromCssColorString(AFFILIATION_CSS[target.affiliation]).withAlpha(0.65),
           },

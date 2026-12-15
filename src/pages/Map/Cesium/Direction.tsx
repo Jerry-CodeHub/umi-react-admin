@@ -1,11 +1,9 @@
 import { cesiumColor, SceneStage, useCesiumViewer } from '@/components/CesiumViewer';
-import { TimeDeck } from '@/components/CesiumViewer/TimeDeck';
-import { addScanRing, headingRotation, tagLabel } from '@/components/CesiumViewer/effects';
+import { addScanRing, headingRotation, radarSweepMaterial, tagLabel } from '@/components/CesiumViewer/effects';
 import { CAPABILITY_CSS } from '@/components/CesiumViewer/palette';
 import { militarySymbol } from '@/components/CesiumViewer/symbols';
+import { TimeDeck } from '@/components/CesiumViewer/TimeDeck';
 import DemoPage from '@/components/DemoPage';
-import { useChartTheme } from '@/hooks/useChartTheme';
-import { Radar } from '@ant-design/plots';
 import { useIntl } from '@umijs/max';
 import { Badge, Button, Empty, Segmented, Space, Typography } from 'antd';
 import * as Cesium from 'cesium';
@@ -24,6 +22,7 @@ import {
   type Capability,
   type SimTarget,
 } from './capabilityModel';
+import PolarPlot, { type PolarSeries } from './PolarPlot';
 
 type Mode = 'bands' | 'sweep' | 'both';
 
@@ -59,7 +58,6 @@ export default function Direction() {
   const t = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const [mode, setMode] = useState<Mode>('both');
   const [playing, setPlaying] = useState(true);
-  const chart = useChartTheme();
   const [speed, setSpeed] = useState(1);
   const [margins, setMargins] = useState<Record<string, number>>({});
   const [picked, setPicked] = useState<SimTarget>();
@@ -68,38 +66,6 @@ export default function Direction() {
   const sweepRef = useRef<Cesium.Entity>(null);
   const targetsRef = useRef<Map<string, Cesium.Entity>>(new Map());
   const epoch = useRef(Cesium.JulianDate.now()).current;
-
-  // 测向波束：静态圆 + canvas 余辉纹理（社区雷达扫描的经典做法）：
-  // 逐帧重建 polygon hierarchy 的动态多边形会产生空批次包围球（NaN），渲染循环停摆
-  const sweepCanvas = useRef<HTMLCanvasElement>(null);
-  const renderSweep = (angle: number) => {
-    const canvas = sweepCanvas.current;
-    const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
-    const size = canvas.width;
-    ctx.clearRect(0, 0, size, size);
-    const center = size / 2;
-    const radius = center - 2;
-    const wedges = 40;
-    for (let i = 0; i < wedges; i++) {
-      const start = angle - (i + 1) * (100 / wedges);
-      ctx.beginPath();
-      ctx.moveTo(center, center);
-      ctx.arc(center, center, radius, ((start - 90) * Math.PI) / 180, ((start + 100 / wedges - 90) * Math.PI) / 180);
-      ctx.closePath();
-      ctx.fillStyle = `rgba(64, 140, 255, ${(0.34 * (1 - i / wedges) ** 1.6).toFixed(3)})`;
-      ctx.fill();
-    }
-    ctx.beginPath();
-    ctx.moveTo(center, center);
-    ctx.lineTo(
-      center + radius * Math.cos(((angle - 90) * Math.PI) / 180),
-      center + radius * Math.sin(((angle - 90) * Math.PI) / 180),
-    );
-    ctx.strokeStyle = 'rgba(120, 180, 255, 0.9)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-  };
 
   const { containerRef, viewer, error, basemapFailed, retry } = useCesiumViewer({
     home: [STATION.lng, STATION.lat, 780_000],
@@ -151,18 +117,16 @@ export default function Direction() {
         });
       });
 
-      // 测向波束：静态圆 + 余辉纹理
-      const canvas = document.createElement('canvas');
-      canvas.width = 256;
-      canvas.height = 256;
-      sweepCanvas.current = canvas;
-      renderSweep(0);
+      // 测向波束：静态圆 + GPU 波束着色器（方位取自 Cesium 时钟：暂停即冻结、倍速即加速）。
+      // 早先 canvas 余辉每 100ms 换一次纹理并重建贴地图元，波束 10 帧一跳且整页掉帧
       sweepRef.current = layer.entities.add({
         position: Cesium.Cartesian3.fromDegrees(STATION.lng, STATION.lat),
         ellipse: {
           semiMajorAxis: 240_000,
           semiMinorAxis: 240_000,
-          material: new Cesium.ImageMaterialProperty({ image: canvas, transparent: true }),
+          material: radarSweepMaterial('#408cff', (time) =>
+            sweepAngle(time ? Cesium.JulianDate.secondsDifference(time, epoch) : 0),
+          ),
         },
       });
 
@@ -221,19 +185,6 @@ export default function Direction() {
     },
   });
 
-  /* 波束旋转：相位取自 Cesium 时钟（暂停即冻结、倍速即加速），100ms 重绘纹理 */
-  useEffect(() => {
-    if (!viewer || !sweepCanvas.current || !sweepRef.current?.ellipse) return undefined;
-    const canvas = sweepCanvas.current;
-    const ellipse = sweepRef.current.ellipse;
-    const timer = window.setInterval(() => {
-      const seconds = Cesium.JulianDate.secondsDifference(viewer.clock.currentTime, epoch);
-      renderSweep(((sweepAngle(seconds) * 180) / Math.PI) % 360);
-      ellipse.material = new Cesium.ImageMaterialProperty({ image: canvas, transparent: true });
-    }, 100);
-    return () => window.clearInterval(timer);
-  }, [viewer, epoch]);
-
   /* 心跳（1Hz）：目标截获状态 + 裕量面板。位置随 Cesium 时钟，判定用同一时间源 */
   useEffect(() => {
     if (!viewer || viewer.isDestroyed()) return undefined;
@@ -284,16 +235,14 @@ export default function Direction() {
 
   const stats = useMemo(() => CAPABILITIES.map((capability) => ({ capability, ...capabilityStats(capability) })), []);
   const interceptStats = stats.find((row) => row.capability === 'intercept');
-  const radarData = useMemo(
+  const polarSeries = useMemo<PolarSeries[]>(
     () =>
-      CAPABILITIES.flatMap((capability) =>
-        // 图表行的 azimuth 键沿用原名（G2 用字段名作轴标题），值是度
-        polarPattern(capability, 36).map((p) => ({
-          capability: t(`cesium.direction.${capability}`),
-          azimuth: p.azimuthDeg,
-          rangeKm: p.rangeKm,
-        })),
-      ),
+      CAPABILITIES.map((capability) => ({
+        key: capability,
+        label: t(`cesium.direction.${capability}`),
+        color: CAPABILITY_CSS[capability],
+        points: polarPattern(capability, 72),
+      })),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- polarPattern/CAPABILITIES 为纯模块函数;唯一捕获 t,切语言整页重载
     [],
   );
@@ -355,15 +304,7 @@ export default function Direction() {
   const polarPanel = (
     <div className="scene-panel">
       <div className="scene-panel-title">{t('cesium.direction.polar')}</div>
-      <Radar
-        data={radarData}
-        xField="azimuth"
-        yField="rangeKm"
-        colorField="capability"
-        shapeField="smooth"
-        height={210}
-        theme={chart.g2Theme}
-      />
+      <PolarPlot series={polarSeries} />
     </div>
   );
 

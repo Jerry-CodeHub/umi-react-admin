@@ -1,6 +1,6 @@
 import { SceneStage, useCesiumViewer } from '@/components/CesiumViewer';
 import { TimeDeck } from '@/components/CesiumViewer/TimeDeck';
-import { glowMaterial, tagLabel } from '@/components/CesiumViewer/effects';
+import { createCanvasFlipbook, glowMaterial, tagLabel } from '@/components/CesiumViewer/effects';
 import { ACCENT_CSS, rampGradientCss } from '@/components/CesiumViewer/palette';
 import DemoPage from '@/components/DemoPage';
 import { circle, distanceKm } from '@/utils/MapCompute/geodesy';
@@ -55,7 +55,7 @@ export default function Heatmap() {
   const [probe, setProbe] = useState<ProbeReadout>();
   const [fieldSpan, setFieldSpan] = useState<{ min: number; max: number }>();
   const heatRef = useRef<Cesium.Entity>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const flipbookRef = useRef<ReturnType<typeof createCanvasFlipbook>>(null);
   const layerRef = useRef<Cesium.CustomDataSource>(null);
   const workerRef = useRef<Worker | null>(null);
   const probeMarkRef = useRef<Cesium.Entity | null>(null);
@@ -107,15 +107,13 @@ export default function Heatmap() {
       instance.dataSources.add(layer);
       layerRef.current = layer;
 
-      // 热力贴图层：一个覆盖全区域的矩形，材质按 Worker 回包换新画的 canvas
-      const canvas = document.createElement('canvas');
-      canvas.width = 512;
-      canvas.height = 336;
-      canvasRef.current = canvas;
+      // 热力贴图层：一个覆盖全区域的矩形，贴图是双缓冲画布（只重传纹理，不重建贴地图元）
+      const flipbook = createCanvasFlipbook(512, 336);
+      flipbookRef.current = flipbook;
       heatRef.current = instance.entities.add({
         rectangle: {
           coordinates: Cesium.Rectangle.fromDegrees(REGION.west, REGION.south, REGION.east, REGION.north),
-          material: new Cesium.ImageMaterialProperty({ image: canvas, transparent: true }),
+          material: flipbook.material,
         },
       });
 
@@ -203,16 +201,14 @@ export default function Heatmap() {
     setProbe((prev) => (prev ? { ...prev, strength: fieldStrength(prev.lng, prev.lat, seconds, powers) } : prev));
   }, [viewer, powers, epoch]);
 
-  /* 场强心跳：Worker 算场（不可用时主线程低分辨率降级）→ 渲染 canvas → 换材质 */
+  /* 场强心跳：Worker 算场（不可用时主线程低分辨率降级）→ 画进后台画布 → 翻面 */
   useEffect(() => {
-    if (!viewer || viewer.isDestroyed() || !canvasRef.current || !heatRef.current?.rectangle) return undefined;
-    const canvas = canvasRef.current;
-    const rectangle = heatRef.current.rectangle;
+    if (!viewer || viewer.isDestroyed() || !flipbookRef.current) return undefined;
+    const flipbook = flipbookRef.current;
     let disposed = false;
 
     const draw = (grid: { cols: number; rows: number; values: Float32Array }) => {
-      renderHeatField(canvas, grid);
-      rectangle.material = new Cesium.ImageMaterialProperty({ image: canvas, transparent: true });
+      flipbook.paint((canvas) => renderHeatField(canvas, grid));
       let min = Infinity;
       let max = -Infinity;
       for (const v of grid.values) {

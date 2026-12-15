@@ -32,7 +32,6 @@ import TileLayer from 'ol/layer/Tile';
 import VectorLayer from 'ol/layer/Vector';
 import 'ol/ol.css';
 import { fromLonLat, toLonLat } from 'ol/proj';
-import { getVectorContext } from 'ol/render';
 import Cluster from 'ol/source/Cluster';
 import VectorSource from 'ol/source/Vector';
 import { Circle, Fill, Stroke, Style } from 'ol/style';
@@ -127,7 +126,7 @@ export default function OpenLayersPage() {
   const tooltipOverlayRef = useRef<Overlay>(undefined);
   const darkRef = useRef(dark);
   darkRef.current = dark;
-  const faultCoordsRef = useRef<number[][]>([]);
+  const faultOverlaysRef = useRef<Overlay[]>([]);
 
   const filtered = useMemo(
     () => (devices ?? []).filter((device) => filter === 'all' || device.status === filter),
@@ -228,28 +227,6 @@ export default function OpenLayersPage() {
       view,
     });
 
-    // 故障站脉冲光环：在聚合图层之上逐帧画扩散圈。即使故障站被聚进一簇，光环也照样指出位置。
-    // 「减少动态效果」每帧现读：地图打开期间切换系统设置也立即改成静态外环
-    const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    const onMotionChange = () => map.render();
-    motionQuery?.addEventListener?.('change', onMotionChange);
-    clusterLayer.on('postrender', (event) => {
-      const coords = faultCoordsRef.current;
-      if (coords.length === 0) return;
-      const still = Boolean(motionQuery?.matches);
-      const ctx = getVectorContext(event);
-      const phase = still ? 0.55 : ((event.frameState?.time ?? 0) % 1600) / 1600;
-      const style = new Style({
-        image: new Circle({
-          radius: 7 + phase * 16,
-          stroke: new Stroke({ color: `rgba(255,77,79,${(1 - phase) * 0.75})`, width: 2 }),
-        }),
-      });
-      ctx.setStyle(style);
-      coords.forEach((coord) => ctx.drawGeometry(new Point(coord)));
-      if (!still) map.render();
-    });
-
     map.on('pointermove', (event) => {
       if (event.dragging) return;
       const feature = map.forEachFeatureAtPixel(event.pixel, (f) => f, { layerFilter: (l) => l === clusterLayer });
@@ -271,7 +248,6 @@ export default function OpenLayersPage() {
     mapRef.current = map;
     // dispose 而不是只 setTarget(undefined)：控件（全屏挂在 document 上的监听）、交互、覆盖物一并释放
     return () => {
-      motionQuery?.removeEventListener?.('change', onMotionChange);
       map.dispose();
     };
     // 地图只建一次；初始视图来自挂载时的地址栏
@@ -336,10 +312,28 @@ export default function OpenLayersPage() {
     source.addFeatures(
       filtered.map((device) => new Feature({ geometry: new Point(fromLonLat([device.lng, device.lat])), device })),
     );
-    faultCoordsRef.current = filtered
-      .filter((device) => device.status === 'fault')
-      .map((device) => fromLonLat([device.lng, device.lat]));
-    mapRef.current?.render();
+    // 故障站脉冲光环：每个故障站一个 DOM 覆盖物，扩散动画交给 CSS（合成层，不占主线程）。
+    // 早先在聚合图层 postrender 里逐帧画圈并 map.render()——只要有故障站，整张地图（底图、热力、
+    // 800+ 站点的聚合层）就以 60 帧持续重绘，是二维页拖动、缩放发涩的主因
+    const map = mapRef.current;
+    faultOverlaysRef.current.forEach((overlay) => map?.removeOverlay(overlay));
+    faultOverlaysRef.current = map
+      ? filtered
+          .filter((device) => device.status === 'fault')
+          .map((device) => {
+            const element = document.createElement('span');
+            element.className = 'ol-fault-pulse';
+            const overlay = new Overlay({
+              element,
+              position: fromLonLat([device.lng, device.lat]),
+              positioning: 'center-center',
+              stopEvent: false,
+              className: 'ol-fault-pulse-host',
+            });
+            map.addOverlay(overlay);
+            return overlay;
+          })
+      : [];
   }, [filtered]);
 
   // 当前打开的站点被筛掉了：详情卡还悬在空处，一并关掉

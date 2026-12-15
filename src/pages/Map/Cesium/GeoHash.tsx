@@ -18,13 +18,13 @@ type Source = 'live' | 'fleet';
 
 /** 计数 → 挤出高度（数据长在 3D 上）：满格 ~330km，配合侧视定妆镜头 */
 const cellHeight = (ratio: number) => 12_000 + ratio * 320_000;
-const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
 
 /**
  * 站网密度立方页：实测站网（服务端 243 站，含 3 台演示场景站）或全国建成区站网（约 4.6k 站，
  * Natural Earth 城区多边形内 5km 布站）按当前 GeoHash 精度聚合计数，色带染色 + 挤出立方；
- * 叠一条胡焕庸线并给出两侧站数占比，密度落差是真实城镇化数据自己长出来的。切换精度/数据源时
- * 立方从 0 补间生长（CallbackProperty 动画，1.8s 后冻结成常量避免持续重镶嵌）。
+ * 叠一条胡焕庸线并给出两侧站数占比，密度落差是真实城镇化数据自己长出来的。
+ * 立方高度一开始就是常量：几百格合进一个静态批次，在 Worker 里三角化一次。曾用 CallbackProperty
+ * 做 1.8s 生长补间，补间期间每格每帧各自重建一个图元（800 格 × 60 帧），切精度时整页冻住数秒。
  * hover 高亮格子，右侧分布直方图与 Top 列表联动。
  */
 export default function GeoHashPage() {
@@ -39,7 +39,6 @@ export default function GeoHashPage() {
   const layerRef = useRef<Cesium.CustomDataSource>(null);
   const highlightRef = useRef<Cesium.Entity>(null);
   const pointsRef = useRef<Cesium.PointPrimitiveCollection>(null);
-  const freezeTimerRef = useRef<number | undefined>(undefined);
   const fleet = useMemo(() => buildStationFleet(), []);
 
   const stations = useMemo(() => {
@@ -182,26 +181,20 @@ export default function GeoHashPage() {
       cell.ratio = cell.count / max;
     });
 
-    const growStart = performance.now();
-    const entityHeights: [Cesium.Entity, number][] = [];
     // 精度 5 × 4.6k 站会产出数千格：实体（各自走异步三角化队列）封顶在几百格的量级，
     // 按计数降序取前 N 渲染；直方图 / Top 列表 / KPI 仍用完整统计。标签同理只挂在大格上
     const RENDER_CAP = 800;
     const LABEL_RATIO = 0.1;
-    list.slice(0, RENDER_CAP).forEach((cell, i) => {
+    list.slice(0, RENDER_CAP).forEach((cell) => {
       const b = geohashBounds(cell.hash);
       if (!b) return;
       const target = cellHeight(cell.ratio);
-      const stagger = Math.min(700, i * 6);
-      const entity = layer.entities.add({
+      layer.entities.add({
         rectangle: {
           coordinates: Cesium.Rectangle.fromDegrees(b.longitudeMin, b.latitudeMin, b.longitudeMax, b.latitudeMax),
           material: cesiumColor(rampColor(cell.ratio), 0.42 + 0.4 * cell.ratio),
           height: 0,
-          extrudedHeight: new Cesium.CallbackProperty(() => {
-            const p = Math.min(1, Math.max(0, (performance.now() - growStart - stagger) / 650));
-            return target * easeOutCubic(p);
-          }, false),
+          extrudedHeight: target,
           outline: true,
           outlineColor: Cesium.Color.WHITE.withAlpha(0.5),
         },
@@ -217,17 +210,8 @@ export default function GeoHashPage() {
             : undefined,
         properties: { cell },
       });
-      entityHeights.push([entity, target]);
     });
-    // 冻结：动态几何每帧重镶嵌，几百格长跑会掉帧；补间完成即钉死成常量
-    freezeTimerRef.current = window.setTimeout(() => {
-      entityHeights.forEach(([entity, height]) => {
-        if (entity.rectangle) entity.rectangle.extrudedHeight = new Cesium.ConstantProperty(height);
-      });
-    }, 1900);
     setCells(list);
-    // 卸载 / 换参时取消冻结定时器：1.9s 后 viewer 可能已销毁，别再碰它的实体
-    return () => window.clearTimeout(freezeTimerRef.current);
   }, [viewer, stations, precision]);
 
   /** 俯视 ↔ 侧视：侧视才能看出挤出高度的数据差异，这是这页的「定妆镜头」 */

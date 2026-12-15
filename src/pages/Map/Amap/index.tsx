@@ -44,6 +44,8 @@ export default function Amap() {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<AMap.Map>(undefined);
   const markersRef = useRef<{ device: Device; marker: AMap.CircleMarker }[]>([]);
+  /** 当前画成悬停态的点（只重画它和新悬停的点） */
+  const hoverPaintedRef = useRef<{ device: Device; marker: AMap.CircleMarker }>(undefined);
   const [filter, setFilter] = useState<StatusFilter>('all');
   // 地图（含 marker）是异步重建的：重建后必须重放当前过滤，并把 filter effect 的依赖指向
   // 新一代 marker（否则暗色切换重建地图后，已有的状态过滤被静默丢弃）
@@ -123,9 +125,10 @@ export default function Amap() {
           });
           marker.on('mouseover', () => setHoveredId(device.id));
           marker.on('mouseout', () => setHoveredId(undefined));
-          map.add(marker);
           return { device, marker };
         });
+        // 一次性批量入图：逐个 map.add 会让 800+ 个覆盖物各触发一次重排与重绘
+        map.add(markersRef.current.map(({ marker }) => marker));
         // marker 是异步创建的：filter effect 首轮跑在它之前，这里补一次当前过滤的落地
         applyFilter();
         setMapEpoch((n) => n + 1);
@@ -134,6 +137,7 @@ export default function Amap() {
     return () => {
       disposed = true;
       markersRef.current = [];
+      hoverPaintedRef.current = undefined;
       infoWindowRef.current = undefined;
       setSelected(undefined);
       mapRef.current?.destroy();
@@ -183,16 +187,20 @@ export default function Amap() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // 列表悬停：对应 marker 放大描边（高德 CircleMarker 直接改选项，不重建）
+  // 列表悬停：对应 marker 放大描边（高德 CircleMarker 直接改选项，不重建）。
+  // 只改「上一个」和「这一个」两个点：此前每次悬停都给全部 800+ 个点 setOptions，
+  // 每个都触发一次重绘，鼠标扫过列表或密集点位时整页卡顿
   useEffect(() => {
-    markersRef.current.forEach(({ device, marker }) => {
-      const on = device.id === hoveredId;
-      marker.setOptions({
-        radius: on ? 9 : device.status === 'online' ? 5 : 6,
+    const paint = (entry: { device: Device; marker: AMap.CircleMarker } | undefined, on: boolean) =>
+      entry?.marker.setOptions({
+        radius: on ? 9 : entry.device.status === 'online' ? 5 : 6,
         strokeWeight: on ? 3 : 1,
         strokeColor: on ? '#1677ff' : '#ffffff',
       });
-    });
+    const next = hoveredId ? markersRef.current.find(({ device }) => device.id === hoveredId) : undefined;
+    if (hoverPaintedRef.current !== next) paint(hoverPaintedRef.current, false);
+    paint(next, true);
+    hoverPaintedRef.current = next;
   }, [hoveredId, mapEpoch]);
 
   useEffect(() => {

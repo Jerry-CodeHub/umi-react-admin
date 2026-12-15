@@ -1,0 +1,68 @@
+name: Map shots
+
+# 地图八页截图和粗测帧率（e2e/map-shots.spec.ts），结果按提交号放进孤立分支 map-shots 的同名目录，
+# 用来在 PR 里贴改前改后对比。CI 没有显卡：截图看布局和数据，帧率只作同环境相对对比。
+# 只在地图相关代码改动时运行，也可以手动触发。产物分支与 master 历史无关，可随时删除。
+on:
+  push:
+    branches: [feat/map-realism]
+    paths:
+      - src/pages/Map/**
+      - src/components/CesiumViewer/**
+      - src/components/MapPerf/**
+      - public/data/map/**
+      - e2e/map-shots.spec.ts
+      - .github/workflows/map-shots.yml
+  workflow_dispatch:
+
+concurrency:
+  group: map-shots
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build（build:github:demo，无需任何 secrets）
+        run: pnpm run build:github:demo
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Shots
+        env:
+          MAP_SHOTS: '1'
+          MAP_SHOTS_DIR: ${{ runner.temp }}/shots
+        run: pnpm exec playwright test e2e/map-shots.spec.ts --reporter=list --retries=0
+      - name: Push to map-shots
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          SHOTS: ${{ runner.temp }}/shots
+        run: |
+          dir="$RUNNER_TEMP/branch"
+          url="https://x-access-token:${TOKEN}@github.com/${REPO}.git"
+          if git clone -q --depth 1 --branch map-shots "$url" "$dir" 2>/dev/null; then :; else
+            git init -q -b map-shots "$dir"
+          fi
+          short="${SHA:0:7}"
+          rm -rf "$dir/$short" && mkdir -p "$dir/$short" && cp "$SHOTS"/* "$dir/$short/"
+          cd "$dir"
+          git add -A
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m "map shots for $SHA"
+          git push -q "$url" map-shots

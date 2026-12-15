@@ -36,6 +36,9 @@ export default {
 
   /* ---------------- Cesium 公共（舞台/HUD/时间轴） ---------------- */
   'cesium.hud.graticule': '经纬网格',
+  'cesium.hud.resetNorth': '回正北',
+  'cesium.hud.scale': '比例尺',
+  'cesium.hud.cursorIdle': '移动鼠标读取坐标',
   'cesium.deck.play': '播放',
   'cesium.deck.pause': '暂停',
   'cesium.deck.scrub': '回放进度',

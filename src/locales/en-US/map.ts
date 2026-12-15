@@ -36,6 +36,9 @@ export default {
 
   /* ---------------- Cesium shared (stage / HUD / time deck) ---------------- */
   'cesium.hud.graticule': 'Graticule',
+  'cesium.hud.resetNorth': 'Reset to north',
+  'cesium.hud.scale': 'Scale',
+  'cesium.hud.cursorIdle': 'Move the pointer to read coordinates',
   'cesium.deck.play': 'Play',
   'cesium.deck.pause': 'Pause',
   'cesium.deck.scrub': 'Playback position',

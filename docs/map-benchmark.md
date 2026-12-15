@@ -213,4 +213,19 @@ GPL / AGPL 项目只参考交互思路，没有复制任何代码。
 - Cesium 六个场景需要 WebGL，开发环境的浏览器没有 WebGL，三维画面只能靠单测和 CI 的端到端测试（软件渲染）兜底，需要在真机上过一眼。
 - 高德页需要 Key，预览环境没有配置，高德页的改动（列表、J / K、比例尺、远山黛样式）只做了类型检查，没有看到实际画面。
 - 热力页的发射源、测向页的固定站没有改动。
-- CARTO 底图（Positron / Dark Matter）最初是首选，但在 Cloudflare 预览上它返回带「API KEY REQUIRED」水印的瓦片（HTTP 200），加载失败检测发现不了，所以改用 OSM 加滤镜。现有 Cesium 底图链路在探针通过后也会升级到 CARTO Dark Matter，线上可能同样出水印；这次没有改它，因为本环境看不到 Cesium 画面，需要在真机上确认。
+- CARTO 底图（Positron / Dark Matter）最初是首选，但在 Cloudflare 预览上它返回带「API KEY REQUIRED」水印的瓦片（HTTP 200），加载失败检测发现不了，所以 OpenLayers 改用 OSM 加滤镜，Cesium 也删掉了升级到 CARTO 的链路（见第七节）。
+- 第七节的 Cesium 改动同样没能看到实际画面：云端浏览器没有 WebGL，下载无头浏览器被环境拦截。状态栏、暗色面板与高清渲染的效果需要在真机上过一眼。
+
+## 七、Cesium 六个场景的专业化（第二轮）
+
+对标对象：ArcGIS Pro / ArcGIS Earth、QGIS、Cesium ion 自带的 Sandcastle 与 Stories、Google Earth Pro、AGI STK 与几款数字孪生大屏。它们在三维场景上有几条共同做法，此前六个场景都没做到：
+
+| 专业产品的做法 | 此前的问题 | 这次怎么改 |
+| --- | --- | --- |
+| 底部状态栏常驻相机仪表与光标读数 | 罗盘插件固定在 `right:0; top:100px`，被右侧面板整块盖住；比例尺压在左下图例下面；坐标只在鼠标移动时出现在右下角 | 新增 `StatusBar.tsx`：左侧是可点击回正北的罗盘（绕屏幕中心地面点转，保持俯仰与距离）、1/2/5 整档比例尺、航向 HDG、俯仰 PIT、高度 ALT；右侧是纬经度（带 N/S/E/W）、MGRS（10 米精度、分组书写）、坐标系 WGS 84 与经纬网格开关。时间轴、图例与署名都让到状态栏上方 |
+| 叠加层一律深色 | 面板随站点主题变白，白玻璃压在夜海底图上刺眼 | 舞台固定暗色「作战台」配色，面板内 antd 组件经嵌套 `ConfigProvider` 切暗色算法；面板标题改为小号大写、带分隔线；面板顶边加一道淡强调色发丝线 |
+| 高清渲染 | Cesium 默认按 CSS 像素出图，Retina 屏上标签、军标与细线发糊 | 按设备像素出图，DPR 大于 2 的手机封顶 2 倍 |
+| 底图无水印 | 无 token 时探针通过会升级到 CARTO 暗色瓦片，而 CARTO 现在返回「API KEY REQUIRED」水印图 | 删除 CARTO 升级链路与各处 CSP 放行；无 token 时固定用「夜航滤镜」OSM，OSM 不可达再兜底高德 |
+| 标签字体 | 实体标签用浏览器默认 `sans-serif`，中文在 Windows 上落到宋体 | 统一标签默认字体为系统 UI 字体，中文优先苹方 / 微软雅黑 |
+
+附带删除了 `cesium-navigation-es6` 依赖（罗盘与比例尺由状态栏自绘），新增 `hudFormat.ts` 与单测覆盖读数格式和比例尺取档。

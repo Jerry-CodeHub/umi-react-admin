@@ -1,7 +1,18 @@
 /* Cesium 场景舞台：高度尽量占满视口（只给页头/场景条/说明行留空间），玻璃面板叠加其上。
-   面板颜色不写死：由 --scene-bg/--scene-ink 两个变量驱动，SceneStage 挂载时注入 antd 主题令牌。 */
+   配色固定为暗色「作战台」，不跟随站点亮/暗主题：专业三维 GIS 与数字孪生产品的叠加层一律深色，
+   白玻璃压在夜海底图上对比刺眼、读数发灰。面板内的 antd 组件由 SceneStage 的嵌套 ConfigProvider 切暗色 */
 .cesium-stage {
+  --scene-glass: rgb(8 15 26 / 80%);
+  --scene-glass-strong: rgb(6 12 22 / 92%);
+  --scene-ink: rgb(230 237 245 / 92%);
+  --scene-dim: rgb(230 237 245 / 55%);
+  --scene-border: rgb(120 170 220 / 20%);
+  --scene-accent: #36cfc9;
+  --scene-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', menlo, consolas, monospace;
+  --scene-statusbar-h: 28px;
+
   position: relative;
+  color: var(--scene-ink);
   width: 100%;
   height: calc(100vh - 216px);
   min-height: 560px;
@@ -30,20 +41,28 @@
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--scene-border);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--scene-glass);
   backdrop-filter: blur(10px);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
+
+  /* 顶边一道极淡的强调色发丝线：专业 HUD 面板的惯用分层手法，比加粗边框安静 */
+  box-shadow:
+    inset 0 1px 0 rgb(54 207 201 / 18%),
+    0 6px 20px rgb(0 0 0 / 35%);
   color: var(--scene-ink);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .scene-panel-title {
-  margin-bottom: 6px;
+  margin: -2px 0 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--scene-border);
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--scene-ink);
-  opacity: 0.92;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--scene-dim);
 }
 
 .scene-corner {
@@ -88,9 +107,9 @@
   max-width: 300px;
 }
 
-/* 有图例时左列延伸到底：图例压在列尾（与原左下角同位），面板区在其上方收缩滚动，两者不再重叠 */
+/* 有图例时左列延伸到状态栏之上：图例压在列尾，面板区在其上方收缩滚动，两者不再重叠 */
 .scene-corner-l:has(> .scene-corner-legend) {
-  bottom: 12px;
+  bottom: calc(var(--scene-statusbar-h) + 12px);
 }
 
 .scene-corner-panels {
@@ -118,7 +137,8 @@
 
 .scene-title {
   padding: 4px 12px;
-  border-left: 3px solid var(--scene-accent, #36cfc9);
+  border-left: 3px solid var(--scene-accent);
+  background: linear-gradient(90deg, rgb(8 15 26 / 72%), rgb(8 15 26 / 0%));
   font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -150,7 +170,7 @@
 }
 
 .scene-chip-value {
-  font-family: var(--scene-mono, ui-monospace, 'SF Mono', Menlo, monospace);
+  font-family: var(--scene-mono);
   font-size: 13px;
   font-weight: 700;
   color: var(--scene-ink);
@@ -170,7 +190,7 @@
 
 .scene-timedeck-slot {
   position: absolute;
-  bottom: 12px;
+  bottom: calc(var(--scene-statusbar-h) + 12px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 11;
@@ -182,58 +202,108 @@
   pointer-events: auto;
 }
 
-/* HUD：坐标读出 + 网格开关（右下角） */
-.scene-hud {
+/* 底部状态栏（对标 ArcGIS Pro / QGIS 的状态栏）：左侧相机仪表，右侧光标读数。
+   贴满舞台底边，时间轴、左列图例与署名都让到它上方 */
+.scene-statusbar {
   position: absolute;
-  right: 12px;
-  bottom: 12px;
-  z-index: 10;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 12;
   display: flex;
   align-items: center;
-  gap: 6px;
-  pointer-events: none;
-}
-
-.scene-hud > * {
-  pointer-events: auto;
-}
-
-.scene-coords {
-  padding: 3px 10px;
-  border: 1px solid var(--scene-border);
-  border-radius: 6px;
-  background: var(--scene-glass);
-  backdrop-filter: blur(10px);
-  font-family: var(--scene-mono, ui-monospace, 'SF Mono', Menlo, monospace);
+  justify-content: space-between;
+  gap: 12px;
+  height: var(--scene-statusbar-h);
+  padding: 0 8px;
+  border-top: 1px solid var(--scene-border);
+  background: var(--scene-glass-strong);
+  backdrop-filter: blur(8px);
+  font-family: var(--scene-mono);
   font-size: 11px;
-  color: var(--scene-ink);
   font-variant-numeric: tabular-nums;
+  color: var(--scene-ink);
+  white-space: nowrap;
 }
 
-.scene-coords-alt {
-  margin-left: 8px;
-  padding-left: 8px;
-  border-left: 1px solid var(--scene-border);
+.scene-statusbar-group {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.scene-readout-key {
+  margin-right: 5px;
   color: var(--scene-dim);
+  letter-spacing: 0.04em;
+}
+
+.scene-compass {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--scene-ink);
+  cursor: pointer;
+}
+
+.scene-compass:hover:not(:disabled) {
+  background: rgb(255 255 255 / 8%);
+}
+
+.scene-compass:focus-visible,
+.scene-grid-toggle:focus-visible {
+  outline: 1px solid var(--scene-accent);
+  outline-offset: 1px;
+}
+
+.scene-compass svg {
+  transition: transform 120ms linear;
+}
+
+/* 比例尺：两端带竖档的细线 + 整数距离标签 */
+.scene-scale {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.scene-scale-bar {
+  height: 6px;
+  border: 1px solid var(--scene-ink);
+  border-top: none;
 }
 
 .scene-grid-toggle {
-  width: 26px;
-  height: 26px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
   border: 1px solid var(--scene-border);
-  border-radius: 6px;
-  background: var(--scene-glass);
-  backdrop-filter: blur(10px);
+  border-radius: 4px;
+  background: transparent;
   color: var(--scene-dim);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
 }
 
 .scene-grid-toggle.is-on {
-  color: var(--scene-accent, #36cfc9);
-  border-color: var(--scene-accent, #36cfc9);
+  color: var(--scene-accent);
+  border-color: var(--scene-accent);
+}
+
+@media (width <= 768px) {
+  .scene-readout-optional {
+    display: none;
+  }
 }
 
 /* 署名区（ion 条款要求可见）挪到右下、HUD 之上，让出左下的图例位。
@@ -241,7 +311,7 @@
    不加 !important 这几条不生效，ion 标志会被左下图例盖住 */
 .cesium-stage .cesium-viewer-bottom {
   right: 8px !important;
-  bottom: 44px !important;
+  bottom: calc(var(--scene-statusbar-h) + 6px) !important;
   left: auto !important;
   color: var(--scene-dim);
 }
@@ -282,7 +352,7 @@
   appearance: none;
   width: 12px;
   height: 12px;
-  border: 2px solid var(--scene-accent, #36cfc9);
+  border: 2px solid var(--scene-accent);
   border-radius: 50%;
   background: var(--scene-glass);
   cursor: pointer;
@@ -291,7 +361,7 @@
 .scene-timedeck-slider::-moz-range-thumb {
   width: 10px;
   height: 10px;
-  border: 2px solid var(--scene-accent, #36cfc9);
+  border: 2px solid var(--scene-accent);
   border-radius: 50%;
   background: var(--scene-glass);
   cursor: pointer;
@@ -299,7 +369,7 @@
 
 .scene-timedeck-clock {
   min-width: 108px;
-  font-family: var(--scene-mono, ui-monospace, 'SF Mono', Menlo, monospace);
+  font-family: var(--scene-mono);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   text-align: center;

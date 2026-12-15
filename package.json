@@ -60,7 +60,6 @@
     "@umijs/max": "^4.7.22",
     "antd": "^6.6.5",
     "cesium": "^1.146.0",
-    "cesium-navigation-es6": "^3.0.9",
     "d3": "^7.9.0",
     "dayjs": "^1.11.23",
     "dompurify": "^3.5.1",

@@ -102,13 +102,6 @@ vi.mock('cesium', () => {
   };
 });
 
-// 罗盘控件只发布 UMD 构建，内部 require('Cesium')（大写，Node 下解析不到）；生命周期用例不关心它
-vi.mock('cesium-navigation-es6', () => ({
-  default: class {
-    destroy() {}
-  },
-}));
-
 vi.mock('@umijs/max', () => ({
   useIntl: () => ({ formatMessage: ({ id }: { id: string }) => id }),
   Link: ({ to, children }: { to: string; children: import('react').ReactNode }) => <a href={to}>{children}</a>,
@@ -268,7 +261,7 @@ describe('useCesiumViewer lifecycle', () => {
   it('flags a failed basemap after three tile fetch failures', async () => {
     // 默认底图是「夜航滤镜」OSM（免凭据、可用性最广），也是最后一道防线：
     // 连续 3 次瓦片失败后给出可见反馈与重试（F01），而不是静默留一张空地图。
-    // ion/carto 的静默回落与像素探针升级依赖真实网络，单测不覆盖（e2e 覆盖）。
+    // ion 的静默回落与高德兜底探针依赖真实网络，单测不覆盖（e2e 覆盖）。
     window.fetch = vi.fn(() => Promise.reject(new Error('offline'))) as unknown as typeof window.fetch;
     const harness = mount();
     expect(harness.text('basemap')).toBe('ok');
@@ -290,7 +283,7 @@ describe('useCesiumViewer lifecycle', () => {
     await act(async () => {
       await Promise.all(
         [1, 2, 3, 4].map(() =>
-          window.fetch('https://a.basemaps.cartocdn.com/dark_all/1/2/3.png').catch(() => undefined),
+          window.fetch('https://webrd01.is.autonavi.com/appmaptile?x=1&y=2&z=3').catch(() => undefined),
         ),
       );
     });

@@ -160,7 +160,7 @@ export const tagLabel = (
     background?: string;
   } = {},
 ) => ({
-  font: options.font ?? '12px sans-serif',
+  font: options.font ?? "500 12px system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif",
   pixelOffset: new Cesium.Cartesian2(...(options.offset ?? [0, -22])),
   fillColor: Cesium.Color.fromCssColorString(options.fillCss ?? '#ffffff'),
   showBackground: true,

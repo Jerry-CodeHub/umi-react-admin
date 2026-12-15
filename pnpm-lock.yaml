@@ -112,9 +112,6 @@ importers:
       cesium:
         specifier: ^1.146.0
         version: 1.146.0
-      cesium-navigation-es6:
-        specifier: ^3.0.9
-        version: 3.0.9
       d3:
         specifier: ^7.9.0
         version: 7.9.0
@@ -3446,9 +3443,6 @@ packages:
 
   caniuse-lite@1.0.30001810:
     resolution: {integrity: sha512-TITQPUkaz+aVk5GL6NhOdwk1aEaNTSDPsGFWrTuhKGtjTF70jL/Oht2W4c6rXUe5fu7Ie19VIahAXHIIiWWNeg==}
-
-  cesium-navigation-es6@3.0.9:
-    resolution: {integrity: sha512-tRMABMc4Le6fMxPvlC+pw6UyP7pm7tG1QrwRepIGzoRQDqO9o6f0SOt1zdbghDn8blY2u8sNWInfs5RaQ/+VEA==}
 
   cesium@1.146.0:
     resolution: {integrity: sha512-hvKkURnmc8OZ8qKNrwawl/YijwAItaWLbpAdIVNAUXODCLMjpod4PbdLuwo8Ab6ETL915MUGV2NocHFCRCeqqA==}
@@ -12381,10 +12375,6 @@ snapshots:
   camelize@1.0.1: {}
 
   caniuse-lite@1.0.30001810: {}
-
-  cesium-navigation-es6@3.0.9:
-    dependencies:
-      cesium: 1.146.0
 
   cesium@1.146.0:
     dependencies:

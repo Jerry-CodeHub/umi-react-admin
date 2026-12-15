@@ -81,7 +81,7 @@ export const configureSplitChunks = (config: WebpackChainConfig) => {
       },
       cesium: {
         name: 'vendor-cesium',
-        test: /[\\/]node_modules[\\/](@cesium[\\/][\w-]+|cesium|cesium-navigation-es6)[\\/]/,
+        test: /[\\/]node_modules[\\/](@cesium[\\/][\w-]+|cesium)[\\/]/,
         priority: 35,
         enforce: true,
       },

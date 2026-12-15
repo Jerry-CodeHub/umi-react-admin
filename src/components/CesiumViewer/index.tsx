@@ -1,11 +1,11 @@
 import { readBuildGlobal } from '@/utils/buildGlobals';
 import { history, useIntl } from '@umijs/max';
-import { Alert, Button, Grid, Result, Spin, Tooltip, theme } from 'antd';
+import { Alert, Button, ConfigProvider, Grid, Result, Spin, theme } from 'antd';
 import * as Cesium from 'cesium';
-import CesiumNavigation from 'cesium-navigation-es6';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import * as mgrsModule from 'mgrs';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { SceneStatusBar } from './StatusBar';
 import './cesium.css';
 import { observeTileFailures } from './tileFailures';
 
@@ -16,6 +16,15 @@ const mgrsForward = (position: [number, number], precision: number): string => {
   const fn = (ns.forward ?? (ns.default as Record<string, unknown> | undefined)?.forward) as
     typeof mgrsModule.forward | undefined;
   return typeof fn === 'function' ? fn(position, precision) : '';
+};
+/** 状态栏的 MGRS 读数（1 m 精度会太长，取 10 m：五位数对，如 51R UQ 4567 8912） */
+const toMgrs = (lng: number, lat: number) => {
+  const raw = mgrsForward([lng, lat], 4);
+  // 51RUQ45678912 → 51R UQ 4567 8912（分组显示，与军用格网参考的书写习惯一致）
+  const m = /^(\d{1,2}[C-X])([A-Z]{2})(\d+)$/.exec(raw);
+  if (!m) return raw;
+  const half = m[3].length / 2;
+  return `${m[1]} ${m[2]} ${m[3].slice(0, half)} ${m[3].slice(half)}`;
 };
 
 /** 演示页通用的 Viewer 控件配置：关闭原生动画/时间轴/信息框等（自绘 TimeDeck），保留 2D/3D 切换。
@@ -52,21 +61,10 @@ const configureCesium = () => {
   Cesium.Ion.defaultAccessToken = readBuildGlobal('CESIUM_ION_TOKEN');
 };
 
-/** 暗色底图（CartoDB Dark Matter，OSM 数据的 CDN 分发，无需凭据）：
- *  与站点暗色主题、发光业务图层天然咬合，是「作战台」观感的底座 */
-const createDarkLayer = () =>
-  new Cesium.ImageryLayer(
-    new Cesium.UrlTemplateImageryProvider({
-      url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
-      subdomains: ['a', 'b', 'c', 'd'],
-      credit: '© OpenStreetMap contributors © CARTO',
-      maximumLevel: 19,
-    }),
-  );
-
 /** 「夜航滤镜」OSM：标准 OSM 瓦片 + 影像层调色（压暗/降饱和）。
- *  作为无 token 的默认底图与 ion/carto 失败后的回落层——OSM 直连是被验证
- *  可用性最广的免凭据瓦片源，滤镜保住暗色观感（实测均值亮度 ~40，接近 carto dark）。 */
+ *  无 token 时的底图与 ion 失败后的回落层——OSM 直连是被验证可用性最广的免凭据瓦片源，
+ *  滤镜保住暗色观感（实测均值亮度 ~40）。曾在探针通过后升级 CartoDB 暗色瓦片，但 CartoDB
+ *  改为要 API key 后返回「API KEY REQUIRED」水印图，升级链路已整体移除。 */
 const createGradedOsmLayer = () => {
   const layer = new Cesium.ImageryLayer(
     new Cesium.OpenStreetMapImageryProvider({ url: 'https://tile.openstreetmap.org/' }),
@@ -79,7 +77,7 @@ const createGradedOsmLayer = () => {
 };
 
 /** 高德栅格底图（免 Key 的公共瓦片，CSP 的 *.autonavi.com 已放行）：
- *  无 token 且 OSM/CartoDB 都不可达时的最终兜底（部分内网/代理环境只有高德可达）。
+ *  无 token 且 OSM 不可达时的最终兜底（部分内网/代理环境只有高德可达）。
  *  注意高德瓦片是 GCJ-02 坐标系，与 WGS-84 业务图层存在数百米偏移——
  *  只作底图兜底不参与量测，且同样加夜航滤镜保持暗色观感。 */
 const createGradedAmapLayer = () => {
@@ -97,36 +95,16 @@ const createGradedAmapLayer = () => {
   return layer;
 };
 
-/** 底图可达性探测（含像素校验）：超时/非 200/内容异常都视为不可达。
+/** 底图可达性探测：超时/非 200 都视为不可达。
  *  挂起型网络封锁（DNS 黑洞/防火墙丢包）不会触发 XHR error 事件，等「三次失败」
- *  回落可能要一分钟起——探针把判定压到秒级；像素校验拦截「200 + 水印图」型劫持
- *  （实测存在：HTTP 200 但内容是 API KEY REQUIRED 占位图，res.ok 骗过了纯状态码探测）。 */
-const probeTileSane = async (url: string, expectDarkTile: boolean, timeoutMs = 5000): Promise<boolean> => {
+ *  回落可能要一分钟起——探针把判定压到秒级。 */
+const probeTile = async (url: string, timeoutMs = 5000): Promise<boolean> => {
   if (typeof AbortController === 'undefined') return false;
-  if (expectDarkTile && (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas === 'undefined')) {
-    return false; // 无法做像素校验时宁可不升级（保持已验证可用的默认底图）
-  }
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, { signal: controller.signal, cache: 'no-store' });
-    if (!res.ok) return false;
-    if (!expectDarkTile) return true;
-    const blob = await res.blob();
-    const bitmap = await createImageBitmap(blob);
-    const canvas = new OffscreenCanvas(64, 64);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return false;
-    ctx.drawImage(bitmap, 0, 0, 64, 64);
-    const { data } = ctx.getImageData(0, 0, 64, 64);
-    let sum = 0;
-    for (let i = 0; i < data.length; i += 4) {
-      sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-    }
-    const meanLum = sum / (data.length / 4);
-    bitmap.close?.();
-    // 真·dark_all 瓦片均值亮度 ~40；水印/亮色占位图 >120
-    return meanLum < 100;
+    return res.ok;
   } catch {
     return false;
   } finally {
@@ -134,17 +112,15 @@ const probeTileSane = async (url: string, expectDarkTile: boolean, timeoutMs = 5
   }
 };
 
-const CARTO_PROBE_URL = 'https://a.basemaps.cartocdn.com/dark_all/2/1/1.png';
 const OSM_PROBE_URL = 'https://tile.openstreetmap.org/2/1/1.png';
 const AMAP_PROBE_URL = 'https://webrd01.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=1&y=1&z=2';
+type BasemapProvider = 'ion' | 'osm' | 'amap';
 /** 各底图供应方的瓦片主机：网络层失败只计当前供应方（主机清单与 tileFailures.ts 的 TILE_HOSTS 对齐） */
-const PROVIDER_HOSTS: Record<'ion' | 'carto' | 'osm' | 'amap', RegExp> = {
+const PROVIDER_HOSTS: Record<BasemapProvider, RegExp> = {
   ion: /\.cesium\.com|\.virtualearth\.net/,
-  carto: /basemaps\.cartocdn\.com/,
   osm: /tile\.openstreetmap\.org/,
   amap: /\.autonavi\.com/,
 };
-const CARTO_SANE_CACHE_KEY = 'cesium:carto:sane';
 const OSM_DEAD_CACHE_KEY = 'cesium:osm:dead';
 
 /**
@@ -155,15 +131,19 @@ export const createDemoViewer = (container: string | Element, options: Cesium.Vi
   configureCesium();
   try {
     const ion = shouldUseIonImagery();
-    // 有 token（安全上下文）→ ion 影像；否则默认「夜航滤镜」OSM（免凭据、可用性最广），
-    // 后台探针校验 carto 暗色瓦片可用时再无损升级（见 useCesiumViewer）
+    // 有 token（安全上下文）→ ion 影像；否则「夜航滤镜」OSM（免凭据、可用性最广）
     const baseLayer = ion ? undefined : createGradedOsmLayer();
     const instance = new Cesium.Viewer(container, {
       ...DEMO_VIEWER_OPTIONS,
       geocoder: false,
+      // 高清渲染：默认按 CSS 像素出图，Retina 屏上标签、军标与细线全是糊的。
+      // 改按设备像素出图，但 DPR>2 的手机封顶 2 倍，避免四倍以上的片元开销
+      useBrowserRecommendedResolution: false,
       ...(baseLayer ? { baseLayer } : {}),
       ...options,
     });
+    const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
+    if (dpr > 2) instance.resolutionScale = 2 / dpr;
     // 深色「夜海」兜底：瓦片未覆盖/加载中的区域不再是黑幕，而是与暗色底图同族的深海色
     instance.scene.globe.baseColor = Cesium.Color.fromCssColorString('#0a1a2f');
     instance.scene.globe.showGroundAtmosphere = true;
@@ -212,7 +192,7 @@ type UseCesiumViewerOptions = {
 /**
  * 六个 Cesium 场景共用的生命周期：创建、初始视角、错误态、卸载时销毁（含 onReady 注册的清理）。
  * 底图失败检测 = 引用计数单例（tileFailures.ts，网络层）+ 当前底图层的 provider errorEvent（HTTP 层）：
- * ion/carto 连续失败静默回落 OSM，OSM 不可达再兜底高德，高德也不可达才置 basemapFailed
+ * ion 连续失败静默回落 OSM，OSM 不可达再兜底高德，高德也不可达才置 basemapFailed
  * 交给 SceneStage 展示说明与重试。
  */
 export const useCesiumViewer = ({
@@ -281,15 +261,13 @@ export const useCesiumViewer = ({
     instance.camera.moveEnd.addEventListener(mirrorCamera);
     /* 底图链路（状态机）：
      * - ion（有 token + 安全上下文）：失败 3 次 → 静默回落「夜航滤镜」OSM
-     * - osm-graded（默认）：carto 探针（像素校验 + 会话缓存）通过后无损升级原生 carto 暗色；
-     *   OSM 探针不可达或失败 3 次 → 探测高德，可达则换「夜航滤镜」高德，不可达才置 basemapFailed
-     * - carto（升级后）：失败 3 次 → 静默回落 osm-graded
+     * - osm-graded（默认）：OSM 探针不可达或失败 3 次 → 探测高德，可达则换「夜航滤镜」高德，不可达才置 basemapFailed
      * - amap（终极兜底）：失败 3 次 → 置 basemapFailed（最后防线） */
     let tileFailures = 0;
-    let provider: 'ion' | 'carto' | 'osm' | 'amap' = shouldUseIonImagery() ? 'ion' : 'osm';
+    let provider: BasemapProvider = shouldUseIonImagery() ? 'ion' : 'osm';
     // dev 诊断手柄：控制台读 window.__cesiumStage；同时镜像到舞台 DOM 的 dataset（跨世界可读）
     const debug: {
-      provider: 'ion' | 'carto' | 'osm' | 'amap';
+      provider: BasemapProvider;
       probes: Record<string, boolean>;
       tileFailures: number;
       swaps: string[];
@@ -343,19 +321,13 @@ export const useCesiumViewer = ({
       debug.provider = provider;
       swapBaseLayer(reason, createGradedOsmLayer());
     };
-    const swapToCarto = (reason: string) => {
-      provider = 'carto';
-      debug.provider = provider;
-      swapBaseLayer(reason, createDarkLayer());
-    };
     const swapToAmap = (reason: string) => {
       provider = 'amap';
       debug.provider = provider;
       swapBaseLayer(reason, createGradedAmapLayer());
     };
     /** 终极兜底：探测高德瓦片，可用则切换，不可用才亮「底图失败」告警。
-     *  两个分支都只在仍停留在 osm 时生效：探针在途期间 carto 探针可能已升级成功，此时 OSM/高德
-     *  不可达并不影响正在显示的底图（「OSM、高德被墙 + carto 可用」的环境曾因此每页都亮横幅） */
+     *  两个分支都只在仍停留在 osm 时生效（探针在途期间重试/卸载都可能改变当前底图） */
     const tryAmapFallback = (reason: string) => {
       // 连续失败会反复触发：同一时刻只留一个探针，已判定不可达后不再重复探测
       if (amapUnreachable) {
@@ -364,7 +336,7 @@ export const useCesiumViewer = ({
       }
       if (amapProbing) return;
       amapProbing = true;
-      void probeTileSane(AMAP_PROBE_URL, false).then((amapOk) => {
+      void probeTile(AMAP_PROBE_URL).then((amapOk) => {
         amapProbing = false;
         amapUnreachable = !amapOk;
         debug.probes.amap = amapOk;
@@ -379,7 +351,7 @@ export const useCesiumViewer = ({
       debug.tileFailures = tileFailures;
       mirrorDebug();
       if (tileFailures < 3) return;
-      if (provider === 'carto' || provider === 'ion') {
+      if (provider === 'ion') {
         swapToGradedOsm('tile-errors:3');
         return;
       }
@@ -390,27 +362,12 @@ export const useCesiumViewer = ({
       setBasemapFailed(true);
     };
     if (provider === 'osm' && process.env.NODE_ENV !== 'test') {
-      // 会话缓存让后续页面免探针、零闪烁（'1' 直接升级，'0' 保持）
-      const cached = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(CARTO_SANE_CACHE_KEY) : null;
-      if (cached === '1') {
-        swapToCarto('cache:carto-sane');
-      } else if (cached !== '0') {
-        void probeTileSane(CARTO_PROBE_URL, true).then((sane) => {
-          debug.probes.carto = sane;
-          try {
-            sessionStorage.setItem(CARTO_SANE_CACHE_KEY, sane ? '1' : '0');
-          } catch {
-            /* 隐私模式等场景下缓存失败不影响功能 */
-          }
-          if (sane && !instance.isDestroyed() && provider === 'osm') swapToCarto('probe:carto-sane');
-        });
-      }
       // OSM 也不可达的环境（部分内网/代理只有高德可达）：缓存后直达，避免每次探针
       const osmDead = typeof sessionStorage !== 'undefined' && sessionStorage.getItem(OSM_DEAD_CACHE_KEY) === '1';
       if (osmDead) {
         tryAmapFallback('cache:osm-dead');
       } else {
-        void probeTileSane(OSM_PROBE_URL, false).then((osmOk) => {
+        void probeTile(OSM_PROBE_URL).then((osmOk) => {
           debug.probes.osm = osmOk;
           if (!osmOk && !instance.isDestroyed() && provider === 'osm') {
             try {
@@ -522,6 +479,12 @@ export type SceneKpi = {
   tone?: 'default' | 'success' | 'warning' | 'danger';
 };
 
+/** 舞台内 antd 组件的暗色主题（主色沿用站点令牌，只换算法与面板底色） */
+const SCENE_THEME = {
+  algorithm: theme.darkAlgorithm,
+  token: { colorBgElevated: '#101b2b', colorBgContainer: '#0d1726' },
+};
+
 const KPI_TONE_CSS: Record<NonNullable<SceneKpi['tone']>, string> = {
   default: 'var(--scene-ink)',
   success: '#52c41a',
@@ -577,26 +540,9 @@ export const SceneStage = ({
   style?: CSSProperties;
 }) => {
   const intl = useIntl();
-  const { token } = theme.useToken();
   const { sm } = Grid.useBreakpoint();
-  const [coords, setCoords] = useState<string>();
-  const [heightKm, setHeightKm] = useState<number>();
   const [graticuleOn, setGraticuleOn] = useState(false);
   const removeGraticuleRef = useRef<(() => void) | undefined>(undefined);
-
-  // 罗盘 + 比例尺（cesium-navigation-es6）：从 Situation 独享提为六场景 HUD 的一部分
-  useEffect(() => {
-    if (!viewer || viewer.isDestroyed()) return undefined;
-    const navigation = new CesiumNavigation(viewer, {
-      enableCompass: true,
-      enableZoomControls: false,
-      enableDistanceLegend: true,
-    });
-    return () => {
-      // cesium-navigation-es6 无类型声明（allowJs 推断），destroy 经鸭子类型调用
-      (navigation as { destroy?: () => void })?.destroy?.();
-    };
-  }, [viewer]);
 
   // 经纬网格开关
   useEffect(() => {
@@ -611,82 +557,13 @@ export const SceneStage = ({
     return undefined;
   }, [viewer, graticuleOn]);
 
-  // 坐标读出：鼠标所在经纬度（十进制度 + MGRS）与相机高度，rAF 节流
-  useEffect(() => {
-    if (!viewer || viewer.isDestroyed()) return undefined;
-    const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
-    let raf = 0;
-    handler.setInputAction((movement: { endPosition: Cesium.Cartesian2 }) => {
-      if (raf) return;
-      raf = window.requestAnimationFrame(() => {
-        raf = 0;
-        const cartesian = viewer.camera.pickEllipsoid(movement.endPosition, viewer.scene.globe.ellipsoid);
-        if (!cartesian) {
-          setCoords(undefined);
-          return;
-        }
-        const carto = Cesium.Cartographic.fromCartesian(cartesian);
-        const lng = Cesium.Math.toDegrees(carto.longitude);
-        const lat = Cesium.Math.toDegrees(carto.latitude);
-        let mgrs = '';
-        try {
-          mgrs = ` · ${mgrsForward([lng, lat], 3)}`;
-        } catch {
-          mgrs = '';
-        }
-        setCoords(`${lat.toFixed(4)}°, ${lng.toFixed(4)}°${mgrs}`);
-        setHeightKm(viewer.camera.positionCartographic.height / 1000);
-      });
-    }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
-    return () => {
-      if (raf) window.cancelAnimationFrame(raf);
-      handler.destroy();
-    };
-  }, [viewer]);
-
   if (error) return <CesiumInitError />;
 
-  // 玻璃面板色随 antd 主题令牌：亮色=白玻璃、暗色=黑玻璃，色值经 CSS 变量下发到 cesium.css
-  const hexToRgba = (hex: string, alpha: number) => {
-    const n = parseInt(hex.slice(1), 16);
-    return `rgba(${(n >> 16) & 0xff}, ${(n >> 8) & 0xff}, ${n & 0xff}, ${alpha})`;
-  };
-  const themeVars = {
-    '--scene-glass': hexToRgba(token.colorBgContainer, 0.82),
-    '--scene-ink': token.colorText,
-    '--scene-dim': token.colorTextTertiary,
-    '--scene-border': token.colorSplit,
-    '--scene-accent': '#36cfc9',
-  } as CSSProperties;
-
-  const hud = (
-    <div className="scene-hud">
-      {coords && (
-        <span className="scene-coords" data-testid="scene-coords">
-          {coords}
-          {heightKm !== undefined && (
-            <span className="scene-coords-alt">
-              ALT {heightKm >= 100 ? `${Math.round(heightKm)} km` : `${Math.round(heightKm * 1000)} m`}
-            </span>
-          )}
-        </span>
-      )}
-      <Tooltip title={intl.formatMessage({ id: 'cesium.hud.graticule' })}>
-        <button
-          type="button"
-          aria-label={intl.formatMessage({ id: 'cesium.hud.graticule' })}
-          aria-pressed={graticuleOn}
-          className={`scene-grid-toggle${graticuleOn ? ' is-on' : ''}`}
-          onClick={() => setGraticuleOn((v) => !v)}
-        >
-          #
-        </button>
-      </Tooltip>
-    </div>
-  );
-
-  return (
-    <div className="cesium-stage" style={{ ...themeVars, ...style }}>
+  /* 舞台固定为暗色「作战台」配色，不跟随站点亮/暗主题：专业三维 GIS 与数字孪生产品的叠加层
+     一律深色（场景本身是夜海底图，白玻璃面板压在上面对比刺眼、读数发灰）。
+     面板内的 antd 组件经嵌套 ConfigProvider 切到暗色算法，与玻璃面板同色系 */
+  const stage = (
+    <div className="cesium-stage" style={style}>
       <div ref={containerRef} className="absolute inset-0" />
       {!viewer && (
         <div className="absolute inset-0 flex items-center justify-center">
@@ -757,10 +634,17 @@ export const SceneStage = ({
       )}
       {rightPanels && <div className="scene-corner scene-corner-r">{rightPanels}</div>}
       {timeDeck && <div className="scene-timedeck-slot">{timeDeck}</div>}
-      {hud}
+      <SceneStatusBar
+        viewer={viewer}
+        graticuleOn={graticuleOn}
+        onToggleGraticule={() => setGraticuleOn((v) => !v)}
+        toMgrs={toMgrs}
+      />
       {children}
     </div>
   );
+
+  return <ConfigProvider theme={SCENE_THEME}>{stage}</ConfigProvider>;
 };
 
 /** 与全站语义色一致的 Cesium 颜色 */

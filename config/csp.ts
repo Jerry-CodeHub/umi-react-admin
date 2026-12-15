@@ -14,9 +14,8 @@
  * - img/connect 保留 *.amap.com / *.autonavi.com：高德瓦片与数据服务走图片/XHR，不是脚本来源；
  *   Cesium 无 token 链路在 OSM 不可达时也用高德瓦片兜底
  *   openstreetmap：瓦片（OpenLayers 走 <img>，Cesium 无 token 默认底图走 XHR，故 img/connect 均列出）；cesium.com：ion 影像
- *   basemaps.cartocdn.com：Cesium 无 token 时探针通过后升级的暗色底图（CartoDB Dark Matter，OSM 数据的 CDN 分发）
  * - virtualearth.net：显式配置 ion token 的 Cesium 影像可能引用 Bing；无 token 时不涉及
- *   （无 token 链路：「夜航滤镜」OSM → carto 探针升级 → OSM 不可达时高德兜底）
+ *   （无 token 链路：「夜航滤镜」OSM → OSM 不可达时高德兜底。CartoDB 暗色瓦片已改为要 API key，返回水印图，不再使用）
  * - media blob:：wavesurfer 7 把音频解码后以 blob URL 交给 <audio> 播放（缺了它音频可视页无法播放）
  * - huoshanstatic：xgplayer 演示视频
  */
@@ -37,7 +36,6 @@ export const CSP_DIRECTIVES: [string, string[]][] = [
       'https://*.amap.com',
       'https://*.autonavi.com',
       'https://tile.openstreetmap.org',
-      'https://*.basemaps.cartocdn.com',
       'https://ion.cesium.com',
       'https://api.cesium.com',
       'https://assets.ion.cesium.com',
@@ -52,7 +50,6 @@ export const CSP_DIRECTIVES: [string, string[]][] = [
       'https://*.amap.com',
       'https://*.autonavi.com',
       'https://tile.openstreetmap.org',
-      'https://*.basemaps.cartocdn.com',
       'https://ion.cesium.com',
       'https://api.cesium.com',
       'https://assets.ion.cesium.com',

@@ -22,7 +22,7 @@ const PAGES = [
 test.describe('地图截图', () => {
   test.skip(!process.env.MAP_SHOTS, '只在 map-shots 工作流里跑');
   // 每页一个用例、各自限时：一页卡住不拖垮其余几页。每页的帧率写成一行 <name>.tsv，工作流再拼成 perf.tsv
-  test.describe.configure({ timeout: 180_000 });
+  test.describe.configure({ timeout: 300_000 });
 
   for (const [name, path] of PAGES) {
     test(name, async ({ page }) => {
@@ -38,6 +38,20 @@ test.describe('地图截图', () => {
         } catch {
           /* 不支持就留空 */
         }
+      });
+      // 诊断：按域名统计瓦片等请求的状态码，和控制台报错一起落盘，查三维底图为什么没铺上
+      const net = new Map<string, number>();
+      page.on('response', (res) => {
+        const key = `${new URL(res.url()).host} ${res.status()}`;
+        net.set(key, (net.get(key) ?? 0) + 1);
+      });
+      page.on('requestfailed', (req) => {
+        const key = `${new URL(req.url()).host} FAILED ${req.failure()?.errorText ?? ''}`;
+        net.set(key, (net.get(key) ?? 0) + 1);
+      });
+      const consoleErrors: string[] = [];
+      page.on('console', (msg) => {
+        if (msg.type() === 'error' || msg.type() === 'warning') consoleErrors.push(msg.text().slice(0, 300));
       });
       const started = Date.now();
       await navigate(page, path);
@@ -59,6 +73,18 @@ test.describe('地图截图', () => {
           .catch(() => undefined);
       await page.waitForTimeout(path.includes('cesium') ? 3_000 : 4_000);
       await page.screenshot({ path: join(OUT, `${name}.png`) });
+      const tilesFlag = await page.evaluate(() =>
+        document.querySelector('[data-cesium-tiles]')?.getAttribute('data-cesium-tiles'),
+      );
+      writeFileSync(
+        join(OUT, `${name}.net.txt`),
+        [
+          `tiles flag: ${tilesFlag ?? 'none'}`,
+          ...[...net].sort().map(([k, v]) => `${k}\t${v}`),
+          '--- console',
+          ...consoleErrors.slice(0, 40),
+        ].join('\n'),
+      );
 
       // 软件渲染下一帧可能很久：采样按墙钟时间截止，不等 rAF 回来
       const sample = (ms: number) =>

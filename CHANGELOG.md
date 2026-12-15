@@ -13,6 +13,7 @@ Maintained in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) forma
 - **Amap page**: the same station list, J / K stepping, scale and toolbar controls, and a low-saturation light style
 - **Cesium scenes look like a professional 3D GIS**: a status bar along the bottom of all six scenes (compass that resets to north around the screen centre, 1/2/5 scale bar, heading, pitch, altitude, pointer latitude/longitude with hemispheres, MGRS, WGS 84, graticule toggle) replaces `cesium-navigation-es6`, whose compass sat behind the right-hand panels and whose scale bar sat under the legend; the stage keeps a dark ops palette in both site themes (antd components inside switch to the dark algorithm); entity labels use the system UI font
 - **Cesium basemap**: the CARTO dark upgrade is gone (CARTO now serves "API KEY REQUIRED" watermark tiles), so without an ion token the scenes always use the graded OSM basemap with the Amap fallback; `*.basemaps.cartocdn.com` is removed from the CSP everywhere
+- **Cesium night-lights view from orbit**: above about 650 km the scenes show NASA's VIIRS Black Marble night lights (NASA GIBS, public domain, no key) over the dark basemap, so the overview reads as city lights and coastlines like a professional ops globe; between 650 km and 160 km it fades into the street basemap and is hidden below that, so close-ups request no extra tiles. If GIBS is unreachable the layer stays transparent and the basemap fallback chain is unchanged. `gibs.earthdata.nasa.gov` is added to the CSP image and connect sources (Umi config, `public/_headers`, `vercel.json`)
 - **Map pages no longer stutter**:
   - OpenLayers: the fault pulse used to redraw the whole map (basemap, heatmap, 800+ clustered stations) every frame while any station was faulty; the rings are now DOM overlays animated by CSS
   - Amap: hovering a station or a list row re-styled all 800+ markers; now only the old and new hovered marker change, and markers are added in one batch
@@ -23,6 +24,7 @@ Maintained in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) forma
   - Cesium Trajectory: the coverage corridor is rebuilt at most 2.5 times a second instead of every frame
   - Cesium GeoHash: columns are built at their final height in one static batch; the 1.8 s grow animation rebuilt up to 800 primitives every frame and froze the page when switching precision
   - Cesium Situation: 61 track trails resample every 90–270 s instead of every 60 s
+  - Cesium GeoHash and Heatmap render on demand (Cesium request-render mode): a frame is drawn only when the camera, an entity, a tile or the heat texture changes, with a one-frame-per-second safety net, instead of 60 frames a second of an unchanged picture
 - Research, the 100 ideas and why these 10 were picked: [docs/map-benchmark.md](docs/map-benchmark.md)
 
 ### UX review round 3: benchmarked against top-tier admin products (2026-12-14)

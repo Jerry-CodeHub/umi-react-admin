@@ -208,6 +208,12 @@ GPL / AGPL 项目只参考交互思路，没有复制任何代码。
 - 测试：新增 `patrolModel`、`viewState`、`clusterStyle`、`stationGeo` 单测；`stationFleet`、`situationModel`、`generate` 单测按新数据重写；端到端「OpenLayers 底图瓦片加载」照常检查 OSM 瓦片。
 - 许可：`THIRD-PARTY-NOTICES.md` / `.zh-CN.md` 补 GeoNames、Natural Earth、OSM 底图署名。
 
+## 第三轮补充：卡顿与远景观感（2026-12-15）
+
+- 远景底图：无 ion token 时，650 km 以上叠 NASA VIIRS「黑色大理石」夜间灯光（NASA GIBS，公有领域，免 Key），城市灯火勾出海岸线和城市群，这是 Cesium 官方示例和数字孪生产品常见的太空视角；650→160 km 之间淡入街道底图，160 km 以下整层隐藏、不发请求。GIBS 不可达时该层透明，原有 OSM → 高德回落链不变。
+- 按需渲染：GeoHash 和热力两页画面不随时钟连续变化，开启 Cesium 的 requestRenderMode，只在相机、实体、瓦片或热力贴图变化时出帧，静止时从每秒 60 帧降到约 1 帧兜底。
+- 其余卡顿修复见 CHANGELOG「Map pages no longer stutter」。
+
 ## 六、没能验证的部分
 
 - Cesium 六个场景需要 WebGL，开发环境的浏览器没有 WebGL，三维画面只能靠单测和 CI 的端到端测试（软件渲染）兜底，需要在真机上过一眼。

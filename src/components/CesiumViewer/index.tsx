@@ -7,6 +7,7 @@ import * as mgrsModule from 'mgrs';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { SceneStatusBar } from './StatusBar';
 import './cesium.css';
+import { nightLightsAlpha } from './nightLights';
 import { renderPixelRatio } from './renderBudget';
 import { observeTileFailures } from './tileFailures';
 
@@ -96,6 +97,85 @@ const createGradedAmapLayer = () => {
   return layer;
 };
 
+/** 按需渲染（requestRenderMode）的场景只在相机、实体、瓦片变化时出帧；走 Primitive API 或改图层
+ *  透明度这类 Cesium 不会自动察觉的改动，要显式请求一帧。普通连续渲染的场景调用它没有代价 */
+export const requestFrame = (viewer: Cesium.Viewer | null | undefined) => {
+  if (!viewer || viewer.isDestroyed()) return;
+  (viewer.scene as { requestRender?: () => void } | undefined)?.requestRender?.();
+};
+
+/** 静态为主的场景（GeoHash、热力）开启按需渲染：画面没变时不出帧，空闲时 GPU/主线程几乎为零。
+ *  时钟照常走（TimeDeck、onTick 不受影响），只是时钟推进本身不再触发出帧 */
+export const ON_DEMAND_RENDERING: Cesium.Viewer.ConstructorOptions = {
+  requestRenderMode: true,
+  // 兜底：即使漏了某处显式请求，时钟每走 1 秒也会补一帧（空闲约 1 帧/秒，而不是 60）
+  maximumRenderTimeChange: 1,
+};
+
+/** 按需渲染下，Entity 的增删改不会自己请求出帧：监听所有实体集合（含之后加入的数据源），
+ *  有变化就请求一帧。异步三角化完成、瓦片到达由 Cesium 自己请求，不用管 */
+const requestFramesOnEntityChanges = (instance: Cesium.Viewer) => {
+  const nudge = () => requestFrame(instance);
+  const watched = new Map<Cesium.EntityCollection, () => void>();
+  const watch = (collection: Cesium.EntityCollection | undefined) => {
+    if (!collection || watched.has(collection)) return;
+    watched.set(collection, collection.collectionChanged.addEventListener(nudge));
+  };
+  const unwatch = (collection: Cesium.EntityCollection | undefined) => {
+    if (!collection) return;
+    watched.get(collection)?.();
+    watched.delete(collection);
+  };
+  watch(instance.entities);
+  for (let i = 0; i < instance.dataSources.length; i += 1) watch(instance.dataSources.get(i).entities);
+  instance.dataSources.dataSourceAdded.addEventListener((_c, source: Cesium.DataSource) => {
+    watch(source.entities);
+    nudge();
+  });
+  instance.dataSources.dataSourceRemoved.addEventListener((_c, source: Cesium.DataSource) => {
+    unwatch(source.entities);
+    nudge();
+  });
+};
+
+/** NASA「黑色大理石」夜间灯光（VIIRS Black Marble，NASA GIBS 免凭据 WMTS，美国政府作品属公有领域）：
+ *  叠在底图之上，只在高空显示——从太空看是城市灯火勾出的海岸线与城市群，这是专业态势/数字孪生
+ *  产品的标准远景；拉近到街区尺度时淡出，交还给 OSM 街道底图。瓦片只有 8 级（~600 m/像素），
+ *  正好覆盖远景，近景不会再去请求它。GIBS 不可达时该层只是透明，不影响底图回落链。 */
+const NIGHT_LIGHTS_URL =
+  'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png';
+const createNightLightsLayer = () => {
+  const layer = new Cesium.ImageryLayer(
+    new Cesium.UrlTemplateImageryProvider({
+      url: NIGHT_LIGHTS_URL,
+      maximumLevel: 8,
+      credit: 'NASA Earth Observatory / NOAA NGDC — VIIRS Black Marble (NASA GIBS)',
+    }),
+  );
+  layer.contrast = 1.15;
+  layer.saturation = 0.85;
+  return layer;
+};
+/** 叠加夜景层并按相机高度淡入淡出；alpha 为 0 时整层 show=false，近景不发任何 GIBS 请求 */
+const attachNightLights = (instance: Cesium.Viewer) => {
+  const target = createNightLightsLayer();
+  // 追加在顶部：回落链换底图时插在 0 号位，夜景层始终压在底图之上
+  instance.imageryLayers.add(target);
+  const camera = instance.camera as Cesium.Camera & { changed?: Cesium.Event; percentageChanged?: number };
+  if (!camera.changed?.addEventListener) return;
+  const sync = () => {
+    if (instance.isDestroyed()) return;
+    const alpha = nightLightsAlpha(camera.positionCartographic?.height ?? Number.POSITIVE_INFINITY);
+    if (Math.abs(target.alpha - alpha) < 0.005 && target.show === alpha > 0.001) return;
+    target.alpha = alpha;
+    target.show = alpha > 0.001;
+    requestFrame(instance);
+  };
+  camera.percentageChanged = Math.min(camera.percentageChanged ?? 0.5, 0.05);
+  camera.changed.addEventListener(sync);
+  sync();
+};
+
 /** 底图可达性探测：超时/非 200 都视为不可达。
  *  挂起型网络封锁（DNS 黑洞/防火墙丢包）不会触发 XHR error 事件，等「三次失败」
  *  回落可能要一分钟起——探针把判定压到秒级。 */
@@ -154,6 +234,8 @@ export const createDemoViewer = (container: string | Element, options: Cesium.Vi
       ...options,
     });
     applyRenderBudget(instance);
+    attachNightLights(instance);
+    if (instance.scene.requestRenderMode) requestFramesOnEntityChanges(instance);
     // 瓦片缓存放大到 300（默认 100）：来回拖动、缩放时不再反复重拉、重建同一批地形/影像瓦片
     instance.scene.globe.tileCacheSize = 300;
     // 深色「夜海」兜底：瓦片未覆盖/加载中的区域不再是黑幕，而是与暗色底图同族的深海色
@@ -328,6 +410,7 @@ export const useCesiumViewer = ({
         instance.imageryLayers.remove(instance.imageryLayers.get(0), true);
         instance.imageryLayers.add(layer, 0);
         watchProviderErrors(layer);
+        requestFrame(instance);
       } catch {
         setBasemapFailed(true);
       }
@@ -479,12 +562,14 @@ export const addGraticule = (viewer: Cesium.Viewer) => {
         material: materialOf(Math.abs(lat % (step * 6)) < 1e-6),
       });
     }
+    requestFrame(viewer);
   };
   viewer.camera.moveEnd.addEventListener(rebuild);
   rebuild();
   return () => {
     viewer.camera.moveEnd.removeEventListener(rebuild);
     if (!viewer.isDestroyed()) viewer.scene.primitives.remove(collection);
+    requestFrame(viewer);
   };
 };
 

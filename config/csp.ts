@@ -14,6 +14,7 @@
  * - img/connect 保留 *.amap.com / *.autonavi.com：高德瓦片与数据服务走图片/XHR，不是脚本来源；
  *   Cesium 无 token 链路在 OSM 不可达时也用高德瓦片兜底
  *   openstreetmap：瓦片（OpenLayers 走 <img>，Cesium 无 token 默认底图走 XHR，故 img/connect 均列出）；cesium.com：ion 影像
+ *   gibs.earthdata.nasa.gov：NASA GIBS 的 VIIRS 夜光影像（公有领域），Cesium 三维场景无 token 时的大尺度底图
  * - virtualearth.net：显式配置 ion token 的 Cesium 影像可能引用 Bing；无 token 时不涉及
  *   （无 token 链路：「夜航滤镜」OSM → OSM 不可达时高德兜底。CartoDB 暗色瓦片已改为要 API key，返回水印图，不再使用）
  * - media blob:：wavesurfer 7 把音频解码后以 blob URL 交给 <audio> 播放（缺了它音频可视页无法播放）
@@ -36,6 +37,7 @@ export const CSP_DIRECTIVES: [string, string[]][] = [
       'https://*.amap.com',
       'https://*.autonavi.com',
       'https://tile.openstreetmap.org',
+      'https://gibs.earthdata.nasa.gov',
       'https://ion.cesium.com',
       'https://api.cesium.com',
       'https://assets.ion.cesium.com',
@@ -50,6 +52,7 @@ export const CSP_DIRECTIVES: [string, string[]][] = [
       'https://*.amap.com',
       'https://*.autonavi.com',
       'https://tile.openstreetmap.org',
+      'https://gibs.earthdata.nasa.gov',
       'https://ion.cesium.com',
       'https://api.cesium.com',
       'https://assets.ion.cesium.com',

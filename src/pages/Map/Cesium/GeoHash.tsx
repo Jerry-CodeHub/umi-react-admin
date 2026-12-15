@@ -1,4 +1,4 @@
-import { cesiumColor, SceneStage, useCesiumViewer } from '@/components/CesiumViewer';
+import { cesiumColor, ON_DEMAND_RENDERING, requestFrame, SceneStage, useCesiumViewer } from '@/components/CesiumViewer';
 import { tagLabel } from '@/components/CesiumViewer/effects';
 import { rampColor, rampGradientCss } from '@/components/CesiumViewer/palette';
 import { pickLngLat } from '@/components/CesiumViewer/stations';
@@ -50,6 +50,8 @@ export default function GeoHashPage() {
   const { containerRef, viewer, error, basemapFailed, retry } = useCesiumViewer({
     home: [104, 36, 5_600_000],
     entry: { pitch: Cesium.Math.toRadians(-78) },
+    // 本页没有随时间变化的画面：按需渲染，静止时不出帧
+    viewerOptions: ON_DEMAND_RENDERING,
     onReady: (instance) => {
       const layer = new Cesium.CustomDataSource('geohash');
       instance.dataSources.add(layer);
@@ -116,8 +118,10 @@ export default function GeoHashPage() {
       }),
     );
     pointsRef.current = points;
+    requestFrame(viewer);
     return () => {
       if (!viewer.isDestroyed() && pointsRef.current) viewer.scene.primitives.remove(pointsRef.current);
+      requestFrame(viewer);
     };
   }, [viewer, stations]);
 

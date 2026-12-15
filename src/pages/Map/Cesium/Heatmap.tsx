@@ -1,4 +1,4 @@
-import { SceneStage, useCesiumViewer } from '@/components/CesiumViewer';
+import { ON_DEMAND_RENDERING, requestFrame, SceneStage, useCesiumViewer } from '@/components/CesiumViewer';
 import { TimeDeck } from '@/components/CesiumViewer/TimeDeck';
 import { createCanvasFlipbook, glowMaterial, tagLabel } from '@/components/CesiumViewer/effects';
 import { ACCENT_CSS, rampGradientCss } from '@/components/CesiumViewer/palette';
@@ -93,6 +93,8 @@ export default function Heatmap() {
   const { containerRef, viewer, error, basemapFailed, retry } = useCesiumViewer({
     home: [106.64, 29.67, 78_000],
     entry: { pitch: Cesium.Math.toRadians(-30) },
+    // 场强每 250 ms 才变一次：按需渲染，换贴图时请求一帧（原来每秒 60 帧重画同一张图）
+    viewerOptions: ON_DEMAND_RENDERING,
     onReady: (instance) => {
       Object.assign(instance.clock, {
         startTime: epoch.clone(),
@@ -209,6 +211,7 @@ export default function Heatmap() {
 
     const draw = (grid: { cols: number; rows: number; values: Float32Array }) => {
       flipbook.paint((canvas) => renderHeatField(canvas, grid));
+      requestFrame(viewer);
       let min = Infinity;
       let max = -Infinity;
       for (const v of grid.values) {

@@ -33,6 +33,7 @@
 | `src/demo/deviceSites.ts`、`src/pages/Map/Cesium/urbanStations.ts`、`src/pages/Map/Cesium/yangtzeReach.ts`（由 `scripts/build-map-data.mjs` 生成） | 取自 [GeoNames](https://www.geonames.org/) `cities1000`（经 npm `cities-with-1000`）与 `cities.json`，以及 [Natural Earth](https://www.naturalearthdata.com/) 1:10m 建成区、陆地、国界与河流中心线。只保留坐标（取整并加扰动），不复制地名或其他属性 | GeoNames：CC BY 4.0（署名：GeoNames，geonames.org）。Natural Earth：公有领域 |
 | `src/pages/Map/Cesium/situationModel.ts` 中的航线、航路与港口 / 机场锚点 | 人工选取的航路点，已用 Natural Earth 1:10m 陆地逐段校验不穿陆；航司 ICAO 代码、MMSI 国别码（MID）与呼号前缀依照 ITU、ICAO 公开分配表 | 事实性信息；项目自制，MIT |
 | OpenLayers 页底图瓦片 | OpenStreetMap 标准瓦片（浅色 / 暗色是在同一套瓦片上加 CSS 滤镜） | 页面运行时引用，不随仓库分发。地图数据 © OpenStreetMap 贡献者（ODbL）。地图右下角显示署名 |
+| Cesium 场景远景夜间灯光层（约 160 km 以上显示） | NASA VIIRS「黑色大理石」夜间灯光，经 NASA GIBS（`gibs.earthdata.nasa.gov`）免 Key 提供 | 页面运行时引用，不随仓库分发。NASA 影像属美国政府作品，为公有领域；地球署名栏显示 NASA Earth Observatory / NOAA NGDC |
 
 > 历史版本曾携带的 `react-dev.pdf`（疑似 React 官方文档，版权属 Meta）、来源不明音频与视频已在治理中替换/移除；音频播放器页此前热链的商业歌曲、专辑封面及随仓库分发的完整歌词，以及首页图表取自 AntV 示例的第三方数据（股价、气温距平），均已于 2026-09 替换为项目自制内容。
 

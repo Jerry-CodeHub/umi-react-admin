@@ -236,3 +236,94 @@
     width: 280px;
   }
 }
+
+/* 三维地图：Cesium 自带的小部件（主页、二三维切换、全屏）挪到右上、去掉底部版权条以外的杂项 */
+.map-wb-globe {
+  position: absolute;
+  inset: 0;
+  background: #0b1220;
+}
+
+.map-wb-globe .cesium-viewer-toolbar {
+  top: 12px;
+  right: 12px;
+}
+
+.map-wb-globe .cesium-viewer-bottom {
+  left: auto;
+  right: 8px;
+}
+
+/* 地图底部的时间轴（深色玻璃条，沿用 Cesium 场景的配色） */
+.map-wb-timeline {
+  position: absolute;
+  inset: auto 12px 28px;
+  z-index: 10;
+  display: flex;
+  justify-content: center;
+}
+
+.map-wb-timeline > * {
+  width: min(760px, 100%);
+}
+
+/* 海上态势：船舶列表行、动态行、地图左上的实时计数 */
+.sit-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 6px 8px;
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+}
+
+.sit-row:hover {
+  background: var(--ant-color-fill-tertiary);
+}
+
+.sit-row[aria-current='true'] {
+  background: var(--ant-color-primary-bg);
+}
+
+.sit-event {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 5px 8px;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+}
+
+.sit-event:hover {
+  background: var(--ant-color-fill-tertiary);
+}
+
+.sit-event-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.sit-live {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 10;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: rgb(255 255 255 / 88%);
+  pointer-events: none;
+  background: rgb(10 18 32 / 72%);
+  border-radius: 6px;
+}

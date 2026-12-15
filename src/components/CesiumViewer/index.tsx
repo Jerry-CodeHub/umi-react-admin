@@ -569,7 +569,7 @@ export type SceneKpi = {
 };
 
 /** 舞台内 antd 组件的暗色主题（主色沿用站点令牌，只换算法与面板底色） */
-const SCENE_THEME = {
+export const SCENE_THEME = {
   algorithm: theme.darkAlgorithm,
   token: { colorBgElevated: '#101b2b', colorBgContainer: '#0d1726' },
 };

@@ -29,7 +29,7 @@ export default {
   'page.cesium.select.desc':
     'Select by box, lasso or circle, or measure distances, and see the status of the stations inside the area.',
   'page.cesium.situation.desc':
-    'Replay of sea and air traffic near the coast: get alerts when targets enter or leave watch zones, and compare the list, details and timeline.',
+    'Three hours of real AIS reports from 300 vessels at the Ports of Los Angeles and Long Beach. Arrows are under way, dots are moored; click a ship for details or an activity entry to jump to that moment.',
   'page.calendar.desc': 'Team schedules for handovers, site inspections and reviews, by month, week or day.',
   'page.richText.desc':
     'Edit the weekly ops report. A draft is prefilled from the current data, ready to edit and preview.',

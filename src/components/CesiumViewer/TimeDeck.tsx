@@ -25,6 +25,7 @@ export const TimeDeck = ({
   speeds = [1, 2, 4, 8],
   loop = true,
   onLoopChange,
+  formatTime,
 }: {
   viewer: Cesium.Viewer | null;
   playing: boolean;
@@ -34,6 +35,8 @@ export const TimeDeck = ({
   speeds?: number[];
   loop?: boolean;
   onLoopChange?: (next: boolean) => void;
+  /** 自定义时刻显示（如按港口当地时间），参数是距起点的秒数；缺省按浏览器时区显示日期时间 */
+  formatTime?: (elapsedSec: number) => string;
 }) => {
   const intl = useIntl();
   const [now, setNow] = useState<Cesium.JulianDate | null>(null);
@@ -112,7 +115,9 @@ export const TimeDeck = ({
           onChange={(e) => seek(Number(e.target.value))}
         />
       )}
-      <span className="scene-timedeck-clock">{now ? fmtClock(now) : '--/-- --:--:--'}</span>
+      <span className="scene-timedeck-clock">
+        {now ? (formatTime && range ? formatTime(elapsed) : fmtClock(now)) : '--/-- --:--:--'}
+      </span>
       <Segmented
         size="small"
         value={speed}

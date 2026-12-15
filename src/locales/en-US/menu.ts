@@ -21,7 +21,7 @@ export default {
   'menu.map.cesium.heatmap': 'Field strength',
   'menu.map.cesium.trajectory': 'Routes & coverage',
   'menu.map.cesium.select': 'Select & measure',
-  'menu.map.cesium.situation': 'Sea & air traffic',
+  'menu.map.cesium.situation': 'Port traffic',
   'menu.components': 'Components',
   'menu.components.calendar': 'Calendar',
   'menu.components.richText': 'Rich text',

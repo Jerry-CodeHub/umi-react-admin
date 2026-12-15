@@ -41,7 +41,13 @@ const readQuery = () => {
   const op = p.get('op');
   return {
     tac: p.get('tac') ?? undefined,
-    op: op && (ALL_OPERATORS as readonly string[]).includes(op) ? (op as OperatorKey) : undefined,
+    // 三家运营商的跟踪区互相重叠，全叠在一起看不清；默认只看小区最多的 T-Mobile，点卡片切换或再点一次看全部
+    op:
+      op && (ALL_OPERATORS as readonly string[]).includes(op)
+        ? (op as OperatorKey)
+        : p.get('tac')
+          ? undefined
+          : 'tmobile',
   };
 };
 

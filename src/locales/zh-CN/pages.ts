@@ -18,7 +18,8 @@ export default {
   'page.cesium.heatmap.desc': '发射机信号在各处有多强：场强热力图与覆盖圈随发射功率变化，点击任意位置读数。',
   'page.cesium.trajectory.desc': '规划和回放巡检航线：拖动航点编辑路线，回放时查看覆盖走廊与高度剖面。',
   'page.cesium.select.desc': '框选、圈选或测距：在地图上划定范围，汇总范围内站点的状态。',
-  'page.cesium.situation.desc': '近海海空目标回放：目标进出关注区时实时提醒，可在列表、详情和时间轴之间对照查看。',
+  'page.cesium.situation.desc':
+    '洛杉矶港、长滩港 300 艘船 3 小时的真实 AIS 回放：箭头是航行中的船，圆点是停泊的；点船看详情，点右侧动态跳到那一刻。',
   'page.calendar.desc': '团队的值班交接、现场巡检和复盘评审日程，按月、周、日查看。',
   'page.richText.desc': '编辑运维周报：已按当前数据预填一份草稿，可直接修改并预览。',
   'page.signature.desc': '工单验收签字：选择已完成工单，签名后写回工单记录。',

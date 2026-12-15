@@ -111,5 +111,4 @@ export default {
   'tickets.acceptedTag': 'Accepted',
   'tickets.acceptanceHistory': 'Acceptance history (invalidated)',
   'tickets.acceptanceInvalidated': 'Invalidated by rework at {time} · {name}',
-  'devices.locateOnMap': 'Locate on map',
 };

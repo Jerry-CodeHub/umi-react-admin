@@ -1,447 +1,340 @@
 /**
- * OpenLayers：全国监测站地图（无需 Key）。
- * 交互取自同类产品里真正好用的部分（调研见 docs/map-benchmark.md）：
- * - 降饱和的浅色 / 中性暗色底图（OSM + 滤镜，无需 Key），状态色不再和杂色底图抢眼；
- * - 按状态分段的环形聚合点：全国视图一眼看出哪一簇里有故障站；
- * - 左侧异常优先的站点列表，悬停 / 点击与地图双向联动；J / K 在异常站之间跳转，Esc 关闭；
- * - 选中站画出监测覆盖圈并统计圈内邻站；故障站带脉冲光环（减少动态效果时改为静态外环）；
- * - 异常密度热力、比例尺、鼠标坐标、全屏；
- * - 视图状态写回地址栏，复制链接即分享同一画面。
+ * OpenLayers：洛杉矶盆地蜂窝基站分析工作台（无需任何 Key）。
+ * 数据：OpenCelliD 2026-10 快照里洛杉矶盆地的 23,596 个小区（CC BY-SA 4.0，见 public/data/map/DATA_SOURCES.md）。
+ * 交互取自同类产品里真正好用的部分：
+ * - Felt / Esri Map Viewer 的三栏布局：左筛选、中地图、右详情，底部属性表随视野刷新（T 键开关）；
+ * - kepler.gl 的六边形分箱：小比例尺看密度，放大到街区级自动换成单个小区；
+ * - Esri 的框选 / 圈选：选中的小区进表格、地图其余变灰，可导出 CSV / GeoJSON（带 CC BY-SA 署名）；
+ * - Google 地图的地点卡片：选中小区先说是什么（运营商 · 制式 · eNB/扇区），再给事实，最后列同址小区；
+ * - 视图、筛选、选中都写回地址栏，复制链接即分享同一画面。
  */
 import DemoPage from '@/components/DemoPage';
 import { markMapRender, perfEnabled } from '@/components/MapPerf/perfStore';
-import { DEVICE_STATUS_CSS } from '@/constants/semantic';
-import { useApi } from '@/hooks/useApi';
 import { useChartTheme } from '@/hooks/useChartTheme';
-import { useEnums } from '@/hooks/useEnums';
-import { listAllDevices } from '@/services/ops';
-import type { Device } from '@/services/types';
-import { AimOutlined, CloseOutlined, LinkOutlined } from '@ant-design/icons';
+import {
+  BorderOutlined,
+  CompressOutlined,
+  DragOutlined,
+  ExpandOutlined,
+  FullscreenOutlined,
+  GatewayOutlined,
+  TableOutlined,
+} from '@ant-design/icons';
 import { useIntl } from '@umijs/max';
-import { App, Button, Card, Segmented, Space, Switch, Tooltip, theme } from 'antd';
+import { App, Button, Result, Spin, Tooltip, theme } from 'antd';
+import { ScaleLine, Zoom } from 'ol/control';
+import { shiftKeyOnly } from 'ol/events/condition';
+import type { Extent } from 'ol/extent';
 import Feature, { type FeatureLike } from 'ol/Feature';
-import Map from 'ol/Map';
-import Overlay from 'ol/Overlay';
-import View from 'ol/View';
-import { FullScreen, MousePosition, ScaleLine, defaults as defaultControls } from 'ol/control';
-import { createStringXY } from 'ol/coordinate';
-import { boundingExtent, getCenter } from 'ol/extent';
 import Point from 'ol/geom/Point';
-import { circular } from 'ol/geom/Polygon';
-import HeatmapLayer from 'ol/layer/Heatmap';
+import Polygon, { circular } from 'ol/geom/Polygon';
+import { DragBox, Draw, defaults as defaultInteractions } from 'ol/interaction';
 import TileLayer from 'ol/layer/Tile';
 import VectorLayer from 'ol/layer/Vector';
+import Map from 'ol/Map';
+import type MapBrowserEvent from 'ol/MapBrowserEvent';
 import 'ol/ol.css';
-import { fromLonLat, toLonLat } from 'ol/proj';
-import Cluster from 'ol/source/Cluster';
+import Overlay from 'ol/Overlay';
+import { fromLonLat, toLonLat, transformExtent } from 'ol/proj';
+import OSM from 'ol/source/OSM';
 import VectorSource from 'ol/source/Vector';
-import { Circle, Fill, Stroke, Style } from 'ol/style';
+import View from 'ol/View';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StationList } from '../components/StationList';
 import {
-  CoordinatePrecisionNotice,
-  StationCard,
-  StatusFilterBar,
-  StatusLegend,
-  type StatusFilter,
-} from '../components/StationUi';
-import { countByStatus, coverageKm, neighboursWithin, stepAnomaly, triageSort } from '../components/stationGeo';
-import { createBasemapSource } from './basemaps';
-import { clusterStyle } from './clusterStyle';
-import './openlayers.css';
-import { parseViewState, roundShareCenter, serializeViewState, type Basemap } from './viewState';
+  OPERATOR_COLOR,
+  RADIO_COLOR,
+  cellKey,
+  cellParts,
+  cellStats,
+  dayToIso,
+  downloadText,
+  filterCells,
+  findCell,
+  loadCells,
+  operatorOf,
+  radioOf,
+  toCsv,
+  toGeoJson,
+  type CellDataset,
+  type Freshness,
+  type OperatorKey,
+  type Radio,
+} from '../Shared/cellData';
+import {
+  POINT_ZOOM,
+  binHexagons,
+  classOf,
+  hexCenter,
+  hexRing,
+  hexSizeForZoom,
+  mercatorX,
+  mercatorY,
+  quantileBreaks,
+  type HexBin,
+} from '../Shared/hexbin';
+import { DataBadge, MapWorkbench, isTypingTarget } from '../Shared/MapWorkbench';
+import {
+  ALL_OPERATORS,
+  ALL_RADIOS,
+  parseWorkbenchState,
+  serializeWorkbenchState,
+  type Basemap,
+  type ColorBy,
+} from '../Shared/workbenchState';
+import { CellPanel } from './CellPanel';
+import { CellTable } from './CellTable';
+import { FilterPanel, radioName, useOperatorName } from './FilterPanel';
+import { HEX_PALETTE, coverageStyle, hexStyle, pointStyle, ringStyle, shapeStyle } from './styles';
 
-/** 单站点样式：故障在最上、离线其次、在线垫底（密集处少数红点不被几百个绿点盖住） */
-const STATUS_Z_INDEX: Record<string, number> = { online: 1, offline: 2, fault: 3 };
-const pointStyle = (dark: boolean) =>
-  Object.fromEntries(
-    Object.entries(DEVICE_STATUS_CSS).map(([status, color]) => [
-      status,
-      new Style({
-        image: new Circle({
-          radius: status === 'online' ? 5 : 6.5,
-          fill: new Fill({ color }),
-          stroke: new Stroke({ color: dark ? '#141821' : '#fff', width: 1.5 }),
-        }),
-        zIndex: STATUS_Z_INDEX[status],
-      }),
-    ]),
-  ) as Record<Device['status'], Style>;
-const POINT_STYLES = { light: pointStyle(false), dark: pointStyle(true) };
+/** 洛杉矶市中心偏南：盆地主体、长滩港、圣费尔南多谷都在首屏里 */
+const LA_CENTER: [number, number] = [-118.22, 33.98];
+const START_ZOOM = 9.4;
+const FOCUS_ZOOM = 14;
 
-/** 聚合距离（像素）：全国视图 800+ 站聚成几十簇；放大到城市级（站距 > 1km）自然散开 */
-const CLUSTER_DISTANCE = 40;
-/** 定位到单站时的缩放：城市级，周边站点已散开，覆盖圈完整可见 */
-const FOCUS_ZOOM = 11;
-const CHINA_CENTER = [108.5, 34.5];
+type Tool = 'pan' | 'box' | 'polygon';
 
-/** 异常密度热力的权重：只看「问题集中在哪里」，在线站几乎不贡献热度 */
-// OL 10 的热力图层走 WebGL；没有 WebGL 的浏览器（远程桌面、关了硬件加速）里一旦显示它，
-// 整张地图的渲染循环都会卡住，所以先探测，不支持就不建这一层
-const supportsWebGL = () => {
-  try {
-    const canvas = document.createElement('canvas');
-    return Boolean(canvas.getContext('webgl2') ?? canvas.getContext('webgl'));
-  } catch {
-    return false;
-  }
+const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
+const toggleIn = <T,>(set: ReadonlySet<T>, key: T, only: boolean, all: readonly T[]) => {
+  if (only) return set.size === 1 && set.has(key) ? new Set(all) : new Set([key]);
+  const next = new Set(set);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  return next;
 };
 
-const HEAT_WEIGHT: Record<Device['status'], number> = { fault: 1, offline: 0.6, online: 0.04 };
-
-const prefersReducedMotion = () =>
-  typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
-const isTypingTarget = (target: EventTarget | null) =>
-  target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
-
-export default function OpenLayersPage() {
+export default function OpenLayersWorkbench() {
   const intl = useIntl();
-  const t = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
-  const enums = useEnums();
+  const t = useCallback(
+    (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values),
+    [intl],
+  );
+  const opName = useOperatorName();
   const { message } = App.useApp();
-  const { token } = theme.useToken();
   const { dark } = useChartTheme();
-  const { data: devices } = useApi(listAllDevices);
+  const { token } = theme.useToken();
+  const fmt = (n: number) => n.toLocaleString(intl.locale);
 
-  // 地址栏 → 初始视图（只在挂载时读一次；之后由地图状态单向写回）
-  const [initial] = useState(() => parseViewState(window.location.search));
+  const initial = useMemo(() => parseWorkbenchState(window.location.search), []);
   const defaultBasemap: Basemap = dark ? 'dark' : 'light';
-  const [basemap, setBasemap] = useState<Basemap | undefined>(initial.basemap);
-  const activeBasemap = basemap ?? defaultBasemap;
-  const [filter, setFilter] = useState<StatusFilter>(initial.status ?? 'all');
-  const [heatSupported] = useState(supportsWebGL);
-  const [heat, setHeat] = useState(() => heatSupported && Boolean(initial.heat));
-  const [selected, setSelected] = useState<Device>();
-  const [hoveredId, setHoveredId] = useState<string>();
-  const [tooltip, setTooltip] = useState<string>();
+  const [basemapPick, setBasemap] = useState<Basemap | undefined>(initial.basemap);
+  const basemap = basemapPick ?? defaultBasemap;
 
-  const containerRef = useRef<HTMLDivElement>(null);
-  const popupRef = useRef<HTMLDivElement>(null);
-  const tooltipRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<Map>(undefined);
-  const pointsRef = useRef<VectorSource>(undefined);
-  const highlightRef = useRef<VectorSource>(undefined);
-  const heatLayerRef = useRef<HeatmapLayer>(undefined);
-  const popupOverlayRef = useRef<Overlay>(undefined);
-  const tooltipOverlayRef = useRef<Overlay>(undefined);
-  const darkRef = useRef(dark);
-  darkRef.current = dark;
-  const faultOverlaysRef = useRef<Overlay[]>([]);
+  const [ds, setDs] = useState<CellDataset>();
+  const [loadError, setLoadError] = useState<string>();
+  const [operators, setOperators] = useState<ReadonlySet<OperatorKey>>(
+    () => new Set(initial.operators ?? ALL_OPERATORS),
+  );
+  const [radios, setRadios] = useState<ReadonlySet<Radio>>(() => new Set(initial.radios ?? ALL_RADIOS));
+  const [freshness, setFreshness] = useState<Freshness>(initial.freshness ?? 'all');
+  const [colorBy, setColorBy] = useState<ColorBy>(initial.colorBy ?? 'operator');
+  const [selected, setSelected] = useState<number>();
+  const [hovered, setHovered] = useState<number>();
+  const [selection, setSelection] = useState<{ indices: number[]; shape: Polygon }>();
+  const [tableOpen, setTableOpen] = useState(initial.table ?? true);
+  const [tool, setTool] = useState<Tool>('pan');
+  const [viewRows, setViewRows] = useState<number[]>([]);
+  const [zoom, setZoom] = useState(initial.zoom ?? START_ZOOM);
+  const [tip, setTip] = useState<string>();
+  const [legend, setLegend] = useState<{ colors: string[]; breaks: number[] }>();
+  const [fullscreen, setFullscreen] = useState(false);
+
+  const frameRef = useRef<HTMLDivElement>(null);
+  const mapElRef = useRef<HTMLDivElement>(null);
+  const tipElRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<Map | undefined>(undefined);
+  const tipOverlayRef = useRef<Overlay | undefined>(undefined);
+  const hexSourceRef = useRef(new VectorSource());
+  const pointSourceRef = useRef(new VectorSource());
+  const highlightSourceRef = useRef(new VectorSource());
+  const shapeSourceRef = useRef(new VectorSource());
+  const hexLayerRef = useRef<VectorLayer<VectorSource> | undefined>(undefined);
+  const pointLayerRef = useRef<VectorLayer<VectorSource> | undefined>(undefined);
+  /** 样式函数读的是 ref：筛选、着色、选择变化时只需 layer.changed()，不重建图层 */
+  const styleRef = useRef({
+    ds: undefined as CellDataset | undefined,
+    colorBy,
+    dark,
+    zoom,
+    selection: undefined as Set<number> | undefined,
+    bins: [] as number[],
+  });
+
+  useEffect(() => {
+    loadCells().then(setDs, (error: unknown) => setLoadError(String(error)));
+  }, []);
+
+  const projected = useMemo(() => {
+    if (!ds) return undefined;
+    const xs = new Float64Array(ds.count);
+    const ys = new Float64Array(ds.count);
+    for (let i = 0; i < ds.count; i += 1) {
+      xs[i] = mercatorX(ds.lon[i]);
+      ys[i] = mercatorY(ds.lat[i]);
+    }
+    return { xs, ys };
+  }, [ds]);
 
   const filtered = useMemo(
-    () => (devices ?? []).filter((device) => filter === 'all' || device.status === filter),
-    [devices, filter],
+    () => (ds ? filterCells(ds, { operators, radios, freshness }) : []),
+    [ds, operators, radios, freshness],
   );
-  const chinaExtent = useMemo(
-    () => (devices?.length ? boundingExtent(devices.map((d) => fromLonLat([d.lng, d.lat]))) : undefined),
-    [devices],
-  );
-  // 与选中站坐标完全重合的其它站（粗化坐标下同一网格）：详情卡里列出，否则地图上点不到它们
-  const colocated = useMemo(
+  const totals = useMemo(
     () =>
-      selected
-        ? triageSort(filtered.filter((d) => d.id !== selected.id && d.lng === selected.lng && d.lat === selected.lat))
-        : [],
-    [selected, filtered],
+      ds
+        ? cellStats(
+            ds,
+            Array.from({ length: ds.count }, (_, i) => i),
+          )
+        : undefined,
+    [ds],
   );
-  const neighbours = useMemo(
-    () => (selected && devices ? neighboursWithin(selected, devices) : []),
-    [selected, devices],
-  );
+  const shown = useMemo(() => (ds ? cellStats(ds, filtered) : undefined), [ds, filtered]);
+  const selectionSet = useMemo(() => (selection ? new Set(selection.indices) : undefined), [selection]);
 
-  /* ---------------- 地图实例（挂载一次） ---------------- */
+  styleRef.current = { ...styleRef.current, ds, colorBy, dark, zoom, selection: selectionSet };
+
+  /* ---------------- 建图（只建一次） ---------------- */
   useEffect(() => {
-    if (!containerRef.current || !popupRef.current || !tooltipRef.current) return undefined;
-    const points = new VectorSource();
-    pointsRef.current = points;
-    const highlight = new VectorSource();
-    highlightRef.current = highlight;
-    const cluster = new Cluster({ source: points, distance: CLUSTER_DISTANCE, minDistance: 14 });
+    if (!mapElRef.current || !tipElRef.current) return undefined;
+    const base = new TileLayer({ source: new OSM({ attributions: [] }), className: 'basemap-tiles' });
 
-    const clusterLayer = new VectorLayer({
-      source: cluster,
+    const hexLayer = new VectorLayer({
+      source: hexSourceRef.current,
+      maxZoom: POINT_ZOOM,
       style: (feature: FeatureLike) => {
-        const members = feature.get('features') as Feature[];
-        const isDark = darkRef.current;
-        if (members.length === 1) {
-          const device = members[0].get('device') as Device;
-          return POINT_STYLES[isDark ? 'dark' : 'light'][device.status];
-        }
-        return clusterStyle(countByStatus(members.map((m) => m.get('device') as Device)), isDark);
+        const s = styleRef.current;
+        const palette = HEX_PALETTE[s.dark ? 'dark' : 'light'];
+        const bin = feature.get('bin') as HexBin;
+        return hexStyle(palette[Math.min(palette.length - 1, classOf(bin.count, s.bins))], s.dark);
       },
     });
-    const heatLayer = heatSupported
-      ? new HeatmapLayer({
-          source: points,
-          blur: 22,
-          radius: 9,
-          weight: (feature) => HEAT_WEIGHT[(feature.get('device') as Device).status],
-          gradient: ['rgba(255,229,143,0)', '#ffd666', '#ffa940', '#ff4d4f', '#a8071a'],
-          opacity: 0.85,
-          visible: false,
-        })
-      : undefined;
-    heatLayerRef.current = heatLayer;
-    const highlightLayer = new VectorLayer({ source: highlight, zIndex: 20 });
-    // 三种底图外观共用一份瓦片，切换只改外层 data-basemap 上的滤镜，不重新请求
-    const baseLayer = new TileLayer({ source: createBasemapSource(), className: 'ol-layer basemap-tiles' });
-
-    const popup = new Overlay({
-      element: popupRef.current,
-      positioning: 'bottom-center',
-      offset: [0, -14],
-      stopEvent: true,
+    const pointLayer = new VectorLayer({
+      source: pointSourceRef.current,
+      minZoom: POINT_ZOOM,
+      // 选中集合之外的点画在下面，避免灰点盖住彩色点
+      renderOrder: (a, b) => {
+        const sel = styleRef.current.selection;
+        if (!sel) return 0;
+        return Number(sel.has(a.getId() as number)) - Number(sel.has(b.getId() as number));
+      },
+      style: (feature: FeatureLike) => {
+        const s = styleRef.current;
+        if (!s.ds) return undefined;
+        const i = feature.getId() as number;
+        const color = s.colorBy === 'operator' ? OPERATOR_COLOR[operatorOf(s.ds, i)] : RADIO_COLOR[radioOf(s.ds, i)];
+        return pointStyle(color, s.dark, s.selection ? !s.selection.has(i) : false, s.zoom);
+      },
     });
-    popupOverlayRef.current = popup;
-    const tip = new Overlay({
-      element: tooltipRef.current,
-      positioning: 'bottom-center',
-      offset: [0, -14],
+    const shapeLayer = new VectorLayer({ source: shapeSourceRef.current });
+    const highlightLayer = new VectorLayer({ source: highlightSourceRef.current });
+    hexLayerRef.current = hexLayer;
+    pointLayerRef.current = pointLayer;
+
+    const tipOverlay = new Overlay({
+      element: tipElRef.current,
+      offset: [12, 12],
+      positioning: 'top-left',
       stopEvent: false,
     });
-    tooltipOverlayRef.current = tip;
+    tipOverlayRef.current = tipOverlay;
 
-    const view = new View({
-      center: fromLonLat(initial.center ?? CHINA_CENTER),
-      zoom: initial.zoom ?? 4.3,
-      minZoom: 3,
-      maxZoom: 18,
-    });
+    const bbox = transformExtent([-119.4, 33.2, -117.0, 34.8], 'EPSG:4326', 'EPSG:3857');
     const map = new Map({
-      target: containerRef.current,
-      layers: heatLayer
-        ? [baseLayer, heatLayer, clusterLayer, highlightLayer]
-        : [baseLayer, clusterLayer, highlightLayer],
-      overlays: [popup, tip],
-      controls: defaultControls({ attributionOptions: { collapsible: true, collapsed: true } }).extend([
-        new ScaleLine({ className: 'ol-scale-line' }),
-        new MousePosition({
-          coordinateFormat: createStringXY(4),
-          projection: 'EPSG:4326',
-          className: 'ol-mouse-position',
-          placeholder: '',
-        }),
-        // 全屏的是「列表 + 地图」整块（.ol-frame），而不只是地图画布
-        new FullScreen({ source: (containerRef.current.closest('.ol-frame') as HTMLElement | null) ?? undefined }),
-      ]),
-      view,
+      target: mapElRef.current,
+      layers: [base, hexLayer, shapeLayer, pointLayer, highlightLayer],
+      overlays: [tipOverlay],
+      controls: [new Zoom(), new ScaleLine({ units: 'us' })],
+      interactions: defaultInteractions({ shiftDragZoom: false }),
+      view: new View({
+        center: fromLonLat(initial.center ?? LA_CENTER),
+        zoom: initial.zoom ?? START_ZOOM,
+        minZoom: 8,
+        maxZoom: 18,
+        extent: bbox,
+      }),
     });
-
-    // ?perf=1 时面板按真实渲染帧计帧率（OpenLayers 只在视图或数据变化时出帧）
     if (perfEnabled()) map.on('postrender', () => markMapRender('openlayers', performance.now()));
-
-    map.on('pointermove', (event) => {
-      if (event.dragging) return;
-      const feature = map.forEachFeatureAtPixel(event.pixel, (f) => f, { layerFilter: (l) => l === clusterLayer });
-      (map.getTargetElement() as HTMLElement).style.cursor = feature ? 'pointer' : '';
-      const members = feature?.get('features') as Feature[] | undefined;
-      if (!members) {
-        setTooltip(undefined);
-        tip.setPosition(undefined);
-        return;
-      }
-      setTooltip(JSON.stringify(members.map((m) => (m.get('device') as Device).id)));
-      tip.setPosition(((feature as Feature).getGeometry() as Point).getCoordinates());
-    });
-    map.getViewport()?.addEventListener('mouseleave', () => {
-      setTooltip(undefined);
-      tip.setPosition(undefined);
-    });
-
     mapRef.current = map;
-    // dispose 而不是只 setTarget(undefined)：控件（全屏挂在 document 上的监听）、交互、覆盖物一并释放
-    return () => {
-      map.dispose();
-    };
-    // 地图只建一次；初始视图来自挂载时的地址栏
+    return () => map.dispose();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /* ---------------- 单击：簇放大 / 选站 / 空白处关闭 ---------------- */
-  const select = useCallback((device: Device | undefined, fly = false) => {
-    setSelected(device);
-    popupOverlayRef.current?.setPosition(device ? fromLonLat([device.lng, device.lat]) : undefined);
-    const map = mapRef.current;
-    if (!device || !fly || !map) return;
-    const view = map.getView();
-    view.animate({
-      center: fromLonLat([device.lng, device.lat]),
-      zoom: Math.max(view.getZoom() ?? 0, FOCUS_ZOOM),
-      duration: prefersReducedMotion() ? 0 : 450,
+  /* ---------------- 单个小区要素：随筛选重建 ---------------- */
+  useEffect(() => {
+    const source = pointSourceRef.current;
+    source.clear(true);
+    if (!projected) return;
+    const features = filtered.map((i) => {
+      const f = new Feature(new Point([projected.xs[i], projected.ys[i]]));
+      f.setId(i);
+      return f;
     });
-  }, []);
+    source.addFeatures(features);
+  }, [filtered, projected]);
+
+  /* ---------------- 六边形：随筛选和缩放档位重建 ---------------- */
+  const hexSize = hexSizeForZoom(zoom);
+  useEffect(() => {
+    const source = hexSourceRef.current;
+    source.clear(true);
+    if (!projected || !ds) return;
+    const bins = binHexagons(projected.xs, projected.ys, filtered, ds.op, ds.operators.length, hexSize);
+    const breaks = quantileBreaks(
+      bins.map((b) => b.count),
+      HEX_PALETTE.light.length,
+    );
+    styleRef.current.bins = breaks;
+    source.addFeatures(
+      bins.map((bin) => {
+        const f = new Feature({ geometry: new Polygon([hexRing(bin.q, bin.r, hexSize)]) });
+        f.set('bin', bin);
+        return f;
+      }),
+    );
+    setLegend({ colors: HEX_PALETTE[dark ? 'dark' : 'light'].slice(0, breaks.length + 1), breaks });
+  }, [filtered, projected, ds, hexSize, dark]);
+
+  // 着色、主题、选择变化：只让图层重画
+  useEffect(() => {
+    pointLayerRef.current?.changed();
+    hexLayerRef.current?.changed();
+  }, [colorBy, dark, selectionSet, zoom]);
+
+  /* ---------------- 视野内小区（表格数据）与地址栏 ---------------- */
+  const refreshView = useCallback(() => {
+    const map = mapRef.current;
+    if (!map || !ds) return;
+    const extent = map.getView().calculateExtent(map.getSize());
+    const [w, s, e, n] = transformExtent(extent, 'EPSG:3857', 'EPSG:4326');
+    setViewRows(filtered.filter((i) => ds.lon[i] >= w && ds.lon[i] <= e && ds.lat[i] >= s && ds.lat[i] <= n));
+    setZoom(map.getView().getZoom() ?? START_ZOOM);
+  }, [ds, filtered]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return undefined;
-    const onClick = (event: { pixel: number[] }) => {
-      const feature = map.forEachFeatureAtPixel(event.pixel, (f) => (f.get('features') ? f : undefined));
-      const members = feature?.get('features') as Feature[] | undefined;
-      if (!members) return select(undefined);
-      if (members.length === 1) return select(members[0].get('device') as Device);
-      const coords = members.map((m) => (m.getGeometry() as Point).getCoordinates());
-      const extent = boundingExtent(coords);
-      // 簇内站点坐标完全重合（无精确坐标权限时按 0.1° 网格粗化，同格站点落在一点）：再怎么放大也分不开，
-      // 直接打开最需要处理的那一个，同位置的其余站点在详情卡里列出可点
-      if (extent[0] === extent[2] && extent[1] === extent[3])
-        return select(triageSort(members.map((m) => m.get('device') as Device))[0]);
-      // 点簇：缩放到簇内全部站点的范围；范围太小（同一栋楼的几台）就直接放大两级
-      const view = map.getView();
-      const duration = prefersReducedMotion() ? 0 : 450;
-      if (extent[2] - extent[0] < 500 && extent[3] - extent[1] < 500)
-        view.animate({ center: getCenter(extent), zoom: (view.getZoom() ?? 4) + 2, duration });
-      else view.fit(extent, { padding: [80, 80, 80, 80], duration, maxZoom: 15 });
-      return undefined;
-    };
-    map.on('singleclick', onClick);
-    return () => map.un('singleclick', onClick);
-  }, [select]);
+    refreshView();
+    map.on('moveend', refreshView);
+    return () => map.un('moveend', refreshView);
+  }, [refreshView]);
 
-  // 主题切换后点位描边和簇芯颜色跟着变
-  useEffect(() => {
-    mapRef.current?.getAllLayers().forEach((layer) => layer.changed());
-  }, [dark]);
-
-  useEffect(() => heatLayerRef.current?.setVisible(heat), [heat]);
-
-  /* ---------------- 要素：按状态筛选重建 ---------------- */
-  useEffect(() => {
-    const source = pointsRef.current;
-    if (!source) return;
-    // 悬停中的点可能被这次筛选去掉：旧提示不能留在原处
-    setTooltip(undefined);
-    tooltipOverlayRef.current?.setPosition(undefined);
-    source.clear();
-    source.addFeatures(
-      filtered.map((device) => new Feature({ geometry: new Point(fromLonLat([device.lng, device.lat])), device })),
-    );
-    // 故障站脉冲光环：每个故障站一个 DOM 覆盖物，扩散动画交给 CSS（合成层，不占主线程）。
-    // 早先在聚合图层 postrender 里逐帧画圈并 map.render()——只要有故障站，整张地图（底图、热力、
-    // 800+ 站点的聚合层）就以 60 帧持续重绘，是二维页拖动、缩放发涩的主因
+  const writeUrl = useCallback(() => {
     const map = mapRef.current;
-    faultOverlaysRef.current.forEach((overlay) => map?.removeOverlay(overlay));
-    faultOverlaysRef.current = map
-      ? filtered
-          .filter((device) => device.status === 'fault')
-          .map((device) => {
-            const element = document.createElement('span');
-            element.className = 'ol-fault-pulse';
-            const overlay = new Overlay({
-              element,
-              position: fromLonLat([device.lng, device.lat]),
-              positioning: 'center-center',
-              stopEvent: false,
-              className: 'ol-fault-pulse-host',
-            });
-            map.addOverlay(overlay);
-            return overlay;
-          })
-      : [];
-  }, [filtered]);
-
-  // 当前打开的站点被筛掉了：详情卡还悬在空处，一并关掉
-  useEffect(() => {
-    if (selected && filter !== 'all' && selected.status !== filter) select(undefined);
-  }, [filter, selected, select]);
-
-  /* ---------------- 高亮层：覆盖圈、选中环、列表悬停环 ---------------- */
-  useEffect(() => {
-    const source = highlightRef.current;
-    if (!source) return;
-    source.clear();
-    const primary = token.colorPrimary;
-    if (selected) {
-      const ring = circular([selected.lng, selected.lat], coverageKm(selected) * 1000, 96).transform(
-        'EPSG:4326',
-        'EPSG:3857',
-      );
-      const coverage = new Feature(ring);
-      coverage.setStyle(
-        new Style({
-          fill: new Fill({ color: `${primary}14` }),
-          stroke: new Stroke({ color: primary, width: 1.5, lineDash: [6, 6] }),
-        }),
-      );
-      const marker = new Feature(new Point(fromLonLat([selected.lng, selected.lat])));
-      marker.setStyle([
-        new Style({
-          image: new Circle({
-            radius: 7,
-            fill: new Fill({ color: DEVICE_STATUS_CSS[selected.status] }),
-            stroke: new Stroke({ color: '#fff', width: 2 }),
-          }),
-          zIndex: 2,
-        }),
-        new Style({ image: new Circle({ radius: 12, stroke: new Stroke({ color: primary, width: 2.5 }) }), zIndex: 1 }),
-      ]);
-      source.addFeatures([coverage, marker]);
-    }
-    const hovered = hoveredId && hoveredId !== selected?.id ? devices?.find((d) => d.id === hoveredId) : undefined;
-    if (hovered) {
-      const halo = new Feature(new Point(fromLonLat([hovered.lng, hovered.lat])));
-      halo.setStyle([
-        new Style({
-          image: new Circle({
-            radius: 7,
-            fill: new Fill({ color: DEVICE_STATUS_CSS[hovered.status] }),
-            stroke: new Stroke({ color: '#fff', width: 2 }),
-          }),
-        }),
-        new Style({
-          image: new Circle({
-            radius: 13,
-            stroke: new Stroke({ color: primary, width: 2 }),
-            fill: new Fill({ color: `${primary}22` }),
-          }),
-        }),
-      ]);
-      source.addFeature(halo);
-    }
-  }, [selected, hoveredId, devices, token.colorPrimary]);
-
-  /* ---------------- 深链接：?focus=DEV-… 定位并打开详情卡 ---------------- */
-  const focusedRef = useRef(false);
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !devices || focusedRef.current) return;
-    focusedRef.current = true;
-    const device = initial.focus ? devices.find((item) => item.id === initial.focus) : undefined;
-    if (device) {
-      // 地址里同时带了排除该站的状态筛选：以定位为准
-      if (filter !== 'all' && device.status !== filter) setFilter('all');
-      if (!initial.center) {
-        map.getView().setCenter(fromLonLat([device.lng, device.lat]));
-        map.getView().setZoom(initial.zoom ?? FOCUS_ZOOM);
-      }
-      select(device);
-    } else if (!initial.center && chinaExtent) {
-      map.getView().fit(chinaExtent, { padding: [40, 40, 40, 40] });
-      // 链接只带了缩放：中心取全部站点的范围中心，缩放保留链接里的值
-      if (initial.zoom !== undefined) map.getView().setZoom(initial.zoom);
-    }
-  }, [devices, chinaExtent, initial, filter, select]);
-
-  /* ---------------- 视图状态写回地址栏 ---------------- */
-  /** 写回地址栏并返回完整链接；站点数据还没到（初始视图未定）时返回 undefined，不产生过期链接 */
-  const writeUrl = useCallback((): string | undefined => {
-    const map = mapRef.current;
-    if (!map || !focusedRef.current) return undefined;
+    if (!map || !ds) return undefined;
     const view = map.getView();
-    const viewCenter = view.getCenter();
-    const lonLat = viewCenter ? (toLonLat(viewCenter) as [number, number]) : undefined;
-    // 选中站点时只写站点编号（收件人以自己有权看到的站点坐标为中心打开）：链接里不出现任何位置，
-    // 也不写相对站点的偏移，否则「已知中心 − 偏移」能反推出受权限保护的精细坐标。
-    // 没有选中站点时写取整到约 1 公里的绝对中心
-    const center = lonLat && !selected ? roundShareCenter(lonLat) : undefined;
-    const query = serializeViewState(
+    const center = view.getCenter();
+    const query = serializeWorkbenchState(
       {
-        focus: selected?.id,
-        status: filter === 'all' ? undefined : filter,
+        cell: selected !== undefined ? cellKey(ds, selected) : undefined,
         zoom: view.getZoom(),
-        center,
-        basemap,
-        heat,
+        center: center ? (toLonLat(center) as [number, number]) : undefined,
+        operators: [...operators],
+        radios: [...radios],
+        freshness,
+        colorBy,
+        basemap: basemapPick,
+        table: tableOpen,
       },
       defaultBasemap,
     );
@@ -449,59 +342,282 @@ export default function OpenLayersPage() {
     if (url !== `${window.location.pathname}${window.location.search}${window.location.hash}`)
       window.history.replaceState(window.history.state, '', url);
     return `${window.location.origin}${url}`;
-  }, [selected, filter, basemap, heat, defaultBasemap]);
+  }, [ds, selected, operators, radios, freshness, colorBy, basemapPick, tableOpen, defaultBasemap]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return undefined;
-    const onMoveEnd = () => {
-      writeUrl();
-    };
-    onMoveEnd();
+    writeUrl();
+    const onMoveEnd = () => void writeUrl();
     map.on('moveend', onMoveEnd);
     return () => map.un('moveend', onMoveEnd);
   }, [writeUrl]);
 
-  /* ---------------- 键盘：J / K 异常站巡检，Esc 关闭 ---------------- */
+  /* ---------------- 选中 / 飞行 ---------------- */
+  const flyTo = useCallback(
+    (i: number) => {
+      const map = mapRef.current;
+      if (!map || !projected) return;
+      const view = map.getView();
+      view.animate({
+        center: [projected.xs[i], projected.ys[i]],
+        zoom: Math.max(view.getZoom() ?? 0, FOCUS_ZOOM),
+        duration: reducedMotion() ? 0 : 500,
+      });
+    },
+    [projected],
+  );
+
+  const select = useCallback(
+    (i: number | undefined, fly = false) => {
+      setSelected(i);
+      if (i !== undefined && fly) flyTo(i);
+    },
+    [flyTo],
+  );
+
+  // 地址栏带了小区：数据到了以后选中它
+  const deepLinkedRef = useRef(false);
+  useEffect(() => {
+    if (!ds || deepLinkedRef.current) return;
+    deepLinkedRef.current = true;
+    if (!initial.cell) return;
+    const i = findCell(ds, initial.cell);
+    if (i < 0) return;
+    setSelected(i);
+    if (!initial.center) flyTo(i);
+  }, [ds, initial, flyTo]);
+
+  /* ---------------- 高亮层：选中小区的覆盖圈与环、悬停环 ---------------- */
+  useEffect(() => {
+    const source = highlightSourceRef.current;
+    source.clear(true);
+    if (!ds || !projected) return;
+    const features: Feature[] = [];
+    if (selected !== undefined) {
+      const color = OPERATOR_COLOR[operatorOf(ds, selected)];
+      const cov = new Feature(
+        circular([ds.lon[selected], ds.lat[selected]], ds.range[selected], 96).transform('EPSG:4326', 'EPSG:3857'),
+      );
+      cov.setStyle(coverageStyle(color));
+      const mark = new Feature(new Point([projected.xs[selected], projected.ys[selected]]));
+      mark.setStyle([pointStyle(color, dark, false, 18), ringStyle(dark ? '#ffffff' : '#141414', 10, 2.5)]);
+      features.push(cov, mark);
+    }
+    if (hovered !== undefined && hovered !== selected) {
+      const halo = new Feature(new Point([projected.xs[hovered], projected.ys[hovered]]));
+      halo.setStyle(ringStyle(token.colorPrimary, 9, 2.5));
+      features.push(halo);
+    }
+    source.addFeatures(features);
+  }, [ds, projected, selected, hovered, dark, token.colorPrimary]);
+
+  /* ---------------- 悬停提示与单击 ---------------- */
+  const hexTip = useCallback(
+    (bin: HexBin) => {
+      if (!ds) return '';
+      const parts = ds.operators
+        .map((key, k) => ({ key, n: bin.byCategory[k] }))
+        .filter((x) => x.n > 0)
+        .sort((a, b) => b.n - a.n)
+        .slice(0, 3)
+        .map((x) => `${opName(x.key)} ${Math.round((x.n / bin.count) * 100)}%`);
+      return `${t('wb.tip.hex', { count: fmt(bin.count) })} · ${parts.join(' · ')}`;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ds, t],
+  );
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ds) return undefined;
+    const pick = (pixel: number[]) =>
+      map.forEachFeatureAtPixel(pixel, (f, layer) => ({ f, layer }), {
+        hitTolerance: 3,
+        layerFilter: (l) => l === pointLayerRef.current || l === hexLayerRef.current,
+      });
+    const onMove = (event: MapBrowserEvent) => {
+      if (event.dragging || tool !== 'pan') return;
+      const hit = pick(event.pixel);
+      (map.getTargetElement() as HTMLElement | null)?.style.setProperty('cursor', hit ? 'pointer' : '');
+      if (!hit) {
+        setHovered(undefined);
+        setTip(undefined);
+        tipOverlayRef.current?.setPosition(undefined);
+        return;
+      }
+      if (hit.layer === pointLayerRef.current) {
+        const i = hit.f.getId() as number;
+        const p = cellParts(ds, i);
+        setHovered(i);
+        setTip(
+          `${opName(operatorOf(ds, i))} · ${radioName(radioOf(ds, i))} · ${p.node !== undefined ? `${p.node}/${p.local}` : ds.cell[i]} · ${dayToIso(ds.updated[i])}`,
+        );
+      } else {
+        setHovered(undefined);
+        setTip(hexTip(hit.f.get('bin') as HexBin));
+      }
+      tipOverlayRef.current?.setPosition(event.coordinate);
+    };
+    const onClick = (event: MapBrowserEvent) => {
+      if (tool !== 'pan') return;
+      const hit = pick(event.pixel);
+      if (!hit) return select(undefined);
+      if (hit.layer === pointLayerRef.current) return select(hit.f.getId() as number);
+      const bin = hit.f.get('bin') as HexBin;
+      const view = map.getView();
+      view.animate({
+        center: hexCenter(bin.q, bin.r, hexSizeForZoom(view.getZoom() ?? START_ZOOM)),
+        zoom: Math.min(POINT_ZOOM + 0.5, (view.getZoom() ?? START_ZOOM) + 1.5),
+        duration: reducedMotion() ? 0 : 450,
+      });
+      return undefined;
+    };
+    const onLeave = () => {
+      setHovered(undefined);
+      setTip(undefined);
+      tipOverlayRef.current?.setPosition(undefined);
+    };
+    map.on('pointermove', onMove);
+    map.on('singleclick', onClick);
+    const viewport = map.getViewport();
+    viewport?.addEventListener('mouseleave', onLeave);
+    return () => {
+      map.un('pointermove', onMove);
+      map.un('singleclick', onClick);
+      viewport?.removeEventListener('mouseleave', onLeave);
+    };
+  }, [ds, tool, select, hexTip, opName]);
+
+  /* ---------------- 框选 / 圈选（Shift 拖动随时可框选） ---------------- */
+  const applySelection = useCallback(
+    (shape: Polygon) => {
+      if (!projected) return;
+      const [minX, minY, maxX, maxY] = shape.getExtent();
+      const isBox = shape.getCoordinates()[0].length <= 5;
+      const indices = filtered.filter((i) => {
+        const x = projected.xs[i];
+        const y = projected.ys[i];
+        if (x < minX || x > maxX || y < minY || y > maxY) return false;
+        return isBox || shape.intersectsCoordinate([x, y]);
+      });
+      shapeSourceRef.current.clear(true);
+      const f = new Feature(shape);
+      f.setStyle(shapeStyle(token.colorPrimary));
+      shapeSourceRef.current.addFeature(f);
+      setSelection({ indices, shape });
+      setTableOpen(true);
+      setTool('pan');
+    },
+    [filtered, projected, token.colorPrimary],
+  );
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return undefined;
+    const box = new DragBox({ condition: tool === 'box' ? () => true : shiftKeyOnly, className: 'ol-dragbox' });
+    box.on('boxend', () => applySelection(box.getGeometry()));
+    map.addInteraction(box);
+    let draw: Draw | undefined;
+    if (tool === 'polygon') {
+      draw = new Draw({ type: 'Polygon', style: shapeStyle(token.colorPrimary) });
+      draw.on('drawend', (event) => applySelection(event.feature.getGeometry() as Polygon));
+      map.addInteraction(draw);
+    }
+    return () => {
+      map.removeInteraction(box);
+      if (draw) map.removeInteraction(draw);
+    };
+  }, [tool, applySelection, token.colorPrimary]);
+
+  // 筛选变了，旧的选择结果按新筛选重算（同一个框）
+  useEffect(() => {
+    setSelection((prev) => {
+      if (!prev || !projected) return prev;
+      const keep = new Set(filtered);
+      return { ...prev, indices: prev.indices.filter((i) => keep.has(i)) };
+    });
+  }, [filtered, projected]);
+
+  const clearSelection = useCallback(() => {
+    setSelection(undefined);
+    shapeSourceRef.current.clear(true);
+  }, []);
+
+  /* ---------------- 键盘：Esc 依次取消画框、选择、选中 ---------------- */
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || isTypingTarget(event.target)) return;
-      const key = event.key.toLowerCase();
-      if (key === 'escape' && selected) return select(undefined);
-      if (key !== 'j' && key !== 'k') return undefined;
-      const next = stepAnomaly(filtered, selected?.id, key === 'j' ? 1 : -1);
-      if (next) {
-        event.preventDefault();
-        select(next, true);
-      }
-      return undefined;
+      if (event.key !== 'Escape' || isTypingTarget(event.target)) return;
+      if (tool !== 'pan') setTool('pan');
+      else if (selected !== undefined) select(undefined);
+      else if (selection) clearSelection();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [filtered, selected, select]);
+  }, [tool, selected, selection, select, clearSelection]);
 
-  /* ---------------- 控件的无障碍名称（随语言切换） ---------------- */
-  useEffect(() => {
-    const root = mapRef.current?.getTargetElement();
-    for (const [cls, id] of [
-      ['.ol-zoom-in', 'map.zoomIn'],
-      ['.ol-zoom-out', 'map.zoomOut'],
-      ['.ol-full-screen button', 'map.fullscreen'],
-    ] as const) {
-      const button = root?.querySelector(cls);
-      const label = intl.formatMessage({ id });
-      button?.setAttribute('aria-label', label);
-      button?.setAttribute('title', label);
+  /* ---------------- 搜索：小区号 / eNB 号 / TAC ---------------- */
+  const search = (text: string) => {
+    if (!ds) return;
+    const q = text.trim();
+    if (!q) return;
+    const key = q.match(/^\d{3}-\d{3}-\d+-\d+$/) ? findCell(ds, q) : -1;
+    if (key >= 0) return select(key, true);
+    const n = Number(q);
+    if (!Number.isInteger(n)) return void message.info(t('wb.search.none', { q }));
+    const byCell = filtered.find((i) => ds.cell[i] === n);
+    if (byCell !== undefined) return select(byCell, true);
+    const byNode = filtered.find((i) => cellParts(ds, i).node === n);
+    if (byNode !== undefined) return select(byNode, true);
+    const inArea = filtered.filter((i) => ds.area[i] === n);
+    if (inArea.length > 0 && projected) {
+      // 搜 TAC：整个跟踪区当作一次选择，表格列出它的全部小区
+      const xs = inArea.map((i) => projected.xs[i]);
+      const ys = inArea.map((i) => projected.ys[i]);
+      const extent: Extent = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+      const pad = 600;
+      const shape = new Polygon([
+        [
+          [extent[0] - pad, extent[1] - pad],
+          [extent[2] + pad, extent[1] - pad],
+          [extent[2] + pad, extent[3] + pad],
+          [extent[0] - pad, extent[3] + pad],
+          [extent[0] - pad, extent[1] - pad],
+        ],
+      ]);
+      shapeSourceRef.current.clear(true);
+      setSelection({ indices: inArea, shape });
+      setTableOpen(true);
+      mapRef.current?.getView().fit(shape, { padding: [60, 60, 60, 60], duration: reducedMotion() ? 0 : 500 });
+      return void message.success(t('wb.search.area', { area: n, count: inArea.length }));
     }
-  }, [intl]);
-
-  const resetView = () => {
-    select(undefined);
-    if (chinaExtent)
-      mapRef.current
-        ?.getView()
-        .fit(chinaExtent, { padding: [40, 40, 40, 40], duration: prefersReducedMotion() ? 0 : 600 });
+    return void message.info(t('wb.search.none', { q }));
   };
+
+  /* ---------------- 工具条动作 ---------------- */
+  const resetView = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.getView().animate({ center: fromLonLat(LA_CENTER), zoom: START_ZOOM, duration: reducedMotion() ? 0 : 600 });
+  };
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void frameRef.current?.requestFullscreen?.();
+  };
+  useEffect(() => {
+    const onChange = () => setFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+
+  // 表格开合、全屏、右栏开合都会改变地图尺寸
+  useEffect(() => {
+    const id = requestAnimationFrame(() => mapRef.current?.updateSize());
+    return () => cancelAnimationFrame(id);
+  }, [tableOpen, fullscreen, selected]);
+
+  const toggleTable = useCallback(() => setTableOpen((open) => !open), []);
 
   const copyLink = async () => {
     const href = writeUrl();
@@ -514,120 +630,148 @@ export default function OpenLayersPage() {
     }
   };
 
-  // 悬停提示：单站显示名称与状态，簇显示各状态数量
-  const tooltipText = useMemo(() => {
-    if (!tooltip || !devices) return undefined;
-    const ids = new Set(JSON.parse(tooltip) as string[]);
-    const members = devices.filter((d) => ids.has(d.id));
-    if (members.length === 1) return `${members[0].name} · ${enums.label('deviceStatus', members[0].status)}`;
-    const counts = countByStatus(members);
-    const parts = (['fault', 'offline', 'online'] as const)
-      .filter((status) => counts[status] > 0)
-      .map((status) => `${enums.label('deviceStatus', status)} ${counts[status]}`);
-    return `${t('map.stations', { count: members.length })} · ${parts.join(' / ')}`;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tooltip, devices, enums]);
+  const tableRows = selection ? selection.indices : viewRows;
+  const exportRows = (format: 'csv' | 'geojson') => {
+    if (!ds) return;
+    const name = `la-cells-${selection ? 'selection' : 'view'}`;
+    if (format === 'csv') downloadText(`${name}.csv`, toCsv(ds, tableRows), 'text/csv');
+    else downloadText(`${name}.geojson`, toGeoJson(ds, tableRows), 'application/geo+json');
+  };
+
+  const toolButton = (value: Tool, icon: React.ReactNode, label: string) => (
+    <Tooltip title={label}>
+      <Button
+        icon={icon}
+        aria-label={label}
+        aria-pressed={tool === value}
+        type={tool === value ? 'primary' : 'default'}
+        onClick={() => setTool(value)}
+      />
+    </Tooltip>
+  );
 
   return (
-    <DemoPage
-      descriptionId="page.openlayers.desc"
-      source="src/pages/Map/OpenLayers/index.tsx"
-      extra={
-        <>
-          {devices && <StatusFilterBar devices={devices} value={filter} onChange={setFilter} />}
-          <Button icon={<LinkOutlined />} onClick={copyLink} disabled={!devices}>
-            {t('map.share.copy')}
-          </Button>
-          <Button icon={<AimOutlined />} onClick={resetView}>
-            {t('map.reset')}
-          </Button>
-        </>
-      }
-    >
-      {/* F12：没有精确坐标权限时明确降级说明，避免粗化后的位置被当成真实定位 */}
-      <CoordinatePrecisionNotice devices={devices} />
-      <Card styles={{ body: { padding: 0 } }}>
-        <div className="ol-frame flex h-[calc(100vh-280px)] min-h-[480px] overflow-hidden rounded-lg bg-[var(--ant-color-bg-container)]">
-          <aside className="hidden w-72 shrink-0 border-r border-[var(--ant-color-split)] md:block">
-            {devices && (
-              <StationList
-                devices={filtered}
-                selectedId={selected?.id}
-                hoveredId={hoveredId}
-                onHover={setHoveredId}
-                onSelect={(device) => select(device, true)}
+    <DemoPage descriptionId="page.openlayers.desc" source="src/pages/Map/OpenLayers/index.tsx">
+      <div ref={frameRef} className="h-full">
+        <MapWorkbench
+          className={dark ? 'map-wb-dark' : undefined}
+          left={
+            ds && totals && shown ? (
+              <FilterPanel
+                ds={ds}
+                totals={totals}
+                shown={shown}
+                operators={operators}
+                onToggleOperator={(key, only) => setOperators((s) => toggleIn(s, key, only, ALL_OPERATORS))}
+                radios={radios}
+                onToggleRadio={(key, only) => setRadios((s) => toggleIn(s, key, only, ALL_RADIOS))}
+                freshness={freshness}
+                onFreshness={setFreshness}
+                colorBy={colorBy}
+                onColorBy={setColorBy}
+                basemap={basemap}
+                onBasemap={setBasemap}
+                onSearch={search}
+                legend={zoom <= POINT_ZOOM ? legend : undefined}
               />
-            )}
-          </aside>
-          <div className={`ol-skin relative min-w-0 flex-1${dark ? ' ol-dark' : ''}`} data-basemap={activeBasemap}>
-            <div ref={containerRef} className="absolute inset-0" />
-            <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-2">
-              <StatusLegend />
-              <Card size="small" className="opacity-95">
-                <Space orientation="vertical" size={6}>
-                  <Segmented<Basemap>
-                    size="small"
-                    value={activeBasemap}
-                    onChange={setBasemap}
-                    aria-label={t('map.basemap.label')}
-                    options={(['light', 'dark', 'osm'] as const).map((value) => ({
-                      value,
-                      label: t(`map.basemap.${value}`),
-                    }))}
-                  />
-                  <Tooltip title={heatSupported ? undefined : t('map.heat.unsupported')}>
-                    <label
-                      className={`flex items-center justify-between gap-3 text-xs ${heatSupported ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}`}
-                    >
-                      {t('map.heat.label')}
-                      <Switch size="small" checked={heat} disabled={!heatSupported} onChange={setHeat} />
-                    </label>
-                  </Tooltip>
-                </Space>
-              </Card>
-            </div>
-            <div ref={tooltipRef} className="pointer-events-none">
-              {tooltipText && <div className="ol-hover-tip">{tooltipText}</div>}
-            </div>
-            <div ref={popupRef}>
-              {selected && (
-                <Card size="small" className="shadow-lg">
-                  <Button
-                    type="text"
-                    size="small"
-                    icon={<CloseOutlined />}
-                    className="float-right -mt-1 -mr-1"
-                    onClick={() => select(undefined)}
-                    aria-label={t('common.close')}
-                  />
-                  <StationCard device={selected} />
-                  <div className="mt-1 text-xs text-[var(--ant-color-text-tertiary)]">
-                    {t('map.coverage', {
-                      km: coverageKm(selected),
-                      count: neighbours.length,
-                      anomalies: neighbours.filter((n) => n.device.status !== 'online').length,
-                    })}
-                  </div>
-                  {colocated.length > 0 && (
-                    <div className="mt-2 border-t border-[var(--ant-color-split)] pt-1.5 text-xs">
-                      <div className="mb-0.5 text-[var(--ant-color-text-tertiary)]">
-                        {t('map.colocated', { count: colocated.length })}
-                      </div>
-                      <div className="flex max-h-24 flex-col items-start overflow-y-auto">
-                        {colocated.map((d) => (
-                          <Button key={d.id} type="link" size="small" className="h-auto px-0" onClick={() => select(d)}>
-                            {d.name} · {enums.label('deviceStatus', d.status)}
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </Card>
-              )}
-            </div>
+            ) : (
+              <div className="p-4">
+                <Spin size="small" />
+              </div>
+            )
+          }
+          right={
+            ds && selected !== undefined ? (
+              <CellPanel
+                ds={ds}
+                index={selected}
+                onSelect={(i) => select(i)}
+                onHover={setHovered}
+                onFly={() => flyTo(selected)}
+                onCopyLink={copyLink}
+                onClose={() => select(undefined)}
+              />
+            ) : undefined
+          }
+          tableOpen={tableOpen}
+          onToggleTable={toggleTable}
+          table={
+            ds ? (
+              <CellTable
+                ds={ds}
+                rows={tableRows}
+                mode={selection ? 'selection' : 'view'}
+                selected={selected}
+                onHover={setHovered}
+                onSelect={(i) => select(i, true)}
+                onExport={exportRows}
+                onClearSelection={clearSelection}
+                onClose={() => setTableOpen(false)}
+              />
+            ) : undefined
+          }
+        >
+          <div
+            ref={mapElRef}
+            className="absolute inset-0"
+            data-basemap={basemap}
+            aria-label={t('wb.map.label')}
+            role="region"
+          />
+          <div className="map-wb-toolbar">
+            <Button.Group>
+              {toolButton('pan', <DragOutlined />, t('wb.tool.pan'))}
+              {toolButton('box', <BorderOutlined />, t('wb.tool.box'))}
+              {toolButton('polygon', <GatewayOutlined />, t('wb.tool.polygon'))}
+            </Button.Group>
+            <Tooltip title={t('wb.tool.reset')}>
+              <Button icon={<CompressOutlined />} aria-label={t('wb.tool.reset')} onClick={resetView} />
+            </Tooltip>
+            <Tooltip title={t('wb.tool.table')}>
+              <Button
+                icon={<TableOutlined />}
+                aria-label={t('wb.tool.table')}
+                aria-pressed={tableOpen}
+                type={tableOpen ? 'primary' : 'default'}
+                ghost={tableOpen}
+                onClick={toggleTable}
+              />
+            </Tooltip>
+            <Tooltip title={t(fullscreen ? 'wb.tool.exitFullscreen' : 'map.fullscreen')}>
+              <Button
+                icon={fullscreen ? <ExpandOutlined /> : <FullscreenOutlined />}
+                aria-label={t(fullscreen ? 'wb.tool.exitFullscreen' : 'map.fullscreen')}
+                onClick={toggleFullscreen}
+              />
+            </Tooltip>
+            {tool !== 'pan' && <span className="map-wb-tip">{t(`wb.tool.${tool}Hint`)}</span>}
           </div>
-        </div>
-      </Card>
+          <div ref={tipElRef}>{tip ? <div className="map-wb-tip">{tip}</div> : null}</div>
+          {!ds && !loadError && (
+            <div className="absolute inset-0 grid place-items-center">
+              <Spin tip={t('wb.loading')}>
+                <div className="h-12 w-40" />
+              </Spin>
+            </div>
+          )}
+          {loadError && (
+            <div className="absolute inset-0 grid place-items-center bg-[var(--ant-color-bg-container)]">
+              <Result status="warning" title={t('wb.loadFailed')} subTitle={loadError} />
+            </div>
+          )}
+          <DataBadge>
+            {t('wb.badge.cells', { date: ds ? dayToIso(ds.snapshotDay) : '…' })} · ©{' '}
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
+              OpenStreetMap
+            </a>
+          </DataBadge>
+          {shown && zoom > POINT_ZOOM && selection === undefined && (
+            <div className="sr-only" aria-live="polite">
+              {t('wb.cells.summary', { cells: fmt(viewRows.length), sites: '', total: fmt(shown.total) })}
+            </div>
+          )}
+        </MapWorkbench>
+      </div>
     </DemoPage>
   );
 }

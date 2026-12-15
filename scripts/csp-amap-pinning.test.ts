@@ -61,11 +61,13 @@ describe('高德脚本来源与 CSP 绑定（F5）', () => {
   });
 
   it('页面只在配置了 AMAP_KEY 时调用 load()，不会回落到加载器内置共享 key', () => {
-    const page = read('src/pages/Map/Amap/index.tsx');
+    const page = read('src/pages/Map/Amap/TacMapAmap.tsx');
     expect(page).toContain("import { load } from '@pansy/amap-api-loader'");
     // key 来自构建期注入，且 load() 之前有缺失即返回的分支
     expect(page).toContain("const amapKey = readBuildGlobal('AMAP_KEY')");
-    expect(page).toMatch(/if \(!amapKey\) \{[\s\S]{0,120}?return undefined;\s*\}\s*let disposed/);
+    expect(page).toMatch(/if \(!amapKey \|\| !elRef\.current\) return undefined;/);
+    // 没有 key 时页面不渲染高德组件，改用 OpenLayers 底图
+    expect(read('src/pages/Map/Amap/index.tsx')).toMatch(/hasKey && !mapError \? TacMapAmap : TacMapOl/);
     expect(page).toMatch(/load\(\{ key: amapKey, version: '2\.0' \}\)/);
     // 依赖自带共享 key（es/config.js 的 defaultConfig.key），必须保持为空才不会被隐式使用
     expect(read('node_modules/@pansy/amap-api-loader/es/config.js')).toMatch(/key: '[0-9a-f]{32}'/);

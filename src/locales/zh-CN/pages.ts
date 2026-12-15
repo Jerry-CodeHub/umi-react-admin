@@ -9,8 +9,10 @@ export default {
   'page.alarms.desc': '近 90 天告警，可按级别、类型、状态筛选，并对未恢复告警转工单或关闭。',
   'page.tickets.desc': '拖动卡片流转工单状态，支持键盘操作；待处理多为已排期的例行巡检。',
   'page.spectrum.desc': '各型号监测站能覆盖哪些频段，重点频段分别有多少在线设备可以监测。',
-  'page.amap.desc': '在高德地图上查看全部监测站的位置和状态，点击站点查看详情。',
-  'page.openlayers.desc': '在开放地图上查看全部监测站的位置和状态，按状态筛选，点击站点查看详情。',
+  'page.amap.desc':
+    '洛杉矶盆地各运营商的跟踪区（OpenCelliD 真实小区）：谁在哪里、多少小区、5G 占几成。点运营商卡片筛选，J / K 逐个看。',
+  'page.openlayers.desc':
+    '洛杉矶盆地 23,596 个真实蜂窝小区（OpenCelliD）：六边形看密度、放大看单站，框选进表格并导出。',
   'page.cesium.geohash.desc': '在三维地图上看监测站分布在哪里最密：按网格聚合成柱体，悬停查看数量分布。',
   'page.cesium.direction.desc': '测向站能截获、定位、解调多远的信号：三层覆盖范围与扫描方向实时联动。',
   'page.cesium.heatmap.desc': '发射机信号在各处有多强：场强热力图与覆盖圈随发射功率变化，点击任意位置读数。',

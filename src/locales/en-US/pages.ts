@@ -14,9 +14,10 @@ export default {
   'page.alarms.desc': 'Alarms from the last 90 days. Filter by level, type and status; ticket or close active alarms.',
   'page.tickets.desc': 'Drag cards to move tickets along (keyboard works too). Most to-dos are scheduled inspections.',
   'page.spectrum.desc': 'Which bands each station model covers, and how many online devices can monitor each key band.',
-  'page.amap.desc': 'See every monitoring station and its status on AMap; click a station for details.',
+  'page.amap.desc':
+    'Carrier tracking areas across the Los Angeles Basin (real OpenCelliD cells): who is where, how many cells, what share is 5G. Click a carrier card to filter; J / K to step.',
   'page.openlayers.desc':
-    'See every monitoring station and its status on an open map, filter by status, and click a station for details.',
+    '23,596 real cells in the Los Angeles Basin (OpenCelliD): hexagons for density, single cells up close, box-select into the table and export.',
   'page.cesium.geohash.desc':
     'Where stations are most concentrated, on a 3D map: stations are grouped into grid columns; hover to see the counts.',
   'page.cesium.direction.desc':

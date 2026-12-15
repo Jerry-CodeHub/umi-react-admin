@@ -14,6 +14,11 @@ on:
       - e2e/map-shots.spec.ts
       - .github/workflows/map-shots.yml
   workflow_dispatch:
+    inputs:
+      app_ref:
+        description: 拍哪个提交的页面（留空 = 当前分支）；截图脚本和工作流总用当前分支的
+        required: false
+        default: ''
 
 concurrency:
   group: map-shots
@@ -37,12 +42,24 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      - name: 切到要拍的提交（只换应用代码，保留当前的截图脚本）
+        if: inputs.app_ref != ''
+        env:
+          APP_REF: ${{ inputs.app_ref }}
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          cp e2e/map-shots.spec.ts "$RUNNER_TEMP/map-shots.spec.ts"
+          git fetch -q --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}.git" "$APP_REF"
+          git checkout -q FETCH_HEAD
+          cp "$RUNNER_TEMP/map-shots.spec.ts" e2e/map-shots.spec.ts
       - run: pnpm install --frozen-lockfile
       - name: Build（build:github:demo，无需任何 secrets）
         run: pnpm run build:github:demo
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Shots
+        continue-on-error: true
         env:
           MAP_SHOTS: '1'
           MAP_SHOTS_DIR: ${{ runner.temp }}/shots
@@ -51,9 +68,17 @@ jobs:
         env:
           TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
+          SHA: ${{ inputs.app_ref || github.sha }}
           SHOTS: ${{ runner.temp }}/shots
         run: |
+          test -d "$SHOTS" || { echo '没有产出截图'; exit 1; }
+          {
+            printf '页面\t首个画布(ms)\t静止帧率中位\t静止最低5%%\t拖动帧率中位\t拖动最低5%%\t长任务数\t最长任务(ms)\n'
+            for name in amap openlayers cesium-geohash cesium-direction cesium-heatmap cesium-trajectory cesium-select cesium-situation; do
+              if [ -f "$SHOTS/$name.tsv" ]; then cat "$SHOTS/$name.tsv"; else printf '%s\t超时或失败\n' "$name"; fi
+            done
+          } > "$SHOTS/perf.tsv"
+          rm -f "$SHOTS"/*-*.tsv "$SHOTS"/amap.tsv "$SHOTS"/openlayers.tsv
           dir="$RUNNER_TEMP/branch"
           url="https://x-access-token:${TOKEN}@github.com/${REPO}.git"
           if git clone -q --depth 1 --branch map-shots "$url" "$dir" 2>/dev/null; then :; else

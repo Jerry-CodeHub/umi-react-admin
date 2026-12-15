@@ -112,7 +112,7 @@ for (const round of [1, 2]) {
     await page.locator('.ant-card', { hasText: '在线设备' }).first().locator('a').first().click();
     await expect(page).toHaveURL(/\/ops\/devices/);
 
-    // ---------- E03 设备详情与地图定位同一对象 ----------
+    // ---------- E03 设备详情 ----------
     // 等首屏表格就绪再检索，避免与 ProTable 挂载期的默认请求竞态
     await expect(page.locator('.ant-table-row').first()).toBeVisible({ timeout: 20_000 });
     await page.getByPlaceholder(/设备名.*编号.*城市/).fill('SCN-01');
@@ -123,11 +123,6 @@ for (const round of [1, 2]) {
     const drawer = page.locator('.ant-drawer-section');
     await expect(drawer).toContainText('离线');
     await expect(drawer).toContainText(MAIN_DEVICE);
-    // 详情 → 地图定位：OpenLayers（无需凭据）聚焦该站点并弹详情卡
-    await drawer.getByRole('button', { name: /在地图中定位/ }).click();
-    await expect(page).toHaveURL(new RegExp(`/map/openlayers\\?focus=${MAIN_DEVICE}`));
-    await expect(page.locator('.ol-viewport')).toBeVisible();
-    await expect(page.getByText('演示 · 主线故障站').first()).toBeVisible({ timeout: 20_000 });
 
     // ---------- E04 告警转单并直接打开工单（URL 关键字直达，页面挂载即检索） ----------
     await navigate(page, `/ops/alarms?keyword=${MAIN_ALARM}`);

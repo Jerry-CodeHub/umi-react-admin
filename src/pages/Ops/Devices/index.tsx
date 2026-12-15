@@ -12,7 +12,7 @@ import { mergeSearch, replaceSearch, useUrlFilters } from '@/hooks/useUrlFilters
 import { getDevice, listDevices } from '@/services/ops';
 import type { Device } from '@/services/types';
 import { formatDateTime } from '@/utils/format';
-import { AimOutlined, QuestionCircleOutlined } from '@ant-design/icons';
+import { QuestionCircleOutlined } from '@ant-design/icons';
 import { ProTable, type ProColumns } from '@ant-design/pro-components';
 import { history, Link, useIntl, useLocation } from '@umijs/max';
 import {
@@ -91,15 +91,6 @@ const DeviceDrawer = ({ id, onClose }: { id?: string; onClose: () => void }) => 
                   {formatDateTime(data.installedAt, 'YYYY-MM-DD')}
                 </Descriptions.Item>
               </Descriptions>
-              {/* 同一业务对象的跳转链（E03）：地图定位 + 告警明细，浏览器返回可回到这里 */}
-              <Button
-                className="mt-4"
-                icon={<AimOutlined />}
-                data-tour="device-locate"
-                onClick={() => history.push(`/map/openlayers?focus=${encodeURIComponent(data.id)}`)}
-              >
-                {t('devices.locateOnMap')}
-              </Button>
               <Typography.Title level={5} className="mt-8">
                 {t('devices.recentAlarms')}
               </Typography.Title>

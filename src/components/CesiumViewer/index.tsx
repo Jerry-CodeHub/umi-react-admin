@@ -46,6 +46,9 @@ const DEMO_VIEWER_OPTIONS: Cesium.Viewer.ConstructorOptions = {
   shouldAnimate: true,
   vrButton: false,
   baseLayerPicker: false,
+  // 关掉多重采样抗锯齿（Cesium 默认 4 倍）：MSAA 让每帧的颜色/深度缓冲按 4 倍样本绘制再解析，
+  // 是拖动、缩放时 GPU 负担的大头。边缘平滑交给下面已开启的 FXAA 后处理（单遍全屏着色，开销小得多）
+  msaaSamples: 1,
 };
 
 let configured = false;

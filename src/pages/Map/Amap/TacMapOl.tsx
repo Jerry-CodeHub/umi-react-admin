@@ -46,12 +46,14 @@ export function TacMapOl({ ds, tacs, selected, hoveredKey, dark, onSelect, onHov
         const mode = tac.key === s.selected ? 'sel' : tac.key === s.hovered ? 'hover' : s.selected ? 'dim' : 'norm';
         const key = `${tac.operator}:${mode}:${s.dark}`;
         styleCache[key] ??= new Style({
+          // 几十个跟踪区互相重叠：常态只留很淡的填充和半透明细边，叠在一起也看得清底图；
+          // 选中或悬停的那一个才用实色粗边（和 Esri / Mapbox 的「其余要素退后」一致）
           fill: new Fill({
-            color: `${OPERATOR_COLOR[tac.operator]}${{ sel: '33', hover: '30', dim: '08', norm: '1c' }[mode]}`,
+            color: `${OPERATOR_COLOR[tac.operator]}${{ sel: '38', hover: '30', dim: '05', norm: '0a' }[mode]}`,
           }),
           stroke: new Stroke({
-            color: mode === 'dim' ? `${OPERATOR_COLOR[tac.operator]}55` : OPERATOR_COLOR[tac.operator],
-            width: { sel: 3, hover: 2.5, dim: 0.75, norm: 1.25 }[mode],
+            color: `${OPERATOR_COLOR[tac.operator]}${{ sel: 'ff', hover: 'ff', dim: '40', norm: '99' }[mode]}`,
+            width: { sel: 3, hover: 2.5, dim: 0.75, norm: 1 }[mode],
           }),
           zIndex: { sel: 3, hover: 2, dim: 0, norm: 1 }[mode],
         });

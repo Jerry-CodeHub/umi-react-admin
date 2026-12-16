@@ -209,8 +209,6 @@ export default {
     'One drive on real roads: World Cruise Center in San Pedro → CA-47 → I-110 Harbor Freeway → Downtown LA, {km} km, about {min} min.',
   'drive.operator': 'Carrier',
   'drive.radio': 'Technology',
-  'drive.radio.lte': '4G LTE · {mhz} MHz',
-  'drive.radio.nr': '5G NR · {mhz} MHz',
   'drive.kpi': 'Whole route',
   'drive.noSites': 'OpenCelliD has no sites for this carrier and technology near the route. Try another one.',
   'drive.kpi.handovers': 'handovers · {per} per km',
@@ -263,8 +261,6 @@ export default {
   'density.summary':
     'US cells crowdsourced by OpenCelliD, merged into GeoHash cells. Column height is the cell count; color shows the count or the 5G share. Cities have more people reporting, so counts reflect both more sites and more measurements.',
   'density.precision': 'Cell size',
-  'density.precision.3': 'Precision 3 · about 156 km',
-  'density.precision.4': 'Precision 4 · about 39 km',
   'density.metric': 'Color',
   'density.metric.count': 'Cell count',
   'density.metric.nr': '5G share',
@@ -449,4 +445,8 @@ export default {
   'df.badge':
     'Ships: NOAA AIS 2024-06-12 (public domain) · DF stations are hypothetical and bearing errors are simulated · Basemap © OpenStreetMap',
   'map.wb.toggleLeft': 'Show or hide layers and filters',
+  'density.precision.3': 'About 156 km',
+  'density.precision.4': 'About 39 km',
+  'drive.radio.lte': '4G · {mhz} MHz',
+  'drive.radio.nr': '5G · {mhz} MHz',
 };

@@ -196,7 +196,15 @@ export default function GeoHashPage() {
   useEffect(() => {
     const layer = layerRef.current;
     if (!viewer || !layer || columns.length === 0) return;
-    const labels = ranking.slice(0, LABELS).map((r) => ({
+    // 东北走廊（华盛顿、费城、纽约、波特兰）的格子挨在一起，标签会叠成一团：
+    // 按排名依次挑，离已挑标签不到 3 个格子宽的跳过（Mapbox 的标签避让也是先到先得）
+    const picked: typeof ranking = [];
+    for (const r of ranking) {
+      if (picked.length >= LABELS) break;
+      const gap = (r.cell.east - r.cell.west) * 3;
+      if (picked.every((p) => Math.hypot(p.cell.lon - r.cell.lon, p.cell.lat - r.cell.lat) >= gap)) picked.push(r);
+    }
+    const labels = picked.map((r) => ({
       index: r.index,
       text: `${r.name ?? r.cell.hash} ${metric === 'count' ? fmt(r.cell.total) : `${Math.round(nrShare(r.cell) * 100)}%`}`,
     }));

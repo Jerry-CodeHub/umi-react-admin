@@ -101,9 +101,9 @@ export const AreaLeftPanel = memo(function AreaLeftPanel(props: LeftProps) {
           ))}
         </div>
         <div className="mt-3 text-xs text-[var(--ant-color-text-tertiary)]">{t('area.draw')}</div>
+        {/* 五个工具平分宽度会把「多边形」截成「多…」：按字数排，放不下就折到第二行 */}
         <Segmented
-          className="mt-1"
-          block
+          className="map-wb-seg-wrap mt-1"
           size="small"
           value={props.tool}
           onChange={(v) => props.onTool(v as AreaTool)}

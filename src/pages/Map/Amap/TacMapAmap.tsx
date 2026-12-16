@@ -84,9 +84,10 @@ export function TacMapAmap({ ds, tacs, selected, hoveredKey, dark, onSelect, onH
         const polygon = new api.Polygon({
           path: tac.hull.map(toLngLat),
           fillColor: OPERATOR_COLOR[tac.operator],
-          fillOpacity: 0.11,
+          fillOpacity: 0.04,
           strokeColor: OPERATOR_COLOR[tac.operator],
-          strokeWeight: 1.25,
+          strokeOpacity: 0.6,
+          strokeWeight: 1,
           cursor: 'pointer',
         } as AMap.Polygon.Options);
         polygon.on('click', () => handlers.current.onSelect(tac.key));
@@ -105,9 +106,10 @@ export function TacMapAmap({ ds, tacs, selected, hoveredKey, dark, onSelect, onH
       if (!tac) continue;
       const mode = key === selected?.key ? 'sel' : key === hoveredKey ? 'hover' : selected ? 'dim' : 'norm';
       polygon.setOptions({
-        fillOpacity: { sel: 0.2, hover: 0.19, dim: 0.03, norm: 0.11 }[mode],
-        strokeWeight: { sel: 3, hover: 2.5, dim: 0.75, norm: 1.25 }[mode],
-        strokeOpacity: mode === 'dim' ? 0.35 : 1,
+        // 与 OpenLayers 版同一套：常态淡填充半透明细边，选中 / 悬停才实色粗边
+        fillOpacity: { sel: 0.22, hover: 0.19, dim: 0.02, norm: 0.04 }[mode],
+        strokeWeight: { sel: 3, hover: 2.5, dim: 0.75, norm: 1 }[mode],
+        strokeOpacity: { sel: 1, hover: 1, dim: 0.25, norm: 0.6 }[mode],
         zIndex: { sel: 13, hover: 12, dim: 10, norm: 11 }[mode],
       } as AMap.Polygon.Options);
     }

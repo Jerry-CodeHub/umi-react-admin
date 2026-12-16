@@ -238,6 +238,14 @@
   border-radius: 0;
 }
 
+.map-wb-seg-wrap {
+  max-width: 100%;
+}
+
+.map-wb-seg-wrap .ant-segmented-group {
+  flex-wrap: wrap;
+}
+
 .map-wb-left-toggle {
   display: none;
 }
@@ -296,9 +304,10 @@
   right: 12px;
 }
 
-.map-wb-globe .cesium-viewer-bottom {
-  left: auto;
-  right: 8px;
+/* Cesium 的署名区（ion 标志 + Data attribution，条款要求可见）由 Viewer 用内联样式钉在左下，约 240px 宽；
+   右下的数据来源角标让出这块，放不下就折行，两者不再叠在一起 */
+.map-wb-globe .map-wb-badge {
+  max-width: calc(100% - 270px);
 }
 
 /* 地图底部的时间轴（深色玻璃条，沿用 Cesium 场景的配色） */

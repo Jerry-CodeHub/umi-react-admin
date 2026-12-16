@@ -55,11 +55,14 @@ export const DfLeftPanel = memo(function DfLeftPanel({ ds, sigma, onSigma, live,
       <PanelSection title={t('df.stations')}>
         <ul className="m-0 list-none p-0 text-[13px]">
           {DF_STATIONS.map((st, k) => (
-            <li key={st.key} className="flex items-center gap-2 py-0.5">
-              <span className="map-wb-swatch" style={{ background: STATION_COLORS[k] }} />
-              <span className="min-w-0 flex-1 truncate">{t(`df.station.${st.key}`)}</span>
-              <span className="map-wb-count">
-                {t('df.stationRow', { h: st.heightM, km: fmt(horizonKm(st.heightM)), n: live.inView[k] ?? 0 })}
+            // 站名和参数分两行：左栏只有 272px，放一行时站名会被截成一个字
+            <li key={st.key} className="flex items-start gap-2 py-1">
+              <span className="map-wb-swatch mt-1.5" style={{ background: STATION_COLORS[k] }} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{t(`df.station.${st.key}`)}</span>
+                <span className="map-wb-count block">
+                  {t('df.stationRow', { h: st.heightM, km: fmt(horizonKm(st.heightM)), n: live.inView[k] ?? 0 })}
+                </span>
               </span>
             </li>
           ))}

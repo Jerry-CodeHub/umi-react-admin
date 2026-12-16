@@ -204,8 +204,6 @@ export default {
     '沿真实道路开一趟：圣佩德罗世界邮轮中心 → CA-47 → I-110 港湾高速 → 市中心，全程 {km} 公里，约 {min} 分钟车程。',
   'drive.operator': '运营商',
   'drive.radio': '制式',
-  'drive.radio.lte': '4G LTE · {mhz} MHz',
-  'drive.radio.nr': '5G NR · {mhz} MHz',
   'drive.kpi': '全程指标',
   'drive.noSites': 'OpenCelliD 在这条路附近没有收录这家运营商这种制式的基站，换一家或换制式看看。',
   'drive.kpi.handovers': '次切换 · 每公里 {per} 次',
@@ -257,8 +255,6 @@ export default {
   'density.summary':
     'OpenCelliD 众包测到的美国小区，按 GeoHash 合并成格子。柱高是小区数，颜色可切换为小区数或 5G 占比。城里测的人多，数字同时反映基站多和上报多。',
   'density.precision': '格子大小',
-  'density.precision.3': '精度 3 · 约 156 公里',
-  'density.precision.4': '精度 4 · 约 39 公里',
   'density.metric': '颜色',
   'density.metric.count': '小区数',
   'density.metric.nr': '5G 占比',
@@ -435,4 +431,8 @@ export default {
   'df.tip.nofix': '无法交会',
   'df.badge': '船位：NOAA AIS 2024-06-12（公有领域）· 测向站为假设站址，测量误差为模拟 · 底图 © OpenStreetMap',
   'map.wb.toggleLeft': '显示或隐藏图层与筛选',
+  'density.precision.3': '约 156 公里',
+  'density.precision.4': '约 39 公里',
+  'drive.radio.lte': '4G · {mhz} MHz',
+  'drive.radio.nr': '5G · {mhz} MHz',
 };

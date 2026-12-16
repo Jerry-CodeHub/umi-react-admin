@@ -55,6 +55,13 @@ test.describe('地图截图', () => {
       page.on('console', (msg) => {
         if (msg.type() === 'error' || msg.type() === 'warning') consoleErrors.push(msg.text().slice(0, 300));
       });
+      // 与显卡无关的指标：主线程 JS 耗时（CDP Performance 指标），软件渲染慢不影响它
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Performance.enable');
+      const metrics = async () => {
+        const { metrics: list } = await cdp.send('Performance.getMetrics');
+        return Object.fromEntries(list.map((m) => [m.name, m.value])) as Record<string, number>;
+      };
       const started = Date.now();
       await navigate(page, path);
       const canvas = page.locator('main canvas, .ant-layout-content canvas').first();
@@ -112,7 +119,9 @@ test.describe('地图截图', () => {
         const at = (q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] || NaN;
         return [1000 / at(0.5), 1000 / at(0.95)].map((v) => v.toFixed(1));
       };
+      const m0 = await metrics();
       const idle = fps(await sample(4_000));
+      const m1 = await metrics();
       const box = await canvas.boundingBox().catch(() => null);
       let drag = ['', ''];
       if (box) {
@@ -127,6 +136,43 @@ test.describe('地图截图', () => {
         await page.mouse.up();
         drag = fps(await dragging);
       }
+      const m2 = await metrics();
+      // 滚轮缩放：先放大 6 格再缩小 6 格，量这 3 秒里的主线程 JS 耗时
+      let m3 = m2;
+      let m4 = m2;
+      if (box) {
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        m3 = await metrics();
+        const zoomStart = Date.now();
+        for (let i = 0; i < 12; i += 1) {
+          await page.mouse.wheel(0, i < 6 ? -240 : 240);
+          await page.waitForTimeout(120);
+        }
+        await page.waitForTimeout(Math.max(0, 3_000 - (Date.now() - zoomStart)));
+        m4 = await metrics();
+      }
+      const perSec = (a: Record<string, number>, b: Record<string, number>, key: string) =>
+        b.Timestamp > a.Timestamp ? (((b[key] ?? 0) - (a[key] ?? 0)) * 1000) / (b.Timestamp - a.Timestamp) : NaN;
+      const bytes = await page.evaluate(() => {
+        const entries = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
+        const sum = (f: (e: PerformanceResourceTiming) => boolean) =>
+          Math.round(entries.filter(f).reduce((n, e) => n + (e.encodedBodySize || 0), 0) / 1024);
+        return {
+          js: sum((e) => e.initiatorType === 'script' || /\.js(\?|$)/.test(e.name)),
+          data: sum((e) => e.name.includes('/data/map/')),
+        };
+      });
+      const cpuRow = [
+        name,
+        bytes.js,
+        bytes.data,
+        perSec(m0, m1, 'ScriptDuration').toFixed(0),
+        perSec(m1, m2, 'ScriptDuration').toFixed(0),
+        perSec(m3, m4, 'ScriptDuration').toFixed(0),
+        perSec(m1, m2, 'TaskDuration').toFixed(0),
+        ((m4.JSHeapUsedSize ?? 0) / 1048576).toFixed(0),
+      ];
+      writeFileSync(join(OUT, `${name}.cpu`), `${cpuRow.join('\t')}\n`);
       const longTasks = await page.evaluate(() => (window as unknown as { __lt: number[] }).__lt ?? []);
       const row = [name, firstCanvas, ...idle, ...drag, longTasks.length, Math.round(Math.max(0, ...longTasks))];
       writeFileSync(join(OUT, `${name}.tsv`), `${row.join('\t')}\n`);

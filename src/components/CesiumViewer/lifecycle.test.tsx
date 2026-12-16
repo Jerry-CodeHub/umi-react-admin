@@ -97,6 +97,9 @@ vi.mock('cesium', () => {
       constructor(public options: unknown) {}
     },
     RequestErrorEvent: class {},
+    Sun: class {},
+    Moon: class {},
+    SkyBox: { createEarthSkyBox: () => ({ kind: 'earth-sky-box' }) },
     Math: { toRadians: (deg: number) => (deg * Math.PI) / 180 },
     EasingFunction: { QUADRATIC_IN_OUT: 'quadratic-in-out' },
   };
@@ -203,6 +206,56 @@ describe('useCesiumViewer lifecycle', () => {
     expect(readyCleanup).toHaveBeenCalledTimes(1);
     expect(cesium.instances[0].destroyed).toBe(true);
     expect(window.fetch).toBe(originalFetch);
+  });
+
+  it('creates the viewer without the star sky box and attaches it later; unmount cancels a pending attach', () => {
+    vi.useFakeTimers();
+    try {
+      const harness = mount();
+      expect(cesium.constructed[0].options).toMatchObject({ skyBox: false });
+      const scene = cesium.instances[0].scene as Record<string, unknown>;
+      // 太阳、月亮照常立刻创建，只有星空延后
+      expect(scene.sun).toBeDefined();
+      expect(scene.moon).toBeDefined();
+      expect(scene.skyBox).toBeUndefined();
+      act(() => {
+        vi.advanceTimersByTime(2500);
+      });
+      expect(scene.skyBox).toEqual({ kind: 'earth-sky-box' });
+      harness.unmount();
+
+      const early = mount();
+      const earlyScene = cesium.instances[1].scene as Record<string, unknown>;
+      early.unmount();
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(earlyScene.skyBox).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the night-lights layer hidden during the entry flight of a close-up scene', () => {
+    const near = mount({ home: [-118.2, 33.5, 30_000] });
+    const nightLayer = cesium.instances[0].imageryLayers.added[0] as { show?: boolean };
+    expect(nightLayer.show).toBe(false);
+    const flight = cesium.instances[0].flyToCalls[0] as { complete?: () => void; cancel?: () => void };
+    expect(typeof flight.complete).toBe('function');
+    expect(typeof flight.cancel).toBe('function');
+    near.unmount();
+
+    // 远景页（定妆镜头本身就在夜景高度）不压
+    const far = mount({ home: [-97, 20.5, 3_500_000] });
+    expect((cesium.instances[1].imageryLayers.added[0] as { show?: boolean }).show).toBeUndefined();
+    far.unmount();
+  });
+
+  it('keeps a sky box the caller passes in', () => {
+    const custom = { kind: 'custom' } as unknown as CesiumNS.SkyBox;
+    const harness = mount({ viewerOptions: { skyBox: custom } });
+    expect(cesium.constructed[0].options.skyBox).toBe(custom);
+    harness.unmount();
   });
 
   it('skips the flyover and lands directly on home when instantEntry is set', () => {

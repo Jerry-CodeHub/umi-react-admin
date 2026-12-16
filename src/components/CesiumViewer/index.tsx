@@ -33,7 +33,8 @@ const toMgrs = (lng: number, lat: number) => {
 
 /** 演示页通用的 Viewer 控件配置：关闭原生动画/时间轴/信息框等（自绘 TimeDeck），保留 2D/3D 切换。
  *  天空与大气保持默认开启（省略该键即启用）：这是 Cesium「旋转的蓝色星球」观感的来源，
- *  关掉后瓦片未覆盖的区域就是一片黑幕 */
+ *  关掉后瓦片未覆盖的区域就是一片黑幕。星空（skyBox）也保留，只是延后到瓦片铺满或空闲时再挂（见 deferSkyBox）。
+ *  sceneModePicker 保留：2D/哥伦布视图切换是 Cesium 页的既有功能，按钮本身不增加加载量 */
 const DEMO_VIEWER_OPTIONS: Cesium.Viewer.ConstructorOptions = {
   animation: false,
   infoBox: false,
@@ -57,11 +58,12 @@ export const shouldUseIonImagery = () => {
   return !!token && secureContext;
 };
 
-/** 全局一次：挂 window.Cesium（部分插件依赖）并设置 ion token（未配置时为空串） */
+/** 全局一次：设置 ion token（未配置时为空串）。
+ *  不再挂 window.Cesium：把整个命名空间当作值使用会让打包器保留 Cesium 的全部导出（摇树失效），
+ *  而仓库里没有任何插件读这个全局。各处只按 `Cesium.Xxx` 访问成员，打包器只留用到的模块 */
 const configureCesium = () => {
   if (configured) return;
   configured = true;
-  if (typeof window !== 'undefined' && !window.Cesium) window.Cesium = Cesium;
   Cesium.Ion.defaultAccessToken = readBuildGlobal('CESIUM_ION_TOKEN');
 };
 
@@ -139,20 +141,33 @@ const createNightLightsLayer = () => {
   layer.saturation = 0.85;
   return layer;
 };
-/** Viewer → 夜景层监听的解绑函数（创建与卸载在不同作用域） */
-const nightLightsDetachers = new WeakMap<Cesium.Viewer, () => void>();
-/** 叠加夜景层并按相机高度淡入淡出；alpha 为 0 时整层 show=false，近景不发任何 GIBS 请求。
- *  返回解绑函数。 */
-const attachNightLights = (instance: Cesium.Viewer): (() => void) => {
+type NightLightsHandle = {
+  detach: () => void;
+  /** 暂时压住夜景层（不显示、不请求瓦片）；放开后按当前高度恢复 */
+  hold: (on: boolean) => void;
+};
+/** Viewer → 夜景层句柄（创建与卸载在不同作用域） */
+const nightLights = new WeakMap<Cesium.Viewer, NightLightsHandle>();
+/** 叠加夜景层并按相机高度淡入淡出；alpha 为 0 时整层 show=false，近景不发任何 GIBS 请求。 */
+const attachNightLights = (instance: Cesium.Viewer): NightLightsHandle => {
   const target = createNightLightsLayer();
   // 追加在顶部：回落链换底图时插在 0 号位，夜景层始终压在底图之上
   instance.imageryLayers.add(target);
   const camera = instance.camera as Cesium.Camera & { changed?: Cesium.Event; percentageChanged?: number };
-  if (!camera.changed?.addEventListener) return () => {};
+  let held = false;
+  if (!camera.changed?.addEventListener) {
+    return {
+      detach: () => {},
+      hold: (on) => {
+        held = on;
+        if (on) target.show = false;
+      },
+    };
+  }
   const sync = () => {
     if (instance.isDestroyed()) return;
     const height = camera.positionCartographic?.height ?? Number.POSITIVE_INFINITY;
-    const alpha = nightLightsAlpha(height);
+    const alpha = held ? 0 : nightLightsAlpha(height);
     // 状态镜像到容器 dataset（e2e 与排查时读取），只在相机明显移动时写
     const host = instance.container as HTMLElement | undefined;
     if (host?.dataset) {
@@ -168,11 +183,60 @@ const attachNightLights = (instance: Cesium.Viewer): (() => void) => {
   // changed 按 5% 阈值触发，最后一小段移动可能不报；停稳时再同步一次，保证淡出到位
   camera.moveEnd?.addEventListener(sync);
   sync();
-  return () => {
-    if (instance.isDestroyed()) return;
-    camera.changed?.removeEventListener(sync);
-    camera.moveEnd?.removeEventListener(sync);
+  return {
+    detach: () => {
+      if (instance.isDestroyed()) return;
+      camera.changed?.removeEventListener(sync);
+      camera.moveEnd?.removeEventListener(sync);
+    },
+    hold: (on) => {
+      held = on;
+      sync();
+    },
   };
+};
+
+/** Viewer → 延后挂星空的撤销函数（卸载时取消还没触发的定时/空闲回调） */
+const skyBoxDetachers = new WeakMap<Cesium.Viewer, () => void>();
+/** 星空等多久没等到地球瓦片铺满也照样挂上（毫秒） */
+const SKYBOX_FALLBACK_MS = 2500;
+/** 星空背景延后加载。Cesium 默认的星空是 6 张 1024×1024 的 JPG（约 870 KB）拼成的立方体贴图，
+ *  第一次出帧就去下载、解码、上传，和底图瓦片抢带宽，在软件渲染下还会拖慢头几帧。
+ *  创建 Viewer 时先不要星空（skyBox:false 会连太阳、月亮一起去掉，这里立刻补回，画面其余部分不变），
+ *  等地球瓦片第一次铺满、或 2.5 秒后浏览器空闲时再挂上默认星空。近景页（洛杉矶 20–30 公里高度）
+ *  天空被大气遮住，几乎看不到星空；远景页只是星星晚一两秒出现。返回撤销函数 */
+const deferSkyBox = (instance: Cesium.Viewer): (() => void) => {
+  const scene = instance.scene;
+  scene.sun = new Cesium.Sun();
+  scene.moon = new Cesium.Moon();
+  let done = false;
+  let timer: number | undefined;
+  let idle: number | undefined;
+  let removeTileListener: (() => void) | undefined;
+  const cancel = () => {
+    done = true;
+    if (timer !== undefined) window.clearTimeout(timer);
+    if (idle !== undefined && typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idle);
+    removeTileListener?.();
+    removeTileListener = undefined;
+  };
+  const attach = () => {
+    if (done) return;
+    cancel();
+    if (instance.isDestroyed()) return;
+    scene.skyBox = Cesium.SkyBox.createEarthSkyBox();
+    requestFrame(instance);
+  };
+  const attachWhenIdle = () => {
+    if (done || idle !== undefined) return;
+    if (typeof window.requestIdleCallback === 'function') idle = window.requestIdleCallback(attach, { timeout: 1500 });
+    else attach();
+  };
+  removeTileListener = scene.globe?.tileLoadProgressEvent?.addEventListener?.((queued: number) => {
+    if (queued === 0 && scene.globe.tilesLoaded) attachWhenIdle();
+  });
+  timer = window.setTimeout(attachWhenIdle, SKYBOX_FALLBACK_MS);
+  return cancel;
 };
 
 /** 底图可达性探测：超时/非 200 都视为不可达。
@@ -200,6 +264,23 @@ const PROVIDER_HOSTS: Record<BasemapProvider, RegExp> = {
   osm: /tile\.openstreetmap\.org/,
 };
 const OSM_DEAD_CACHE_KEY = 'cesium:osm:dead';
+/** OSM 本会话已探测可达：切换三维场景时不再每次都多发一个探针请求（之后真不可达由「连续失败 3 次」兜住） */
+const OSM_OK_CACHE_KEY = 'cesium:osm:ok';
+const readSession = (key: string) => {
+  try {
+    return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+};
+const writeSession = (key: string, on: boolean) => {
+  try {
+    if (on) sessionStorage.setItem(key, '1');
+    else sessionStorage.removeItem(key);
+  } catch {
+    /* 忽略缓存失败 */
+  }
+};
 
 /** 按像素预算设定出图像素比（renderBudget.ts）；画布尺寸变化时由 useCesiumViewer 的 ResizeObserver 重算 */
 const applyRenderBudget = (instance: Cesium.Viewer) => {
@@ -221,6 +302,8 @@ export const createDemoViewer = (container: string | Element, options: Cesium.Vi
     const ion = shouldUseIonImagery();
     // 有 token（安全上下文）→ ion 影像；否则「夜航滤镜」OSM（免凭据、可用性最广）
     const baseLayer = ion ? undefined : createGradedOsmLayer();
+    // 调用方没指定星空时延后加载默认星空（见 deferSkyBox）
+    const deferSky = options.skyBox === undefined;
     const instance = new Cesium.Viewer(container, {
       ...DEMO_VIEWER_OPTIONS,
       geocoder: false,
@@ -228,10 +311,12 @@ export const createDemoViewer = (container: string | Element, options: Cesium.Vi
       // 让 resolutionScale 以设备像素为基准
       useBrowserRecommendedResolution: false,
       ...(baseLayer ? { baseLayer } : {}),
+      ...(deferSky ? { skyBox: false as const } : {}),
       ...options,
     });
+    if (deferSky) skyBoxDetachers.set(instance, deferSkyBox(instance));
     applyRenderBudget(instance);
-    nightLightsDetachers.set(instance, attachNightLights(instance));
+    nightLights.set(instance, attachNightLights(instance));
     if (instance.scene.requestRenderMode) requestFramesOnEntityChanges(instance);
     // 瓦片缓存放大到 300（默认 100）：来回拖动、缩放时不再反复重拉、重建同一批地形/影像瓦片
     instance.scene.globe.tileCacheSize = 300;
@@ -337,6 +422,12 @@ export const useCesiumViewer = ({
       instance.camera.setView({ destination, orientation });
       mirrorCamera();
     } else {
+      // 近景页（定妆镜头低于夜景淡入下限，如洛杉矶 20–80 公里）：入场从 600 多公里高空推近，
+      // 夜景层本来会在这 2 秒里全显、请求一批 GIBS 瓦片又马上淡出，白白和街道底图抢带宽。
+      // 入场期间压住夜景层，飞完（或被打断）再按高度恢复；之后用户拉远照样能看到夜景
+      const night = nightLightsAlpha(target[2]) === 0 ? nightLights.get(instance) : undefined;
+      night?.hold(true);
+      const release = () => night?.hold(false);
       instance.camera.setView({
         destination: Cesium.Cartesian3.fromDegrees(target[0], target[1], target[2] * 2.6 + 600_000),
         orientation,
@@ -346,6 +437,8 @@ export const useCesiumViewer = ({
         orientation,
         duration: 2.2,
         easingFunction: Cesium.EasingFunction.QUADRATIC_IN_OUT,
+        complete: release,
+        cancel: release,
       });
     }
     // 本页定妆镜头 + 统一镜头手感（缩放上下限、双击推近、主页按钮回本页初始视角）
@@ -446,22 +539,22 @@ export const useCesiumViewer = ({
         swapToGradedOsm('tile-errors:3');
         return;
       }
+      // 「可达」的缓存作废：下次进页重新探测
+      writeSession(OSM_OK_CACHE_KEY, false);
       setBasemapFailed(true);
     };
     if (provider === 'osm' && process.env.NODE_ENV !== 'test') {
-      // OSM 不可达的环境：缓存判定，避免每次进页都等探针
-      const osmDead = typeof sessionStorage !== 'undefined' && sessionStorage.getItem(OSM_DEAD_CACHE_KEY) === '1';
-      if (osmDead) {
+      // OSM 可达 / 不可达都缓存到本会话，避免每次进页都等探针、多发请求
+      if (readSession(OSM_DEAD_CACHE_KEY)) {
         setBasemapFailed(true);
+      } else if (readSession(OSM_OK_CACHE_KEY)) {
+        debug.probes.osm = true;
       } else {
         void probeTile(OSM_PROBE_URL).then((osmOk) => {
           debug.probes.osm = osmOk;
+          if (osmOk) writeSession(OSM_OK_CACHE_KEY, true);
           if (!osmOk && !instance.isDestroyed() && provider === 'osm') {
-            try {
-              sessionStorage.setItem(OSM_DEAD_CACHE_KEY, '1');
-            } catch {
-              /* 忽略缓存失败 */
-            }
+            writeSession(OSM_DEAD_CACHE_KEY, true);
             setBasemapFailed(true);
           }
         });
@@ -488,7 +581,8 @@ export const useCesiumViewer = ({
       stopObserving();
       if (!instance.isDestroyed()) instance.camera.moveEnd.removeEventListener(mirrorCamera);
       removeTileProgress?.();
-      nightLightsDetachers.get(instance)?.();
+      nightLights.get(instance)?.detach();
+      skyBoxDetachers.get(instance)?.();
       window.removeEventListener('unhandledrejection', onRejection);
       detachProviderErrors?.();
       removeNavigation();
@@ -515,11 +609,8 @@ export const useCesiumViewer = ({
 
   const retry = () => {
     // 用户点「重试」就是认为网络已经好了：清掉「OSM 不可达」的会话缓存，重新探测，否则会立刻再次判失败
-    try {
-      sessionStorage.removeItem(OSM_DEAD_CACHE_KEY);
-    } catch {
-      /* 忽略缓存失败 */
-    }
+    writeSession(OSM_DEAD_CACHE_KEY, false);
+    writeSession(OSM_OK_CACHE_KEY, false);
     setAttempt((n) => n + 1);
   };
   return { containerRef, viewer, error, basemapFailed, retry };

@@ -10,6 +10,7 @@ import {
 import { Outlet, history, useIntl, useLocation } from '@umijs/max';
 import { Segmented, theme } from 'antd';
 import { useEffect, useRef } from 'react';
+import { preconnectSceneHosts, prefetchScene, prefetchSceneData, prefetchScenesWhenIdle } from './scenePrefetch';
 
 /** 场景图标：语义取义，避开顶栏已占用的 Compass（地图组）与 Global（Cesium 组） */
 const SCENE_ICONS: Record<string, React.ReactNode> = {
@@ -39,7 +40,8 @@ export default function CesiumLayout() {
   const options = scenes.map((route) => ({
     value: route.path!,
     label: (
-      <span>
+      // 指到哪一项就预取哪一项（场景 chunk + 数据），点下去时多半已经到位
+      <span onPointerEnter={() => void prefetchScene(route.path!)}>
         {SCENE_ICONS[route.name!]}
         <span className="ml-1.5">{intl.formatMessage({ id: `menu.map.cesium.${route.name}` })}</span>
       </span>
@@ -50,6 +52,14 @@ export default function CesiumLayout() {
     options.map((option) => option.value),
     pathname,
   );
+
+  // 当前场景的数据和场景 chunk 并行下载（不等 chunk 解析完、页面挂载后才发请求）；
+  // 停留几秒后空闲时依次预取其余场景，换场景或离开地图组时取消还没开始的部分
+  useEffect(() => {
+    preconnectSceneHosts();
+    void prefetchSceneData(pathname);
+    return prefetchScenesWhenIdle(pathname);
+  }, [pathname]);
 
   // 窄屏（~375px）六个场景放不下：整排横滚，切换后把选中项带回视野（与 GroupNav 同一处理）
   useEffect(() => {

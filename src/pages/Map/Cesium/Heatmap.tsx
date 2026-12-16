@@ -36,6 +36,7 @@ const PITCH = -40;
 /** 默认读数点：洛杉矶市政厅 */
 const DEFAULT_POINT: [number, number] = [-118.2428, 34.0537];
 const MODES: CoverageMode[] = ['rsrp', 'server', 'overlap'];
+const RADIOS: CoverageRadio[] = ['LTE', 'NR'];
 const BIN_KEYS = ['excellent', 'good', 'fair', 'poor', 'bad'] as const;
 
 /** 斜看盆地：相机放在中心南边 */
@@ -99,6 +100,37 @@ export default function Heatmap() {
     }, 30);
     return () => window.clearTimeout(timer);
   }, [ds, operator, radio]);
+
+  // 当前组合算好后，空闲时把其余运营商 / 制式也算好放进缓存（每个几十毫秒，一次只算一个）：
+  // 之后切换运营商、制式直接出图，不再等计算
+  useEffect(() => {
+    if (!ds || busy) return undefined;
+    const todo = DRIVE_OPERATORS.flatMap((op) =>
+      RADIOS.map((r) => `${op}-${r}` as const).filter((key) => !cache.current.has(key)),
+    );
+    if (todo.length === 0) return undefined;
+    let handle = 0;
+    let cancelled = false;
+    const hasIdle = typeof window.requestIdleCallback === 'function';
+    const schedule = (fn: () => void) => {
+      handle = hasIdle ? window.requestIdleCallback(fn) : window.setTimeout(fn, 1_000);
+    };
+    const step = () => {
+      const key = todo.shift();
+      if (cancelled || !key) return;
+      if (!cache.current.has(key)) {
+        const [op, r] = key.split('-') as [DriveOperator, CoverageRadio];
+        cache.current.set(key, computeCoverage(ds, op, r));
+      }
+      if (todo.length > 0) schedule(step);
+    };
+    schedule(step);
+    return () => {
+      cancelled = true;
+      if (hasIdle) window.cancelIdleCallback(handle);
+      else window.clearTimeout(handle);
+    };
+  }, [ds, busy]);
 
   const reading: PointReading | undefined = useMemo(
     () => (result && point ? readPoint(result, point[0], point[1]) : undefined),
@@ -185,7 +217,7 @@ export default function Heatmap() {
       const at = layer.ground(pending);
       const i = at ? gridIndexAt(r.grid, at[0], at[1]) : -1;
       if (i < 0) {
-        setTip(undefined);
+        setTip((prev) => (prev ? undefined : prev));
         return;
       }
       const { t: tt, fmt: ff } = tRef.current;
@@ -197,7 +229,9 @@ export default function Heatmap() {
               bin: tt(`drive.bin.${BIN_KEYS[rsrpBin(r.grid.best[i])]}`),
               node: nodeLabel(r.radio, r.sites[r.grid.server[i]].node),
             });
-      setTip({ x: pending.x, y: pending.y, text });
+      const { x, y } = pending;
+      // 位置和读数都没变就不触发重绘
+      setTip((prev) => (prev && prev.x === x && prev.y === y && prev.text === text ? prev : { x, y, text }));
     };
     handler.setInputAction((movement: Cesium.ScreenSpaceEventHandler.MotionEvent) => {
       pending = movement.endPosition;

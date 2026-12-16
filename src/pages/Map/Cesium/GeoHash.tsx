@@ -53,6 +53,17 @@ const MAX_HEIGHT: Record<DensityPrecision, number> = { 3: 650_000, 4: 220_000 };
 const RANK_SIZE = 15;
 const LABELS = 8;
 
+interface CellName {
+  name: string;
+  near: boolean;
+}
+
+const nameCells = (cells: readonly HashCell[], places: readonly Place[], zh: boolean) =>
+  cells.map((c): CellName | undefined => {
+    const hit = namePlace(c, places);
+    return hit ? { name: placeName(hit.place, zh), near: hit.near } : undefined;
+  });
+
 const nrColor = (share: number) => {
   const t = Math.min(1, share / NR_SCALE_MAX) * (NR_RAMP.length - 1);
   const i = Math.min(NR_RAMP.length - 2, Math.floor(t));
@@ -103,17 +114,35 @@ export default function GeoHashPage() {
     loadUsDensity().then(setData, (error: unknown) => setLoadError(String(error)));
   }, []);
 
-  const cells = useMemo(() => (data ? aggregateByGeohash(data.grid, precision) : []), [data, precision]);
-  const names = useMemo(
-    () =>
-      data
-        ? cells.map((c) => {
-            const hit = namePlace(c, data.places);
-            return hit ? { name: placeName(hit.place, zh), near: hit.near } : undefined;
-          })
-        : [],
-    [data, cells, zh],
+  // 按精度合并、给格子起名都要扫一遍全部数据（精度 4 约 7,900 格，起名约 50 毫秒）：
+  // 按精度缓存，切回看过的精度不再重算；另一个精度在空闲时先算好，第一次切换也不卡
+  const aggregates = useRef(new Map<string, { cells: HashCell[]; names: (CellName | undefined)[] }>());
+  const derive = useCallback(
+    (p: DensityPrecision) => {
+      if (!data) return { cells: [] as HashCell[], names: [] as (CellName | undefined)[] };
+      const key = `${p}-${zh ? 'zh' : 'en'}`;
+      let hit = aggregates.current.get(key);
+      if (!hit) {
+        const list = aggregates.current.get(`${p}-${zh ? 'en' : 'zh'}`)?.cells ?? aggregateByGeohash(data.grid, p);
+        hit = { cells: list, names: nameCells(list, data.places, zh) };
+        aggregates.current.set(key, hit);
+      }
+      return hit;
+    },
+    [data, zh],
   );
+  const { cells, names } = useMemo(() => derive(precision), [derive, precision]);
+  useEffect(() => {
+    if (!data) return undefined;
+    const others = PRECISIONS.filter((p) => p !== precision);
+    const run = () => others.forEach((p) => derive(p));
+    if (typeof window.requestIdleCallback === 'function') {
+      const handle = window.requestIdleCallback(run, { timeout: 3_000 });
+      return () => window.cancelIdleCallback(handle);
+    }
+    const timer = window.setTimeout(run, 400);
+    return () => window.clearTimeout(timer);
+  }, [data, derive, precision]);
   const indexOfHash = useMemo(() => new Map(cells.map((c, i) => [c.hash, i])), [cells]);
   const selected = selectedHash === undefined ? undefined : indexOfHash.get(selectedHash);
 
@@ -227,8 +256,9 @@ export default function GeoHashPage() {
       index: r.index,
       text: `${r.name ?? r.cell.hash} ${metric === 'count' ? fmt(r.cell.total) : `${Math.round(nrShare(r.cell) * 100)}%`}`,
     }));
-    layer.set(columns, labels);
-  }, [viewer, columns, ranking, metric, fmt]);
+    // 同一精度的柱子位置和高度不变：带上精度做 key，切指标、切回看过的精度都不重建几何
+    layer.set(columns, labels, String(precision));
+  }, [viewer, columns, ranking, metric, fmt, precision]);
 
   useEffect(() => {
     layerRef.current?.highlight(hovered, selected);

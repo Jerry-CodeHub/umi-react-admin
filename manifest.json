@@ -1,0 +1,80 @@
+{
+  "fetched_at": "2026-12-16T02:49:55Z",
+  "la_bbox": [
+    -118.7,
+    33.6,
+    -117.7,
+    34.4
+  ],
+  "port_bbox": [
+    -118.4,
+    33.5,
+    -117.95,
+    33.8
+  ],
+  "ais_window": [
+    "2024-06-12T15:00:00Z",
+    "2024-06-12T18:00:00Z"
+  ],
+  "cells_source": {
+    "url": "https://huggingface.co/datasets/yuiseki/opencellid/resolve/main/parquet/2026-10-06/cell_towers.parquet",
+    "bytes": 126455278,
+    "sha256": "b8aec1c880a723dcc4337dd99e715dd4802cc951416ff33beb2931c34046316a"
+  },
+  "cells_us_grid_rows": 57187,
+  "cells_la_rows": 23596,
+  "cells_us_total": 709586,
+  "ais_source": {
+    "url": "https://noaaocm.blob.core.windows.net/ais/csv2/csv2024/ais-2024-06-12.csv.zst",
+    "bytes": 288143457,
+    "sha256": "9d8666caba65ded62968f0312047282e9a7bc8572f1e0f3f51255c171b2c456e",
+    "via": "daily-file"
+  },
+  "ais_header": [
+    "mmsi",
+    "base_date_time",
+    "longitude",
+    "latitude",
+    "sog",
+    "cog",
+    "heading",
+    "vessel_name",
+    "imo",
+    "call_sign",
+    "vessel_type",
+    "status",
+    "length",
+    "width",
+    "draft",
+    "cargo",
+    "transceiver"
+  ],
+  "ais_rows": 19586,
+  "ais_vessels": 300,
+  "route_source": {
+    "url": "https://router.project-osrm.org/route/v1/driving/-118.2775,33.7475;-118.2673,34.043?overview=full&geometries=geojson&steps=true&annotations=distance,duration,speed",
+    "bytes": 59495,
+    "sha256": "b7fa5d82ff896903ed72896de9c76c8ceb2af97e3562a188525b32c2e58580c2",
+    "distance_m": 35595.8,
+    "duration_s": 1729.8,
+    "roads": [
+      "North Front Street",
+      "Regan Street",
+      "North Front Street",
+      "CA 47",
+      "I 110",
+      "I 110 EXPR",
+      "I 110",
+      "L. A. Live Way",
+      "Chick Hearn Court"
+    ],
+    "points": 569,
+    "data_version": null
+  },
+  "places_source": {
+    "url": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_populated_places.geojson",
+    "bytes": 19359003,
+    "sha256": "9b8e3de09048ef00dfc70357dbb9fa324493f214b5e0ae4daf1aa79a8d10116b",
+    "us_places": 769
+  }
+}

@@ -3,6 +3,7 @@
  * 不是卡片里的一块。左栏 272px、右栏 336px，底部表格占主区 38%。
  */
 .map-wb {
+  position: relative;
   display: flex;
   height: calc(100vh - 172px);
   min-height: 560px;
@@ -237,9 +238,45 @@
   border-radius: 0;
 }
 
+.map-wb-left-toggle {
+  display: none;
+}
+
+/* 窄屏：左栏收成抽屉盖在地图上，左上角按钮开关，筛选和图层仍然够得着 */
 @media (width <= 960px) {
   .map-wb-left {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 3;
     display: none;
+    box-shadow: var(--ant-box-shadow-secondary);
+  }
+
+  .map-wb-left-open .map-wb-left {
+    display: flex;
+  }
+
+  .map-wb-left-toggle {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    color: var(--ant-color-text);
+    cursor: pointer;
+    background: var(--ant-color-bg-container);
+    border: 1px solid var(--ant-color-border);
+    border-radius: 6px;
+  }
+
+  .map-wb-left-open .map-wb-left-toggle {
+    left: 284px;
   }
 
   .map-wb-right {

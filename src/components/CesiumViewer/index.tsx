@@ -508,7 +508,16 @@ export const useCesiumViewer = ({
     // 只在挂载与显式重试时创建（attempt 由 retry 递增）；home / viewerOptions 经 createOptionsRef 读取
   }, [attempt]);
 
-  return { containerRef, viewer, error, basemapFailed, retry: () => setAttempt((n) => n + 1) };
+  const retry = () => {
+    // 用户点「重试」就是认为网络已经好了：清掉「OSM 不可达」的会话缓存，重新探测，否则会立刻再次判失败
+    try {
+      sessionStorage.removeItem(OSM_DEAD_CACHE_KEY);
+    } catch {
+      /* 忽略缓存失败 */
+    }
+    setAttempt((n) => n + 1);
+  };
+  return { containerRef, viewer, error, basemapFailed, retry };
 };
 
 /* ---------------------------------- 经纬网格 ---------------------------------- */

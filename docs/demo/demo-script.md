@@ -5,7 +5,7 @@
 ## 前置条件
 
 - `pnpm install && pnpm start`（端口 8000），演示模式需 `UMI_APP_DEMO_MODE=true`（见 `.env.example`；未开启时登录页没有快捷体验按钮，也没有场景菜单）。
-- 浏览器建议桌面宽度 ≥ 1280；需联网（OpenLayers 页的 OSM 瓦片、视频页的演示 mp4 走 CDN）。高德页需要 `AMAP_KEY`，Cesium 页无 `CESIUM_ION_TOKEN` 时自动回落 OSM 底图——主线只用 OpenLayers，无凭据要求。
+- 浏览器建议桌面宽度 ≥ 1280；需联网（OpenLayers 页的 OSM 瓦片、视频页的演示 mp4 走 CDN）。高德页配了 `AMAP_KEY` 才加载高德底图，没配时用 OSM 底图做同一套界面；Cesium 页无 `CESIUM_ION_TOKEN` 时用 OSM 底图——全部页面都不需要任何凭据。
 - 演讲者全程使用 `admin` 账号（除 E09 外）。固定场景的对象 ID（`SCENARIO_IDS`，见 [src/demo/scenarios.ts](../../src/demo/scenarios.ts)）跨日、跨语言、跨重置稳定，可直接念出来定位。
 
 ## 主线对象
@@ -169,7 +169,7 @@ E02 抄基线，E04–E08 做操作，按下表核对（依据 [src/demo/availab
 - **两轮之间**的差异只有「演示时间」标签的锚点前进；所有 `SCN` 对象的 ID、状态、时间关系保持设计约束（创建 ≤ 响应 ≤ 完成 ≤ 验收）。
 - **彻底退出受控模式**：头像菜单「退出受控场景」→ 回实时时钟 + 清空补丁（自然分布数据随真实时间推进，长开页面跨过 60 秒阈值会按当前时间重建基础数据、补丁保留，见 [src/demo/clock.ts](../../src/demo/clock.ts) 与 [src/demo/store.ts](../../src/demo/store.ts)）。
 - **多标签页**：演示时钟与补丁经 storage 事件互通；另一标签页进入 / 退出场景或重置后，本标签页在下次请求或刷新时同步。
-- 排查：若「进入固定演示场景」菜单不存在，确认演示模式开启且当前账号是 admin；若 Cesium 底图空白或出现「底图瓦片加载失败」：无 token 时链路是「夜航滤镜」OSM →（OSM 不可达）高德兜底，两者都不可达才告警，检查网络或 CSP 部署副本（需放行 tile.openstreetmap.org、_.autonavi.com）；OpenLayers 页只用 OSM。
+- 排查：若「进入固定演示场景」菜单不存在，确认演示模式开启且当前账号是 admin；若 Cesium 底图空白或出现「底图瓦片加载失败」：无 token 时底图只有「夜航滤镜」OSM 一条，OSM 不可达就告警并给出「重试」按钮，检查网络或 CSP 部署副本（需放行 tile.openstreetmap.org）；OpenLayers 页同样只用 OSM。
 
 ## 附录：外部条件依赖与未验证边界（如实声明）
 

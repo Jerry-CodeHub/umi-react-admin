@@ -22,6 +22,7 @@ import hashlib
 import json
 import os
 import shutil
+import tempfile
 import urllib.parse
 import urllib.request
 
@@ -60,6 +61,11 @@ PLACES_URL = (
 PLACE_FIELDS = ['NAME', 'NAME_ZH', 'ADM1NAME', 'POP_MAX', 'LATITUDE', 'LONGITUDE', 'NE_ID']
 
 
+def sql_str(value):
+    """把路径写成 SQL 字符串字面量：单引号要双写，否则路径里带引号就会拼坏语句"""
+    return "'" + str(value).replace("'", "''") + "'"
+
+
 def download(url, path):
     req = urllib.request.Request(url, headers=UA)
     with urllib.request.urlopen(req, timeout=600) as res, open(path, 'wb') as out:
@@ -80,7 +86,7 @@ def gzip_file(src, dst):
 def cells(con, work, out, manifest):
     parquet = os.path.join(work, 'cell_towers.parquet')
     manifest['cells_source'] = download(CELLS_URL, parquet)
-    con.execute(f"CREATE VIEW c AS SELECT * FROM read_parquet('{parquet}') WHERE mcc BETWEEN 310 AND 316")
+    con.execute(f"CREATE VIEW c AS SELECT * FROM read_parquet({sql_str(parquet)}) WHERE mcc BETWEEN 310 AND 316")
     # 全美：按 0.05° 格汇总（只为算六边形密度，不保留单个基站）
     grid = os.path.join(out, 'cells_us_grid.csv')
     con.execute(
@@ -92,7 +98,7 @@ def cells(con, work, out, manifest):
                  count(*) FILTER (WHERE radio IN ('UMTS', 'GSM', 'CDMA')) AS legacy
           FROM c WHERE lon BETWEEN -180 AND -60 AND lat BETWEEN 15 AND 72
           GROUP BY 1, 2 ORDER BY 2, 1
-        ) TO '{grid}' (HEADER)"""
+        ) TO {sql_str(grid)} (HEADER)"""
     )
     w, s, e, n = LA_BBOX
     la = os.path.join(out, 'cells_la.csv')
@@ -102,10 +108,10 @@ def cells(con, work, out, manifest):
                  range, samples, created, updated
           FROM c WHERE lon BETWEEN {w} AND {e} AND lat BETWEEN {s} AND {n}
           ORDER BY mcc, net, area, cell
-        ) TO '{la}' (HEADER)"""
+        ) TO {sql_str(la)} (HEADER)"""
     )
-    manifest['cells_us_grid_rows'] = con.execute(f"SELECT count(*) FROM read_csv('{grid}')").fetchone()[0]
-    manifest['cells_la_rows'] = con.execute(f"SELECT count(*) FROM read_csv('{la}')").fetchone()[0]
+    manifest['cells_us_grid_rows'] = con.execute(f"SELECT count(*) FROM read_csv({sql_str(grid)})").fetchone()[0]
+    manifest['cells_la_rows'] = con.execute(f"SELECT count(*) FROM read_csv({sql_str(la)})").fetchone()[0]
     manifest['cells_us_total'] = con.execute('SELECT count(*) FROM c').fetchone()[0]
     gzip_file(grid, grid + '.gz')
     gzip_file(la, la + '.gz')
@@ -168,12 +174,15 @@ def ais(con, work, out, manifest):
     try:
         path, info = ais_daily_file(work)
         manifest['ais_source'] = info | {'via': 'daily-file'}
-        src = f"read_csv('{path}', header=true, all_varchar=true)"
+        src = f"read_csv({sql_str(path)}, header=true, all_varchar=true)"
     except Exception as err:  # 当日文件取不到时退回 ERDDAP（抽稀数据，只够兜底）
+        # 抽稀数据画不出航迹，build.mjs 也会拒收；默认直接失败，免得工作流把暂存分支上的好数据覆盖掉
+        if os.environ.get('MAP_DATA_ALLOW_DECIMATED') != '1':
+            raise RuntimeError('AIS daily file unavailable; set MAP_DATA_ALLOW_DECIMATED=1 to fall back to ERDDAP') from err
         manifest['ais_daily_error'] = repr(err)[:300]
         path, info = ais_erddap(work)
         manifest['ais_source'] = info | {'via': 'erddap', 'note': 'decimated, not enough for tracks'}
-        src = f"read_csv('{path}', header=false, names={AIS_COLUMNS!r}, all_varchar=true)"
+        src = f"read_csv({sql_str(path)}, header=false, names={AIS_COLUMNS!r}, all_varchar=true)"
     header = [row[0] for row in con.execute(f'DESCRIBE SELECT * FROM {src}').fetchall()]
     manifest['ais_header'] = header
     c = pick_columns(header)
@@ -195,10 +204,10 @@ def ais(con, work, out, manifest):
           WHERE {t} >= TIMESTAMP '{AIS_START[:-1]}' AND {t} < TIMESTAMP '{AIS_END[:-1]}'
             AND {lat} BETWEEN {s} AND {n} AND {lon} BETWEEN {w} AND {e}
           ORDER BY mmsi, time
-        ) TO '{dst}' (HEADER)"""
+        ) TO {sql_str(dst)} (HEADER)"""
     )
-    manifest['ais_rows'] = con.execute(f"SELECT count(*) FROM read_csv('{dst}')").fetchone()[0]
-    manifest['ais_vessels'] = con.execute(f"SELECT count(DISTINCT mmsi) FROM read_csv('{dst}')").fetchone()[0]
+    manifest['ais_rows'] = con.execute(f"SELECT count(*) FROM read_csv({sql_str(dst)})").fetchone()[0]
+    manifest['ais_vessels'] = con.execute(f"SELECT count(DISTINCT mmsi) FROM read_csv({sql_str(dst)})").fetchone()[0]
     gzip_file(dst, dst + '.gz')
     os.remove(path)
 
@@ -261,8 +270,9 @@ def main():
     parser.add_argument('--only', choices=['cells', 'ais', 'route', 'places'])
     args = parser.parse_args()
     out = os.path.abspath(args.out)
-    work = os.path.join(out, '.work')
-    os.makedirs(work, exist_ok=True)
+    os.makedirs(out, exist_ok=True)
+    # 每次一个新的临时目录：上次中断留下的半截下载不会被误用
+    work = tempfile.mkdtemp(prefix='.work-', dir=out)
     old = os.path.join(out, 'manifest.json')
     manifest = {}
     if args.only and os.path.exists(old):

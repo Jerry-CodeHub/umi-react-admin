@@ -448,4 +448,5 @@ export default {
   'df.tip.nofix': 'No fix',
   'df.badge':
     'Ships: NOAA AIS 2024-06-12 (public domain) · DF stations are hypothetical and bearing errors are simulated · Basemap © OpenStreetMap',
+  'map.wb.toggleLeft': 'Show or hide layers and filters',
 };

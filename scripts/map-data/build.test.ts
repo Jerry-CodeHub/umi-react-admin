@@ -1,6 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildAis, buildLaCells, buildUsGrid, delta, findGridAnomalies, parseCsv, vesselCategory } from './build.mjs';
+import {
+  buildAis,
+  buildLaCells,
+  buildUsGrid,
+  delta,
+  findGridAnomalies,
+  isValidImo,
+  parseCsv,
+  vesselCategory,
+} from './build.mjs';
 
 const undelta = (values: number[]) => values.reduce<number[]>((acc, v, i) => [...acc, i ? acc[i - 1] + v : v], []);
 
@@ -13,6 +22,14 @@ const manifest = {
 };
 
 describe('map-data build', () => {
+  it('checks the IMO check digit', () => {
+    expect(isValidImo('IMO9074729')).toBe(true);
+    expect(isValidImo('IMO9074728')).toBe(false);
+    expect(isValidImo('IMO1301246')).toBe(false);
+    expect(isValidImo('9074729')).toBe(false);
+    expect(isValidImo(null)).toBe(false);
+  });
+
   it('parses quoted CSV fields', () => {
     expect(parseCsv('a,b\n"x, ""y""",2\n')).toEqual([{ a: 'x, "y"', b: '2' }]);
   });

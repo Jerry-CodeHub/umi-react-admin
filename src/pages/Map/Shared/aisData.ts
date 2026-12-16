@@ -120,6 +120,9 @@ const undelta = (values: number[], scale = 1) => {
 
 const tenths = (values: (number | null)[]) => Float32Array.from(values, (v) => (v === null ? Number.NaN : v / 10));
 
+/** 相邻两个报告间隔超过这么久，就不在中间插值、也不算在场、不计里程（设备关机或驶出范围又回来） */
+export const MAX_GAP_SEC = 600;
+
 export const decodeAis = (raw: { meta: AisMeta; vessels: RawVessel[] }): AisDataset => {
   const startMs = Date.parse(raw.meta.window[0]);
   const durationSec = (Date.parse(raw.meta.window[1]) - startMs) / 1000;
@@ -127,8 +130,11 @@ export const decodeAis = (raw: { meta: AisMeta; vessels: RawVessel[] }): AisData
     const lon = undelta(v.lon, 1e5);
     const lat = undelta(v.lat, 1e5);
     const sog = tenths(v.sog);
+    const t = undelta(v.t);
     let distanceKm = 0;
-    for (let i = 1; i < lon.length; i += 1) distanceKm += haversineKm(lon[i - 1], lat[i - 1], lon[i], lat[i]);
+    for (let i = 1; i < lon.length; i += 1) {
+      if (t[i] - t[i - 1] <= MAX_GAP_SEC) distanceKm += haversineKm(lon[i - 1], lat[i - 1], lon[i], lat[i]);
+    }
     const maxSog = sog.reduce((m, s) => (Number.isNaN(s) ? m : Math.max(m, s)), 0);
     return {
       mmsi: v.mmsi,
@@ -141,7 +147,7 @@ export const decodeAis = (raw: { meta: AisMeta; vessels: RawVessel[] }): AisData
       width: v.width,
       draft: v.draft,
       aisClass: v.class,
-      t: undelta(v.t),
+      t,
       lon,
       lat,
       sog,
@@ -183,9 +189,6 @@ export const reportIndexAt = (v: Vessel, sec: number) => {
   }
   return lo;
 };
-
-/** 相邻两个报告间隔超过这么久，就不在中间插值、也不算在场（设备关机或驶出范围又回来） */
-export const MAX_GAP_SEC = 600;
 
 /** sec 时刻是否在场：处于首末报告之间，且所在区间没有长时间断报 */
 export const isPresent = (v: Vessel, sec: number) => {

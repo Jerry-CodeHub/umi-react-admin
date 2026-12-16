@@ -64,7 +64,8 @@ jobs:
         env:
           MAP_SHOTS: '1'
           MAP_SHOTS_DIR: ${{ runner.temp }}/shots
-        run: pnpm exec playwright test e2e/map-shots.spec.ts --reporter=list --retries=0
+        # 一次只跑一个页面：几个 WebGL 页并行会互相抢 CPU，帧率就不可比了
+        run: pnpm exec playwright test e2e/map-shots.spec.ts --reporter=list --retries=0 --workers=1
       - name: Push to map-shots
         env:
           TOKEN: ${{ github.token }}

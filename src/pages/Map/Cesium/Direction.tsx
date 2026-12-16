@@ -46,6 +46,8 @@ const readQuery = () => {
 export default function Direction() {
   const { t, fmt } = useAreaFormat();
   const initial = useMemo(readQuery, []);
+  // 时钟当前秒：底图重试会重建 Viewer，重配时钟时接着这一秒，而不是回到地址栏里的初始时刻
+  const clockSecRef = useRef(initial.sec);
   const [ds, setDs] = useState<AisDataset>();
   const [loadError, setLoadError] = useState<string>();
   const [sigma, setSigma] = useState(initial.sigma);
@@ -90,7 +92,11 @@ export default function Direction() {
     Object.assign(viewer.clock, {
       startTime: start.clone(),
       stopTime: Cesium.JulianDate.addSeconds(start, ds.durationSec, new Cesium.JulianDate()),
-      currentTime: Cesium.JulianDate.addSeconds(start, initial.sec, new Cesium.JulianDate()),
+      currentTime: Cesium.JulianDate.addSeconds(
+        start,
+        Math.min(Math.max(0, clockSecRef.current), ds.durationSec),
+        new Cesium.JulianDate(),
+      ),
       clockRange: Cesium.ClockRange.LOOP_STOP,
       clockStep: Cesium.ClockStep.SYSTEM_CLOCK_MULTIPLIER,
     });
@@ -110,6 +116,7 @@ export default function Direction() {
     let lastUi = 0;
     const onTick = (clock: Cesium.Clock) => {
       const now = Cesium.JulianDate.secondsDifference(clock.currentTime, start);
+      clockSecRef.current = now;
       ais.update({ sec: now });
       const wall = performance.now();
       if (wall - lastUi >= UI_TICK_MS) {

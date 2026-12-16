@@ -434,4 +434,5 @@ export default {
   'df.tip.mismatch': '测向交会偏差 {m} 米，位置对不上',
   'df.tip.nofix': '无法交会',
   'df.badge': '船位：NOAA AIS 2024-06-12（公有领域）· 测向站为假设站址，测量误差为模拟 · 底图 © OpenStreetMap',
+  'map.wb.toggleLeft': '显示或隐藏图层与筛选',
 };

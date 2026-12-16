@@ -87,8 +87,10 @@ describe('cellData', () => {
 
   it('exports CSV and GeoJSON with attribution', () => {
     const csv = toCsv(ds, [0]).split('\n');
-    expect(csv[0]).toBe('plmn,operator,radio,area,cell,lon,lat,range_m,samples,updated');
-    expect(csv[1]).toBe('310-260,tmobile,LTE,100,315907,-118.24000,34.05000,1000,10,2026-10-05');
+    expect(csv[0]).toBe('plmn,operator,radio,area,cell,lon,lat,range_m,samples,updated,attribution,license');
+    expect(csv[1]).toBe(
+      '310-260,tmobile,LTE,100,315907,-118.24000,34.05000,1000,10,2026-10-05,"OpenCelliD Project, CC BY-SA 4.0",CC BY-SA 4.0',
+    );
     const geo = JSON.parse(toGeoJson(ds, [2]));
     expect(geo.license).toBe('CC BY-SA 4.0');
     expect(geo.features[0].geometry.coordinates).toEqual([-118.3, 34]);

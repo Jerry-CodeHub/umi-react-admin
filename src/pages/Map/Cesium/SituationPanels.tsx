@@ -240,19 +240,16 @@ function EventList({ ds, events, indexOf, onJump, showName = true }: EventListPr
 export function EventFeed(props: Omit<EventListProps, 'showName'> & { sec: number }) {
   const { t } = useT();
   const { events, sec } = props;
-  // 二分出已发生的事件数，最新的在上面，最多 80 条
-  const shown = useMemo(() => {
-    let lo = 0;
-    let hi = events.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (events[mid].sec <= sec) lo = mid + 1;
-      else hi = mid;
-    }
-    return events.slice(Math.max(0, lo - 80), lo).reverse();
-    // 只在已发生的数量变化时重算
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [events, Math.floor(sec / 15)]);
+  // 二分出已发生的事件数（每帧都算，很便宜）；列表只在这个数变化时重切，最新的在上面，最多 80 条。
+  // 按数量而不是按时间分桶缓存，回拖时间轴也不会露出还没发生的事件
+  let happened = 0;
+  let hi = events.length;
+  while (happened < hi) {
+    const mid = (happened + hi) >> 1;
+    if (events[mid].sec <= sec) happened = mid + 1;
+    else hi = mid;
+  }
+  const shown = useMemo(() => events.slice(Math.max(0, happened - 80), happened).reverse(), [events, happened]);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="map-wb-section-title px-4 pt-3">

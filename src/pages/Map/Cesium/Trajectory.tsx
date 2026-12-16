@@ -54,6 +54,8 @@ export default function Trajectory() {
     [intl],
   );
   const initial = useMemo(readQuery, []);
+  // 时钟当前秒：底图重试会重建 Viewer，重配时钟时接着这一秒，而不是回到地址栏里的初始时刻
+  const clockSecRef = useRef(initial.sec);
   const [route, setRoute] = useState<DriveRoute>();
   const [cells, setCells] = useState<CellDataset>();
   const [loadError, setLoadError] = useState<string>();
@@ -88,6 +90,7 @@ export default function Trajectory() {
     (to: number) => {
       if (!viewer) return;
       viewer.clock.currentTime = Cesium.JulianDate.addSeconds(CLOCK_START, to, new Cesium.JulianDate());
+      clockSecRef.current = to;
       setSec(to);
       viewer.scene.requestRender();
     },
@@ -100,7 +103,11 @@ export default function Trajectory() {
     Object.assign(viewer.clock, {
       startTime: CLOCK_START.clone(),
       stopTime: Cesium.JulianDate.addSeconds(CLOCK_START, route.durationSec, new Cesium.JulianDate()),
-      currentTime: Cesium.JulianDate.addSeconds(CLOCK_START, initial.sec, new Cesium.JulianDate()),
+      currentTime: Cesium.JulianDate.addSeconds(
+        CLOCK_START,
+        Math.min(Math.max(0, clockSecRef.current), route.durationSec),
+        new Cesium.JulianDate(),
+      ),
       clockRange: Cesium.ClockRange.LOOP_STOP,
       clockStep: Cesium.ClockStep.SYSTEM_CLOCK_MULTIPLIER,
     });
@@ -113,6 +120,7 @@ export default function Trajectory() {
     let lastUi = 0;
     const onTick = (clock: Cesium.Clock) => {
       const now = Cesium.JulianDate.secondsDifference(clock.currentTime, CLOCK_START);
+      clockSecRef.current = now;
       layer.update(now);
       const wall = performance.now();
       if (wall - lastUi >= UI_TICK_MS) {
@@ -142,6 +150,7 @@ export default function Trajectory() {
       const k = layer.pickSample(click.position);
       if (k === undefined) return;
       viewer.clock.currentTime = Cesium.JulianDate.addSeconds(CLOCK_START, k, new Cesium.JulianDate());
+      clockSecRef.current = k;
       setSec(k);
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 

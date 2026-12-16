@@ -212,6 +212,14 @@ export function vesselCategory(code) {
   return 'other';
 }
 
+/** IMO 号最后一位是校验位：前六位依次乘 7…2 求和，个位数要等于第七位。设备里手填错的号不展示 */
+export const isValidImo = (value) => {
+  const m = /^IMO([1-9]\d{6})$/.exec(value ?? '');
+  if (!m) return false;
+  const d = [...m[1]].map(Number);
+  return d.slice(0, 6).reduce((sum, x, i) => sum + x * (7 - i), 0) % 10 === d[6];
+};
+
 export function buildAis(rows, manifest) {
   const [start] = manifest.ais_window;
   const t0 = Date.parse(start);
@@ -234,7 +242,7 @@ export function buildAis(rows, manifest) {
       const track = points.filter((p, i) => i === 0 || p.t !== points[i - 1].t);
       const last = track.at(-1).r;
       const type = num(last.vessel_type);
-      const imo = /^IMO[1-9]\d{6}$/.test(last.imo ?? '') ? last.imo : null;
+      const imo = isValidImo(last.imo) ? last.imo : null;
       return {
         mmsi,
         name: (last.name ?? '').trim() || null,
@@ -386,20 +394,23 @@ function main() {
   if (!args.staging) throw new Error('missing --staging <dir>');
   const manifest = JSON.parse(readFileSync(join(args.staging, 'manifest.json'), 'utf8'));
   if (manifest.ais_source?.via !== 'daily-file') throw new Error('AIS 来自抽稀的 ERDDAP 兜底，画不出航迹，先修好取数');
-  mkdirSync(OUT, { recursive: true });
-  const write = (name, data) => {
-    writeFileSync(join(OUT, name), `${JSON.stringify(data)}\n`);
-    console.log(name, (JSON.stringify(data).length / 1024).toFixed(0), 'KB');
-  };
-  write('la-cells.json', buildLaCells(readGzCsv(join(args.staging, 'cells_la.csv.gz')), manifest));
+  // 先把所有文件都算出来，任何一步抛错都不会留下半新半旧的一套数据
+  const outputs = [];
+  outputs.push(['la-cells.json', buildLaCells(readGzCsv(join(args.staging, 'cells_la.csv.gz')), manifest)]);
   const { grid, anomalies } = buildUsGrid(readGzCsv(join(args.staging, 'cells_us_grid.csv.gz')), manifest);
-  write('us-cell-grid.json', grid);
+  outputs.push(['us-cell-grid.json', grid]);
   console.log('dropped grid anomalies:', anomalies.map((g) => `${g.ix / 20},${g.iy / 20}=${g.cells}`).join(' '));
-  write('lalb-ais.json', buildAis(readGzCsv(join(args.staging, 'ais_lalb.csv.gz')), manifest));
+  outputs.push(['lalb-ais.json', buildAis(readGzCsv(join(args.staging, 'ais_lalb.csv.gz')), manifest)]);
   const osrm = JSON.parse(gunzipSync(readFileSync(join(args.staging, 'route_i110.json.gz'))).toString('utf8'));
-  write('la-drive.json', buildDrive(osrm, manifest));
+  outputs.push(['la-drive.json', buildDrive(osrm, manifest)]);
   const places = JSON.parse(gunzipSync(readFileSync(join(args.staging, 'places_us.json.gz'))).toString('utf8'));
-  write('us-places.json', buildPlaces(places, manifest));
+  outputs.push(['us-places.json', buildPlaces(places, manifest)]);
+  mkdirSync(OUT, { recursive: true });
+  for (const [name, data] of outputs) {
+    const text = `${JSON.stringify(data)}\n`;
+    writeFileSync(join(OUT, name), text);
+    console.log(name, (text.length / 1024).toFixed(0), 'KB');
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();

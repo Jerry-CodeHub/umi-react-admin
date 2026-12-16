@@ -237,7 +237,21 @@ export const coSited = (ds: CellDataset, i: number) => {
   return out.sort((a, b) => ds.radio[a] - ds.radio[b] || ds.cell[a] - ds.cell[b]);
 };
 
-const CSV_HEADER = ['plmn', 'operator', 'radio', 'area', 'cell', 'lon', 'lat', 'range_m', 'samples', 'updated'];
+// CC BY-SA：CSV 也逐行带上署名与许可（和 GeoJSON 导出一致），标准 CSV 解析器照常能读
+const CSV_HEADER = [
+  'plmn',
+  'operator',
+  'radio',
+  'area',
+  'cell',
+  'lon',
+  'lat',
+  'range_m',
+  'samples',
+  'updated',
+  'attribution',
+  'license',
+];
 
 const csvCell = (value: string | number) => {
   const text = String(value);
@@ -259,6 +273,8 @@ export const toCsv = (ds: CellDataset, indices: readonly number[]) =>
         ds.range[i],
         ds.samples[i],
         dayToIso(ds.updated[i]),
+        ds.meta.attribution,
+        ds.meta.license,
       ]
         .map(csvCell)
         .join(','),

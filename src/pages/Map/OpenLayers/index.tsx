@@ -494,7 +494,14 @@ export default function OpenLayersWorkbench() {
     (shape: Polygon) => {
       if (!projected) return;
       const [minX, minY, maxX, maxY] = shape.getExtent();
-      const isBox = shape.getCoordinates()[0].length <= 5;
+      // 只有轴对齐矩形能直接用外包框判断（边上的站也算在内）；三角形、四边形、旋转地图上画的框都按真实形状判断
+      const ring = shape.getCoordinates()[0];
+      const isBox =
+        ring.length === 5 &&
+        ring.slice(0, 4).every(([x0, y0], k) => {
+          const [x1, y1] = ring[k + 1];
+          return x0 === x1 || y0 === y1;
+        });
       const indices = filtered.filter((i) => {
         const x = projected.xs[i];
         const y = projected.ys[i];

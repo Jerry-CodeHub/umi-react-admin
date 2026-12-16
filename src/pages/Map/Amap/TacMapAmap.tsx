@@ -50,6 +50,12 @@ export function TacMapAmap({ ds, tacs, selected, hoveredKey, dark, onSelect, onH
           handlers.current.onReady?.();
           if (perfEnabled()) markMapRender('amap', performance.now());
         });
+        // 高德没有逐帧渲染事件：拖动、缩放时每次重绘都会触发 mapmove / zoomchange，用它们记帧，帧率才是真实的交互帧率
+        if (perfEnabled()) {
+          const onFrame = () => markMapRender('amap', performance.now());
+          map.on('mapmove', onFrame);
+          map.on('zoomchange', onFrame);
+        }
         map.on('click', () => handlers.current.onSelect(undefined));
       })
       .catch(

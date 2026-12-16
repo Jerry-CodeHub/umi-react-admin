@@ -60,6 +60,8 @@ export default function Situation() {
     [intl],
   );
   const initial = useMemo(readQuery, []);
+  // 时钟当前秒：底图重试会重建 Viewer，重配时钟时接着这一秒，而不是回到地址栏里的初始时刻
+  const clockSecRef = useRef(initial.sec ?? 0);
   const [ds, setDs] = useState<AisDataset>();
   const [loadError, setLoadError] = useState<string>();
   const [query, setQuery] = useState('');
@@ -120,7 +122,11 @@ export default function Situation() {
     Object.assign(viewer.clock, {
       startTime: start.clone(),
       stopTime: Cesium.JulianDate.addSeconds(start, ds.durationSec, new Cesium.JulianDate()),
-      currentTime: Cesium.JulianDate.addSeconds(start, initial.sec ?? 0, new Cesium.JulianDate()),
+      currentTime: Cesium.JulianDate.addSeconds(
+        start,
+        Math.min(Math.max(0, clockSecRef.current), ds.durationSec),
+        new Cesium.JulianDate(),
+      ),
       clockRange: Cesium.ClockRange.LOOP_STOP,
       clockStep: Cesium.ClockStep.SYSTEM_CLOCK_MULTIPLIER,
     });
@@ -133,6 +139,7 @@ export default function Situation() {
     let lastUi = 0;
     const onTick = (clock: Cesium.Clock) => {
       const now = Cesium.JulianDate.secondsDifference(clock.currentTime, start);
+      clockSecRef.current = now;
       layer.update({ sec: now });
       const wall = performance.now();
       if (wall - lastUi >= UI_TICK_MS) {
@@ -241,6 +248,7 @@ export default function Situation() {
       // 跳到事件前 1 分钟并暂停，让人看清船是怎么动起来或停下来的
       const at = Math.max(0, event.sec - 60);
       viewer.clock.currentTime = Cesium.JulianDate.addSeconds(startRef.current, at, new Cesium.JulianDate());
+      clockSecRef.current = at;
       setPlaying(false);
       if (index !== undefined) {
         setSelected(index);

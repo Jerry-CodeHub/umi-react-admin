@@ -48,6 +48,7 @@ import {
 } from '../Shared/cellData';
 import { CesiumMap } from '../Shared/CesiumMap';
 import { DataBadge, isTypingTarget, MapWorkbench } from '../Shared/MapWorkbench';
+import { useTipPosition } from '../Shared/useTipPosition';
 import { createAreaLayer, type AreaLayer } from './AreaLayer';
 import {
   AreaLeftPanel,
@@ -101,7 +102,10 @@ export default function BoxSelect() {
   const [selectedNode, setSelectedNode] = useState<number>();
   const [hoverCell, setHoverCell] = useState<number>();
   const [hoverNode, setHoverNode] = useState<number>();
-  const [tip, setTip] = useState<{ x: number; y: number; cell?: number; node?: number }>();
+  // 悬停卡片：内容走 React（只在指向的小区 / 基站变了时更新），位置直接改 DOM（Shared/useTipPosition）
+  const [tip, setTip] = useState<{ cell?: number; node?: number }>();
+  const tipPos = useTipPosition();
+  const moveTipTo = tipPos.move;
   const [measurePath, setMeasurePath] = useState<LonLat[]>([]);
   const [tableOpen, setTableOpen] = useState(true);
   const [layer, setLayer] = useState<AreaLayer>();
@@ -281,7 +285,10 @@ export default function BoxSelect() {
           return;
         }
         const hit = layer.pick(pending);
-        setTip(hit ? { x: pending.x, y: pending.y, ...hit } : undefined);
+        moveTipTo(pending.x, pending.y);
+        setTip((prev) =>
+          hit ? (prev && prev.cell === hit.cell && prev.node === hit.node ? prev : { ...hit }) : undefined,
+        );
         setHoverCell(hit?.cell);
         setHoverNode(hit?.node);
         viewer.scene.canvas.style.cursor = hit ? 'pointer' : '';
@@ -397,7 +404,7 @@ export default function BoxSelect() {
         layer.preview(undefined);
       }
     };
-  }, [viewer, layer, tool, commitShape]);
+  }, [viewer, layer, tool, commitShape, moveTipTo]);
 
   const exportRows = (format: 'csv' | 'geojson') => {
     if (!ds || !inside) return;
@@ -536,7 +543,7 @@ export default function BoxSelect() {
             </div>
           )}
           {tip && (
-            <div className="map-wb-tip absolute z-10" style={{ left: tip.x + 14, top: tip.y + 14 }}>
+            <div ref={tipPos.ref} className="map-wb-tip absolute z-10" style={tipPos.style()}>
               {tipContent()}
             </div>
           )}

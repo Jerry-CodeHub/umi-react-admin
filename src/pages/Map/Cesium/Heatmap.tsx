@@ -28,6 +28,7 @@ import {
 } from '../Shared/coverageModel';
 import { rsrpBin } from '../Shared/driveData';
 import { DataBadge, isTypingTarget, MapWorkbench } from '../Shared/MapWorkbench';
+import { useTipPosition } from '../Shared/useTipPosition';
 import { useAreaFormat } from './AreaPanels';
 import { createCoverageLayer, type CoverageLayer, type CoverageMode } from './CoverageLayer';
 import { CoverageLeftPanel, CoverageReadout, nodeLabel } from './CoveragePanels';
@@ -75,7 +76,10 @@ export default function Heatmap() {
   const [result, setResult] = useState<CoverageResult>();
   const [busy, setBusy] = useState(true);
   const [layer, setLayer] = useState<CoverageLayer>();
-  const [tip, setTip] = useState<{ x: number; y: number; text: string }>();
+  // 悬停卡片：读数走 React（只在读数变了时更新），位置直接改 DOM（Shared/useTipPosition）
+  const [tip, setTip] = useState<{ text: string }>();
+  const tipPos = useTipPosition();
+  const moveTipTo = tipPos.move;
   const cache = useRef(new Map<string, CoverageResult>());
 
   useEffect(() => {
@@ -229,9 +233,9 @@ export default function Heatmap() {
               bin: tt(`drive.bin.${BIN_KEYS[rsrpBin(r.grid.best[i])]}`),
               node: nodeLabel(r.radio, r.sites[r.grid.server[i]].node),
             });
-      const { x, y } = pending;
-      // 位置和读数都没变就不触发重绘
-      setTip((prev) => (prev && prev.x === x && prev.y === y && prev.text === text ? prev : { x, y, text }));
+      moveTipTo(pending.x, pending.y);
+      // 读数没变就不触发重渲染
+      setTip((prev) => (prev?.text === text ? prev : { text }));
     };
     handler.setInputAction((movement: Cesium.ScreenSpaceEventHandler.MotionEvent) => {
       pending = movement.endPosition;
@@ -257,7 +261,7 @@ export default function Heatmap() {
       handler.destroy();
       if (!viewer.isDestroyed()) canvas.style.cursor = '';
     };
-  }, [viewer, layer]);
+  }, [viewer, layer, moveTipTo]);
 
   return (
     <DemoPage descriptionId="page.cesium.heatmap.desc" source="src/pages/Map/Cesium/Heatmap.tsx">
@@ -308,7 +312,7 @@ export default function Heatmap() {
             </div>
           )}
           {tip && (
-            <div className="map-wb-tip absolute z-10" style={{ left: tip.x + 14, top: tip.y + 14 }}>
+            <div ref={tipPos.ref} className="map-wb-tip absolute z-10" style={tipPos.style()}>
               {tip.text}
             </div>
           )}

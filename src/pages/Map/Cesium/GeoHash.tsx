@@ -19,6 +19,7 @@ import * as Cesium from 'cesium';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CesiumMap } from '../Shared/CesiumMap';
 import { DataBadge, MapWorkbench } from '../Shared/MapWorkbench';
+import { useTipPosition } from '../Shared/useTipPosition';
 import {
   aggregateByGeohash,
   loadUsDensity,
@@ -108,7 +109,10 @@ export default function GeoHashPage() {
   const [metric, setMetric] = useState<DensityMetric>(initial.metric);
   const [selectedHash, setSelectedHash] = useState(initial.hash);
   const [hovered, setHovered] = useState<number>();
-  const [tip, setTip] = useState<{ index: number; x: number; y: number }>();
+  // 悬停卡片：指向哪一格走 React（只在格子变了时渲染），位置直接改 DOM，鼠标移动不重渲染整页
+  const [tip, setTip] = useState<{ index: number }>();
+  const tipPos = useTipPosition();
+  const moveTipTo = tipPos.move;
   const layerRef = useRef<DensityLayer | undefined>(undefined);
 
   useEffect(() => {
@@ -209,6 +213,7 @@ export default function GeoHashPage() {
     let pending: Cesium.Cartesian2 | undefined;
     let raf = 0;
     let lastPick = 0;
+    const moveTip = ({ x, y }: Cesium.Cartesian2) => moveTipTo(x, y);
     // 柱子是一个合批的 Primitive，只能走 GPU 拾取：每秒最多拾取 12 次（够跟手），其余帧只记位置
     const onFrame = (now: number) => {
       raf = 0;
@@ -220,8 +225,7 @@ export default function GeoHashPage() {
       }
       if (now - lastPick < HOVER_PICK_MS) {
         // 两次拾取之间卡片照样跟着鼠标走
-        const { x, y } = pending;
-        setTip((prev) => (prev && (prev.x !== x || prev.y !== y) ? { ...prev, x, y } : prev));
+        moveTip(pending);
         raf = requestAnimationFrame(onFrame);
         return;
       }
@@ -229,7 +233,8 @@ export default function GeoHashPage() {
       const at = pending;
       const index = layer.pick(at);
       setHovered(index);
-      setTip(index === undefined ? undefined : { index, x: at.x, y: at.y });
+      moveTip(at);
+      setTip((prev) => (prev?.index === index ? prev : index === undefined ? undefined : { index }));
       viewer.scene.canvas.style.cursor = index === undefined ? '' : 'pointer';
     };
     handler.setInputAction((movement: Cesium.ScreenSpaceEventHandler.MotionEvent) => {
@@ -242,7 +247,7 @@ export default function GeoHashPage() {
       layer.destroy();
       layerRef.current = undefined;
     };
-  }, [viewer]);
+  }, [viewer, moveTipTo]);
 
   // 柱子与柱顶城市名
   useEffect(() => {
@@ -390,7 +395,7 @@ export default function GeoHashPage() {
             />
           )}
           {tip && tipCell && (
-            <div className="map-wb-tip absolute z-10" style={{ left: tip.x + 14, top: tip.y + 14 }}>
+            <div ref={tipPos.ref} className="map-wb-tip absolute z-10" style={tipPos.style()}>
               <div className="font-semibold">
                 {names[tip.index]
                   ? names[tip.index]!.near

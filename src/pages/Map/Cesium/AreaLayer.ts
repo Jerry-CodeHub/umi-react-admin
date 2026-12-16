@@ -18,6 +18,9 @@ const NODE_RADIUS = 42;
 /** 小区点的悬停命中半径（像素）：点本身 4–10 像素，再放宽一点好点中 */
 const CELL_HIT_PX = 8;
 const WALL_HEIGHT = 450;
+/** 建小区点时每帧最多花的毫秒数、每批加多少个 */
+const ADD_BUDGET_MS = 12;
+const ADD_CHUNK = 2_000;
 const ACCENT = '#ffd666';
 const OUTLINE = Cesium.Color.fromCssColorString('#0b1220');
 
@@ -45,15 +48,35 @@ export const createAreaLayer = (viewer: Cesium.Viewer, ds: CellDataset, labelFon
 
   const points = scene.primitives.add(new Cesium.PointPrimitiveCollection()) as Cesium.PointPrimitiveCollection;
   const scale = new Cesium.NearFarScalar(1_500, 2.4, 120_000, 0.7);
-  for (let i = 0; i < ds.count; i += 1) {
-    points.add({
-      id: i,
-      position: Cesium.Cartesian3.fromDegrees(ds.lon[i], ds.lat[i], 2),
-      pixelSize: 4,
-      color: brand[ds.op[i]],
-      scaleByDistance: scale,
-    });
-  }
+  /** 每个小区现在该不该亮（在范围内或没有范围）；改范围时只改亮暗变了的点 */
+  const bright = new Uint8Array(ds.count).fill(1);
+  // 两万多个点分几帧加：每帧最多用 ADD_BUDGET_MS，不让一次长任务卡住页面（加的顺序和下标一致）
+  let added = 0;
+  let addRaf = 0;
+  const addSome = () => {
+    addRaf = 0;
+    if (viewer.isDestroyed()) return;
+    const deadline = performance.now() + ADD_BUDGET_MS;
+    const scratch = new Cesium.Cartesian3();
+    while (added < ds.count) {
+      const end = Math.min(ds.count, added + ADD_CHUNK);
+      for (let i = added; i < end; i += 1) {
+        const op = ds.op[i];
+        points.add({
+          id: i,
+          position: Cesium.Cartesian3.fromDegrees(ds.lon[i], ds.lat[i], 2, undefined, scratch),
+          pixelSize: 4,
+          color: bright[i] ? brand[op] : dim[op],
+          scaleByDistance: scale,
+        });
+      }
+      added = end;
+      if (performance.now() > deadline) break;
+    }
+    requestFrame(viewer);
+    if (added < ds.count) addRaf = requestAnimationFrame(addSome);
+  };
+  addSome();
 
   // 高亮用单独的一个点：不改两万多个点里的那一个，撤销时也不用记旧值
   const focus = scene.primitives.add(new Cesium.PointPrimitiveCollection()) as Cesium.PointPrimitiveCollection;
@@ -70,8 +93,43 @@ export const createAreaLayer = (viewer: Cesium.Viewer, ds: CellDataset, labelFon
   viewer.dataSources.add(entities);
   const previewEntities = new Cesium.CustomDataSource('area-preview');
   viewer.dataSources.add(previewEntities);
+  // 画图预览（橡皮筋）跟着鼠标每帧变：建一次三个实体，坐标走 CallbackProperty，
+  // 鼠标移动只换坐标、按需出一帧，不再每帧删掉重建实体（重建要进 Worker 重新三角化，又慢又拖影）
+  const accentColor = Cesium.Color.fromCssColorString(ACCENT);
+  let previewHierarchy: Cesium.PolygonHierarchy | undefined;
+  let previewOutline: Cesium.Cartesian3[] | undefined;
+  let previewPath: Cesium.Cartesian3[] | undefined;
+  const previewFill = previewEntities.entities.add({
+    show: false,
+    polygon: {
+      hierarchy: new Cesium.CallbackProperty(() => previewHierarchy, false),
+      material: accentColor.withAlpha(0.12),
+      height: 0,
+    },
+  });
+  const previewEdge = previewEntities.entities.add({
+    show: false,
+    polyline: {
+      positions: new Cesium.CallbackProperty(() => previewOutline, false),
+      width: 2.5,
+      material: accentColor,
+    },
+  });
+  const previewLine = previewEntities.entities.add({
+    show: false,
+    polyline: {
+      positions: new Cesium.CallbackProperty(() => previewPath, false),
+      width: 2,
+      material: new Cesium.PolylineDashMaterialProperty({ color: accentColor }),
+    },
+  });
 
   let nodePrimitive: Cesium.Primitive | undefined;
+  /** 等新柱子合好再撤下的旧柱子 */
+  const retiring: Cesium.Primitive[] = [];
+  const retireOld = () => {
+    retiring.splice(0).forEach((p) => scene.primitives.remove(p));
+  };
   let nodes: NodeColumn[] = [];
   let litNode: number | undefined;
 
@@ -161,20 +219,30 @@ export const createAreaLayer = (viewer: Cesium.Viewer, ds: CellDataset, labelFon
   return {
     setShape(shape, inside) {
       entities.entities.removeAll();
-      for (let i = 0; i < points.length; i += 1) {
-        const p = points.get(i);
+      const next = new Uint8Array(ds.count);
+      if (!inside) next.fill(1);
+      else
+        inside.forEach((i) => {
+          next[i] = 1;
+        });
+      // 只改亮暗变了的点（还没加进来的点，加的时候按 bright 上色）
+      for (let i = 0; i < added; i += 1) {
+        if (next[i] === bright[i]) continue;
         const op = ds.op[i];
-        p.color = !inside || inside.has(i) ? brand[op] : dim[op];
+        points.get(i).color = next[i] ? brand[op] : dim[op];
       }
+      bright.set(next);
       if (shape) drawShape(entities, shape, false);
       requestFrame(viewer);
     },
     setNodes(next) {
-      if (nodePrimitive) scene.primitives.remove(nodePrimitive);
+      // 旧柱子先留在画面上，新柱子合好那一帧再撤，换范围时柱子不闪没
+      if (nodePrimitive) retiring.push(nodePrimitive);
       nodePrimitive = undefined;
       nodes = next;
       litNode = undefined;
       if (next.length === 0) {
+        retireOld();
         requestFrame(viewer);
         return;
       }
@@ -216,7 +284,9 @@ export const createAreaLayer = (viewer: Cesium.Viewer, ds: CellDataset, labelFon
           return;
         }
         remove();
+        retireOld();
         applyNode();
+        requestFrame(viewer);
       });
       requestFrame(viewer);
     },
@@ -231,16 +301,19 @@ export const createAreaLayer = (viewer: Cesium.Viewer, ds: CellDataset, labelFon
       requestFrame(viewer);
     },
     preview(shape, path) {
-      previewEntities.entities.removeAll();
-      if (shape) drawShape(previewEntities, shape, true);
-      if (path && path.length >= 2)
-        previewEntities.entities.add({
-          polyline: {
-            positions: lonLatsToCartesians(path, 3),
-            width: 2,
-            material: new Cesium.PolylineDashMaterialProperty({ color: Cesium.Color.fromCssColorString(ACCENT) }),
-          },
-        });
+      if (shape) {
+        const ring = shapeRing(shape);
+        previewHierarchy = new Cesium.PolygonHierarchy(lonLatsToCartesians(ring));
+        previewOutline = lonLatsToCartesians([...ring, ring[0]], 3);
+      } else {
+        previewHierarchy = undefined;
+        previewOutline = undefined;
+      }
+      previewPath = path && path.length >= 2 ? lonLatsToCartesians(path, 3) : undefined;
+      // show 只在变化时改：改 show 会触发实体集合的变化事件
+      if (previewFill.show !== !!shape) previewFill.show = !!shape;
+      if (previewEdge.show !== !!shape) previewEdge.show = !!shape;
+      if (previewLine.show !== !!previewPath) previewLine.show = !!previewPath;
       requestFrame(viewer);
     },
     measure(path, labels, total) {
@@ -334,10 +407,12 @@ export const createAreaLayer = (viewer: Cesium.Viewer, ds: CellDataset, labelFon
       return [Cesium.Math.toDegrees(c.longitude), Cesium.Math.toDegrees(c.latitude)];
     },
     destroy() {
+      cancelAnimationFrame(addRaf);
       if (viewer.isDestroyed()) return;
       scene.primitives.remove(points);
       scene.primitives.remove(focus);
       if (nodePrimitive) scene.primitives.remove(nodePrimitive);
+      retireOld();
       viewer.dataSources.remove(entities, true);
       viewer.dataSources.remove(previewEntities, true);
       viewer.dataSources.remove(measureLayer, true);

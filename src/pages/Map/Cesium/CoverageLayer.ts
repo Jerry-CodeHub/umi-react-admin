@@ -95,25 +95,63 @@ export interface CoverageLayer {
 
 export const createCoverageLayer = (viewer: Cesium.Viewer, labelFont: string): CoverageLayer => {
   const { scene } = viewer;
-  const layer = new Cesium.CustomDataSource('coverage');
-  viewer.dataSources.add(layer);
-  const probeLayer = new Cesium.CustomDataSource('coverage-probe');
-  viewer.dataSources.add(probeLayer);
   const sites = scene.primitives.add(new Cesium.PointPrimitiveCollection()) as Cesium.PointPrimitiveCollection;
+  // 读数线、标签和落点直接用 Primitive 集合：点一下当帧就画出来，不像实体那样要等 Worker 重新合批
+  const probeLines = scene.primitives.add(new Cesium.PolylineCollection()) as Cesium.PolylineCollection;
+  const probeLabels = scene.primitives.add(new Cesium.LabelCollection()) as Cesium.LabelCollection;
+  const probePoints = scene.primitives.add(new Cesium.PointPrimitiveCollection()) as Cesium.PointPrimitiveCollection;
   let current: CoverageResult | undefined;
   const outline = Cesium.Color.fromCssColorString('#0b1220');
 
+  // 预测栅格：一块贴地矩形，图片做材质。几何只建一次（盆地范围固定），换运营商 / 制式 / 着色只换贴图，
+  // 不用像实体那样整块重建、重新合批（和 ImageMaterialProperty + transparent 的实体画出来一样）
+  let raster: Cesium.Primitive | undefined;
+  let rasterBounds = '';
+  const rasterMaterial = Cesium.Material.fromType('Image', {
+    image: Cesium.Material.DefaultImageId,
+    repeat: new Cesium.Cartesian2(1, 1),
+    // ImageMaterialProperty 的 transparent: true 就是把颜色 alpha 压到 0.99，材质按半透明画
+    color: new Cesium.Color(1, 1, 1, 0.99),
+  });
+  /** 画好的图按 结果 + 着色 缓存（只留当前结果的几种着色），来回切着色不重画 */
+  let paintedFor: CoverageResult | undefined;
+  const painted = new Map<CoverageMode, HTMLCanvasElement>();
+
   return {
     set(result, mode) {
-      layer.entities.removeAll();
       const { west, south, east, north } = result.grid;
-      layer.entities.add({
-        rectangle: {
-          coordinates: Cesium.Rectangle.fromDegrees(west, south, east, north),
-          material: new Cesium.ImageMaterialProperty({ image: paintCoverage(result, mode), transparent: true }),
-          height: 0,
-        },
-      });
+      const bounds = `${west},${south},${east},${north}`;
+      if (!raster || rasterBounds !== bounds) {
+        if (raster) scene.primitives.remove(raster);
+        rasterBounds = bounds;
+        raster = scene.primitives.add(
+          new Cesium.Primitive({
+            geometryInstances: new Cesium.GeometryInstance({
+              geometry: new Cesium.RectangleGeometry({
+                rectangle: Cesium.Rectangle.fromDegrees(west, south, east, north),
+                height: 0,
+                vertexFormat: Cesium.MaterialAppearance.MaterialSupport.TEXTURED.vertexFormat,
+              }),
+            }),
+            appearance: new Cesium.MaterialAppearance({
+              material: rasterMaterial,
+              translucent: true,
+              closed: false,
+            }),
+            asynchronous: true,
+          }),
+        ) as Cesium.Primitive;
+      }
+      if (paintedFor !== result) {
+        paintedFor = result;
+        painted.clear();
+      }
+      let image = painted.get(mode);
+      if (!image) {
+        image = paintCoverage(result, mode);
+        painted.set(mode, image);
+      }
+      rasterMaterial.uniforms.image = image;
       if (current !== result) {
         current = result;
         sites.removeAll();
@@ -133,7 +171,9 @@ export const createCoverageLayer = (viewer: Cesium.Viewer, labelFont: string): C
       requestFrame(viewer);
     },
     probe(reading, labels) {
-      probeLayer.entities.removeAll();
+      probeLines.removeAll();
+      probeLabels.removeAll();
+      probePoints.removeAll();
       if (reading && current) {
         const at = Cesium.Cartesian3.fromDegrees(reading.lon, reading.lat, 2);
         reading.servers.forEach((s, k) => {
@@ -141,38 +181,36 @@ export const createCoverageLayer = (viewer: Cesium.Viewer, labelFont: string): C
           const color = Cesium.Color.fromCssColorString(RANK_COLORS[k] ?? RANK_COLORS[2]);
           const base = Cesium.Cartesian3.fromDegrees(site.lon, site.lat, 0);
           const top = Cesium.Cartesian3.fromDegrees(site.lon, site.lat, MAST_M);
-          probeLayer.entities.add({ polyline: { positions: [base, top], width: 3, material: color } });
-          probeLayer.entities.add({
-            polyline: {
-              positions: [top, at],
-              width: k === 0 ? 3 : 2,
-              material: new Cesium.PolylineGlowMaterialProperty({ color, glowPower: 0.18 }),
-            },
+          probeLines.add({
+            positions: [base, top],
+            width: 3,
+            material: Cesium.Material.fromType('Color', { color }),
           });
-          probeLayer.entities.add({
+          probeLines.add({
+            positions: [top, at],
+            width: k === 0 ? 3 : 2,
+            material: Cesium.Material.fromType('PolylineGlow', { color, glowPower: 0.18 }),
+          });
+          probeLabels.add({
             position: top,
-            label: {
-              text: labels[k] ?? '',
-              font: labelFont,
-              fillColor: color,
-              outlineColor: outline,
-              outlineWidth: 3,
-              style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-              verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-              pixelOffset: new Cesium.Cartesian2(0, -6 - 16 * k),
-              disableDepthTestDistance: Number.POSITIVE_INFINITY,
-            },
+            text: labels[k] ?? '',
+            font: labelFont,
+            fillColor: color,
+            outlineColor: outline,
+            outlineWidth: 3,
+            style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+            verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+            pixelOffset: new Cesium.Cartesian2(0, -6 - 16 * k),
+            disableDepthTestDistance: Number.POSITIVE_INFINITY,
           });
         });
-        probeLayer.entities.add({
+        probePoints.add({
           position: at,
-          point: {
-            pixelSize: 12,
-            color: Cesium.Color.WHITE,
-            outlineColor: Cesium.Color.fromCssColorString(RANK_COLORS[0]),
-            outlineWidth: 3,
-            disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          },
+          pixelSize: 12,
+          color: Cesium.Color.WHITE,
+          outlineColor: Cesium.Color.fromCssColorString(RANK_COLORS[0]),
+          outlineWidth: 3,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
         });
       }
       requestFrame(viewer);
@@ -186,9 +224,11 @@ export const createCoverageLayer = (viewer: Cesium.Viewer, labelFont: string): C
     },
     destroy() {
       if (viewer.isDestroyed()) return;
-      viewer.dataSources.remove(layer, true);
-      viewer.dataSources.remove(probeLayer, true);
+      if (raster) scene.primitives.remove(raster);
       scene.primitives.remove(sites);
+      scene.primitives.remove(probeLines);
+      scene.primitives.remove(probeLabels);
+      scene.primitives.remove(probePoints);
       requestFrame(viewer);
     },
   };

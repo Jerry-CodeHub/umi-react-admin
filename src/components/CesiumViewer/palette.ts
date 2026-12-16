@@ -1,38 +1,4 @@
-/**
- * 六个 Cesium 场景共用的「态势色板」：一次定义、处处引用，
- * 替代此前每页各配各色的散乱状态。取值锚定 antd 语义色（暗色底图上校验过对比度），
- * 军标 affiliation 色遵循 MIL-STD-2525 惯例（友蓝 / 中绿 / 不明黄 / 嫌疑橙 / 敌红）。
- */
-
-/** 目标归属（与 milsymbol 的 affiliation 对应） */
-export type Affiliation = 'friend' | 'neutral' | 'unknown' | 'suspect' | 'hostile';
-
-export const AFFILIATION_CSS: Record<Affiliation, string> = {
-  friend: '#1677ff',
-  neutral: '#52c41a',
-  unknown: '#faad14',
-  suspect: '#fa8c16',
-  hostile: '#ff4d4f',
-};
-
-/** 能力包络（Direction 页三种能力，沿用既有语义色） */
-export const CAPABILITY_CSS = {
-  intercept: '#ff4d4f',
-  location: '#1677ff',
-  demodulation: '#52c41a',
-} as const;
-
-/** 覆盖质量三档（Trajectory / GeoHash 共用） */
-export const QUALITY_CSS = { good: '#52c41a', fair: '#fadb14', poor: '#f5222d' } as const;
-
-/** 场景强调色：走廊/航线/选中高亮等「能量」元素 */
-export const ACCENT_CSS = {
-  corridor: '#36cfc9',
-  route: '#fadb14',
-  selection: '#faad14',
-  zone: '#1e90ff',
-  alert: '#ff4d4f',
-} as const;
+/** Cesium 场景共用的连续量色带（密度 / 场强），取值在暗色底图上校验过对比度。 */
 
 /** 数值色带（turbo 截断版）：密度/场强这类连续量的统一映射，避免五档色块的断裂感 */
 export const RAMP_CSS = [

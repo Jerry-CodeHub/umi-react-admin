@@ -1,17 +1,15 @@
 /**
- * 地图演示数据管线：把公开、可再分发的地理数据加工成仓库里的三份生成文件。
+ * 地图演示数据管线：把公开、可再分发的地理数据加工成仓库里的设备站址生成文件。
  *
  * 数据源（下载后用参数传入路径，本脚本不联网）：
  * - GeoNames cities1000（CC BY 4.0，https://www.geonames.org/）
  *     npm 包 cities-with-1000@1.0.4 内的 cities1000.txt；npm 包 cities.json@1.1.67 内的 cities.json
  * - Natural Earth 1:10m（公有领域，https://www.naturalearthdata.com/）
- *     ne_10m_urban_areas / ne_10m_admin_0_countries / ne_10m_rivers_lake_centerlines
+ *     ne_10m_urban_areas / ne_10m_admin_0_countries
  *     取自 https://github.com/nvkelso/natural-earth-vector 的 geojson 目录
  *
  * 产物（确定性：同输入同输出，无当前时间、无 Math.random）：
  * - src/demo/deviceSites.ts                    34 座城市各 24 个真实站址（建成区网格 + 周边真实城镇）
- * - src/pages/Map/Cesium/urbanStations.ts      全国建成区站网（Natural Earth 城区多边形内 5km 网格）
- * - src/pages/Map/Cesium/yangtzeReach.ts       长江安庆—铜陵段中心线（Natural Earth 河流中心线）
  *
  * 用法：
  *   node scripts/build-map-data.mjs \
@@ -185,38 +183,6 @@ for (const { code, centre } of cities) {
   deviceSites[code] = picked.map(([lng, lat]) => [round(lng, 4), round(lat, 4)]);
 }
 
-/* ------------------------------ 2. 全国建成区站网 ------------------------------ */
-
-const URBAN_SPACING_KM = 5;
-const urbanStations = [];
-urban.forEach((poly, i) => {
-  const rand = rngOf(`urban:${i}`);
-  const points = gridIn(poly, URBAN_SPACING_KM, rand);
-  if (points.length === 0) {
-    // 小于一个网格的城区：在外包框里找一个落在多边形内的点，保证每片建成区至少一站
-    for (let k = 0; k < 60 && points.length === 0; k++) {
-      const p = [
-        poly.bbox[0] + rand() * (poly.bbox[2] - poly.bbox[0]),
-        poly.bbox[1] + rand() * (poly.bbox[3] - poly.bbox[1]),
-      ];
-      if (inPolygon(p, poly)) points.push(p);
-    }
-  }
-  points.forEach(([lng, lat]) => urbanStations.push(round(lng, 3), round(lat, 3)));
-});
-
-/* ------------------------------ 3. 长江安庆—铜陵段 ------------------------------ */
-
-const REACH_BBOX = [116.95, 30.4, 117.95, 31.0];
-const yangtze = ne('rivers_lake_centerlines').features.find((f) => f.properties.name === 'Yangtze').geometry;
-const lines = (yangtze.type === 'MultiLineString' ? yangtze.coordinates : [yangtze.coordinates]).map((line) =>
-  line.filter(([x, y]) => x >= REACH_BBOX[0] && x <= REACH_BBOX[2] && y >= REACH_BBOX[1] && y <= REACH_BBOX[3]),
-);
-const reach = lines.sort((a, b) => b.length - a.length)[0];
-// 统一成顺流方向（自西南向东北：经度递增）
-if (reach[0][0] > reach[reach.length - 1][0]) reach.reverse();
-if (reach.length < 20) throw new Error(`Yangtze reach too short: ${reach.length}`);
-
 /* ------------------------------ 写文件 ------------------------------ */
 
 const HEADER = (what) => `/**
@@ -224,12 +190,6 @@ const HEADER = (what) => `/**
  * 数据来源：GeoNames（CC BY 4.0）、Natural Earth（公有领域）。署名见 THIRD-PARTY-NOTICES。
  */
 `;
-const wrap = (numbers, perLine) => {
-  const lines = [];
-  for (let i = 0; i < numbers.length; i += perLine) lines.push(`  ${numbers.slice(i, i + perLine).join(', ')},`);
-  return lines.join('\n');
-};
-
 writeFileSync(
   join(ROOT, 'src/demo/deviceSites.ts'),
   `${HEADER('\n * 每城 24 个候选站址：40km 内 Natural Earth 建成区（2km 网格）与 60km 内 GeoNames 真实城镇，\n * 近城区权重高，站间距 ≥ 3.5km，全部落在中国大陆国界内。generateDevices 按序号取用。')}
@@ -241,24 +201,4 @@ ${Object.entries(deviceSites)
 `,
 );
 
-writeFileSync(
-  join(ROOT, 'src/pages/Map/Cesium/urbanStations.ts'),
-  `${HEADER(`\n * 全国建成区站网：Natural Earth 城区多边形（中国大陆 ${urban.length} 片）内按 ${URBAN_SPACING_KM}km 网格布站，\n * 每片至少一站，共 ${urbanStations.length / 2} 站。扁平数组 [lng, lat, lng, lat, ...]，三位小数（约 100m）。`)}
-export const URBAN_STATIONS: readonly number[] = [
-${wrap(urbanStations, 12)}
-];
-`,
-);
-
-writeFileSync(
-  join(ROOT, 'src/pages/Map/Cesium/yangtzeReach.ts'),
-  `${HEADER('\n * 长江安庆—铜陵段河道中心线（顺流方向，经纬度五位小数），巡检航线沿此线往返。')}
-export const YANGTZE_REACH: readonly (readonly [lng: number, lat: number])[] = [
-${reach.map(([lng, lat]) => `  [${round(lng, 5)}, ${round(lat, 5)}],`).join('\n')}
-];
-`,
-);
-
-console.log(
-  `device sites: ${cities.length} cities x ${SITES_PER_CITY}; urban stations: ${urbanStations.length / 2} in ${urban.length} areas; Yangtze reach: ${reach.length} vertices; towns: ${chinaTowns.length}`,
-);
+console.log(`device sites: ${cities.length} cities x ${SITES_PER_CITY}; towns: ${chinaTowns.length}`);

@@ -12,7 +12,7 @@ import { nightLightsAlpha } from './nightLights';
 import { renderPixelRatio } from './renderBudget';
 import { observeTileFailures } from './tileFailures';
 
-/* mgrs 互操作加固：ESM 入口是命名导出，UMD 构建挂在 default 上（与 milsymbol 同类坑，解法同 symbols.ts）。
+/* mgrs 互操作加固：ESM 入口是命名导出，UMD 构建挂在 default 上。
    不能写 `import { default as … } from 'mgrs'`：webpack 取的 ESM 入口没有 default 导出，生产构建直接报错 */
 const mgrsForward = (position: [number, number], precision: number): string => {
   const ns = mgrsModule as unknown as Record<string, unknown>;

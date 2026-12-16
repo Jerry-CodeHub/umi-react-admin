@@ -5,7 +5,10 @@
  * - 这家运营商这种制式在路线附近的基站画成小点，当过服务站的稍大，当前服务站加白圈并标出基站号；
  * - 每次切换在路线上打一个白点。
  * 全部用 Primitive 集合，不建 Entity；回放时每帧只挪车、连线和服务站高亮。
+ * 路线各段按颜色排序后加入折线集合：同色相邻的段合成一次绘制（几百次 draw call → 最多 6 次）；
+ * 悬停拾取先用经纬度网格筛出光标附近的样本，再算这几个的屏幕坐标，不再每次投影整条路线。
  */
+import { buildLonLatIndex, is3d, metersPerPixel, type LonLatIndex } from '@/components/CesiumViewer/screenPick';
 import * as Cesium from 'cesium';
 import { OPERATOR_COLOR } from '../Shared/cellData';
 import { positionAt, RSRP_BINS, rsrpBin, type DriveAnalysis, type DriveRoute } from '../Shared/driveData';
@@ -41,6 +44,8 @@ const CAR = () =>
   });
 
 const at = (lon: number, lat: number, h = ROUTE_HEIGHT_M) => Cesium.Cartesian3.fromDegrees(lon, lat, h);
+/** 悬停时离路线多少像素以内算命中 */
+const PICK_PX = 14;
 
 export interface DriveLayer {
   setAnalysis: (a: DriveAnalysis) => void;
@@ -107,29 +112,40 @@ export const createDriveLayer = (viewer: Cesium.Viewer, route: DriveRoute, label
 
   let analysis: DriveAnalysis | undefined;
   let samplePositions: Cesium.Cartesian3[] = [];
+  let sampleIndex: LonLatIndex | undefined;
+  let everyOther: number[] = [];
   let siteMarks: Cesium.PointPrimitive[] = [];
   let lastServing = -2;
+  let lastSec = Number.NaN;
 
   const setAnalysis = (a: DriveAnalysis) => {
     analysis = a;
     lines.removeAll();
     siteMarks.forEach((p) => points.remove(p));
     samplePositions = Array.from(a.lon, (lon, k) => at(lon, a.lat[k]));
+    sampleIndex = buildLonLatIndex(a.lon, a.lat);
+    everyOther = Array.from({ length: Math.ceil(samplePositions.length / 2) }, (_, i) => i * 2);
 
     // 同一档颜色连成一段，段与段共用交界点，路线不断开
     const colorKey = (k: number) => (a.gap[k] ? -1 : rsrpBin(a.rsrp[k]));
+    const segments: { key: number; from: number; to: number }[] = [];
     let start = 0;
     for (let k = 1; k <= samplePositions.length; k += 1) {
       if (k < samplePositions.length && colorKey(k) === colorKey(start)) continue;
-      const key = colorKey(start);
-      const css = key < 0 ? GAP_COLOR : RSRP_BINS[key].color;
-      lines.add({
-        positions: samplePositions.slice(start, Math.min(k + 1, samplePositions.length)),
-        width: 6,
-        material: Cesium.Material.fromType('Color', { color: Cesium.Color.fromCssColorString(css) }),
-      });
+      segments.push({ key: colorKey(start), from: start, to: Math.min(k + 1, samplePositions.length) });
       start = k;
     }
+    // 按颜色排好再加：折线集合只合并「材质相同且相邻」的折线，同色排在一起才能一次画完
+    segments
+      .sort((x, y) => x.key - y.key || x.from - y.from)
+      .forEach(({ key, from, to }) => {
+        const css = key < 0 ? GAP_COLOR : RSRP_BINS[key].color;
+        lines.add({
+          positions: samplePositions.slice(from, to),
+          width: 6,
+          material: Cesium.Material.fromType('Color', { color: Cesium.Color.fromCssColorString(css) }),
+        });
+      });
 
     const brand = Cesium.Color.fromCssColorString(OPERATOR_COLOR[a.operator]);
     const used = new Set(a.usedSites);
@@ -155,14 +171,26 @@ export const createDriveLayer = (viewer: Cesium.Viewer, route: DriveRoute, label
       );
     });
     lastServing = -2;
+    lastSec = Number.NaN;
     scene.requestRender();
   };
 
   let carPos: Cesium.Cartesian3 | undefined;
+  /** 服务站天线顶（连线终点），换服务站时才重算 */
+  let servingTop: Cesium.Cartesian3 | undefined;
 
   const update = (sec: number) => {
+    // 暂停时时钟每帧照样派发 onTick：时刻没变就什么都不改
+    if (sec === lastSec) return;
+    lastSec = sec;
     const p = positionAt(route, sec);
-    carPos = at(p.lon, p.lat, ROUTE_HEIGHT_M + 2);
+    carPos = Cesium.Cartesian3.fromDegrees(
+      p.lon,
+      p.lat,
+      ROUTE_HEIGHT_M + 2,
+      undefined,
+      carPos ?? new Cesium.Cartesian3(),
+    );
     car.position = carPos;
     car.rotation = -Cesium.Math.toRadians(p.heading);
     if (!analysis) return;
@@ -173,21 +201,25 @@ export const createDriveLayer = (viewer: Cesium.Viewer, route: DriveRoute, label
     servingMark.show = !!site;
     servingLabel.show = !!site;
     if (!site) return;
-    const top = at(site.lon, site.lat, ANTENNA_HEIGHT_M);
-    linkLine.positions = [carPos, top];
-    if (s !== lastServing) {
+    if (s !== lastServing || !servingTop) {
       lastServing = s;
+      servingTop = at(site.lon, site.lat, ANTENNA_HEIGHT_M);
       servingMark.position = at(site.lon, site.lat, 0);
       servingLabel.position = at(site.lon, site.lat, 0);
       servingLabel.text = `#${analysis.sites[s].node}`;
     }
+    // 折线保存的是顶点数组的引用：每次给新数组、顶点拷贝一份，点数不变时集合只改这条线的顶点
+    linkLine.positions = [Cesium.Cartesian3.clone(carPos), servingTop];
   };
 
   const scratch = new Cesium.Cartesian2();
-  const pickSample = (windowPos: Cesium.Cartesian2) => {
+  const scratchGround = new Cesium.Cartesian3();
+  const scratchCarto = new Cesium.Cartographic();
+  const nearestOf = (windowPos: Cesium.Cartesian2, candidates: ArrayLike<number>) => {
     let best: number | undefined;
-    let bestD = 14 * 14;
-    for (let k = 0; k < samplePositions.length; k += 2) {
+    let bestD = PICK_PX * PICK_PX;
+    for (let c = 0; c < candidates.length; c += 1) {
+      const k = candidates[c];
       const screen = Cesium.SceneTransforms.worldToWindowCoordinates(scene, samplePositions[k], scratch);
       if (!screen) continue;
       const d = (screen.x - windowPos.x) ** 2 + (screen.y - windowPos.y) ** 2;
@@ -197,6 +229,20 @@ export const createDriveLayer = (viewer: Cesium.Viewer, route: DriveRoute, label
       }
     }
     return best;
+  };
+  const pickSample = (windowPos: Cesium.Cartesian2) => {
+    if (!samplePositions.length) return undefined;
+    // 二维、哥伦布视图下退回逐点投影（隔一个点取一个）
+    if (!is3d(viewer) || !sampleIndex) return nearestOf(windowPos, everyOther);
+    // 光标处的地面点 → 经纬度网格里取附近的样本；斜视时屏幕纵向一个像素对应的地面更长，半径放宽 3 倍
+    const ground = viewer.camera.pickEllipsoid(windowPos, scene.globe.ellipsoid, scratchGround);
+    if (!ground) return undefined;
+    const carto = Cesium.Cartographic.fromCartesian(ground, scene.globe.ellipsoid, scratchCarto);
+    if (!carto) return undefined;
+    const lat = Cesium.Math.toDegrees(carto.latitude);
+    const radiusM = (PICK_PX + 4) * metersPerPixel(viewer, ground) * 3;
+    const radiusDeg = radiusM / (111_320 * Math.max(0.2, Math.cos(carto.latitude)));
+    return nearestOf(windowPos, sampleIndex.near(Cesium.Math.toDegrees(carto.longitude), lat, radiusDeg));
   };
 
   return {

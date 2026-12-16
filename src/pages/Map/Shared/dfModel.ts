@@ -66,6 +66,30 @@ const gauss = (seed: string) => {
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 };
 
+/**
+ * 每条报告每个站的测量噪声（标准正态）按船缓存：噪声只取决于 MMSI、报告下标和站，和 σ、时刻无关。
+ * 测向页每 250ms 给全港 300 艘船各测三站，原来每次都要拼种子字符串、哈希两遍
+ */
+const noiseCache = new WeakMap<Vessel, Map<string, Float64Array>>();
+const noiseAt = (vessel: Vessel, report: number, stationKey: string) => {
+  let byStation = noiseCache.get(vessel);
+  if (!byStation) {
+    byStation = new Map();
+    noiseCache.set(vessel, byStation);
+  }
+  let values = byStation.get(stationKey);
+  if (!values) {
+    values = new Float64Array(vessel.t.length).fill(Number.NaN);
+    byStation.set(stationKey, values);
+  }
+  let g = values[report];
+  if (Number.isNaN(g)) {
+    g = gauss(`${vessel.mmsi}:${report}:${stationKey}`);
+    values[report] = g;
+  }
+  return g;
+};
+
 export interface DfBearing {
   station: number;
   /** 测得的方位（含误差） */
@@ -221,7 +245,7 @@ export const readDf = (
     const rangeKm = haversineKm(st.lon, st.lat, s.lon, s.lat);
     if (rangeKm > horizonKm(st.heightM) || rangeKm < 0.3) return;
     const truth = bearingDeg(st.lon, st.lat, s.lon, s.lat);
-    const noise = gauss(`${vessel.mmsi}:${report}:${st.key}`) * sigmaDeg;
+    const noise = noiseAt(vessel, report, st.key) * sigmaDeg;
     bearings.push({
       station: k,
       measured: (truth + noise + 360) % 360,

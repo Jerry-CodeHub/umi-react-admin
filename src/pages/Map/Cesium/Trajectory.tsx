@@ -5,6 +5,9 @@
  * 版式参考 TEMS、Nemo 一类路测分析软件：地图上路线按 RSRP 分档上色、车与服务基站拉连线，
  * 底部是信号随里程的剖面，左栏是整条路的指标和切换列表，右栏是此刻这一秒的读数。
  * 地图、剖面图、切换列表、时间轴互相联动；地址栏记 ?op=运营商&r=制式，带 ?t=秒 从那一刻开始。
+ *
+ * 回放时刻和悬停读数放在值仓库里（replayKit）：右栏读数、剖面图竖线、切换列表高亮、悬停卡片各自订阅，
+ * 整页（左栏指标、整张剖面图）不再按 5Hz 跟着时钟重渲染，鼠标在路线上移动也只重画悬停卡片。
  */
 import { SCENE_THEME, useCesiumViewer } from '@/components/CesiumViewer';
 import { isNavigating } from '@/components/CesiumViewer/navigation';
@@ -14,10 +17,17 @@ import { AimOutlined, CarOutlined } from '@ant-design/icons';
 import { useIntl } from '@umijs/max';
 import { Alert, Button, ConfigProvider, Tooltip } from 'antd';
 import * as Cesium from 'cesium';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadCells, type CellDataset } from '../Shared/cellData';
 import { CesiumMap } from '../Shared/CesiumMap';
-import { analyzeDrive, fmtDriveTime, loadDrive, type DriveRoute } from '../Shared/driveData';
+import {
+  analyzeDrive,
+  fmtDriveTime,
+  loadDrive,
+  positionAt,
+  type DriveAnalysis,
+  type DriveRoute,
+} from '../Shared/driveData';
 import { DataBadge, MapWorkbench } from '../Shared/MapWorkbench';
 import { createDriveLayer, type DriveLayer } from './DriveLayer';
 import {
@@ -28,6 +38,7 @@ import {
   type DriveOperator,
   type DriveRadio,
 } from './DrivePanels';
+import { flyThenTrack, useStoreValue, useValueStore, type ValueStore } from './replayKit';
 
 const SPEEDS = [5, 10, 30, 60];
 /** 全程俯瞰：从港口南边往北看，整条 I-110 走廊在画面里 */
@@ -36,6 +47,31 @@ const ENTRY = { heading: Cesium.Math.toRadians(4), pitch: Cesium.Math.toRadians(
 /** 回放时钟的起点只用来计时，界面只显示车程 */
 const CLOCK_START = Cesium.JulianDate.fromIso8601('2026-01-01T00:00:00Z');
 const UI_TICK_MS = 200;
+
+type Tip = { k: number; x: number; y: number };
+
+/** 路线悬停卡片：鼠标每动一下只重渲染这一小块 */
+const HoverTip = memo(function HoverTip({
+  tipStore,
+  analysis,
+}: {
+  tipStore: ValueStore<Tip | undefined>;
+  analysis?: DriveAnalysis;
+}) {
+  const intl = useIntl();
+  const tip = useStoreValue(tipStore);
+  if (!tip || !analysis) return null;
+  const t = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
+  return (
+    <div className="map-wb-tip absolute z-10" style={{ left: tip.x + 14, top: tip.y + 14 }}>
+      {t('drive.chart.tip', {
+        time: fmtDriveTime(tip.k),
+        km: (Math.round(analysis.km[tip.k] * 10) / 10).toLocaleString(intl.locale),
+        rsrp: analysis.gap[tip.k] ? t('drive.gap') : t('drive.dbm', { v: Math.round(analysis.rsrp[tip.k]) }),
+      })}
+    </div>
+  );
+});
 
 const readQuery = () => {
   const p = new URLSearchParams(window.location.search);
@@ -62,12 +98,13 @@ export default function Trajectory() {
   const [loadError, setLoadError] = useState<string>();
   const [operator, setOperator] = useState<DriveOperator>(initial.operator);
   const [radio, setRadio] = useState<DriveRadio>(initial.radio);
-  const [sec, setSec] = useState(initial.sec);
+  // 回放时刻（React 侧 5Hz）与悬停读数：放仓库里，只有订阅的小部件重渲染
+  const secStore = useValueStore(initial.sec);
+  const tipStore = useValueStore<Tip | undefined>(undefined);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(30);
   const [following, setFollowing] = useState(false);
   const [chartOpen, setChartOpen] = useState(true);
-  const [tip, setTip] = useState<{ k: number; x: number; y: number }>();
   const layerRef = useRef<DriveLayer | undefined>(undefined);
 
   useEffect(() => {
@@ -92,10 +129,10 @@ export default function Trajectory() {
       if (!viewer) return;
       viewer.clock.currentTime = Cesium.JulianDate.addSeconds(CLOCK_START, to, new Cesium.JulianDate());
       clockSecRef.current = to;
-      setSec(to);
+      secStore.set(to);
       viewer.scene.requestRender();
     },
-    [viewer],
+    [viewer, secStore],
   );
 
   // 路线和 Viewer 就绪后建图层、配时钟
@@ -126,7 +163,7 @@ export default function Trajectory() {
       const wall = performance.now();
       if (wall - lastUi >= UI_TICK_MS) {
         lastUi = wall;
-        setSec(now);
+        secStore.set(now);
       }
     };
     const removeTick = viewer.clock.onTick.addEventListener(onTick);
@@ -144,11 +181,11 @@ export default function Trajectory() {
         if (!pending) return;
         // 拖动、滚轮期间不拾取，也不挂悬停卡片
         if (isNavigating(viewer)) {
-          setTip(undefined);
+          tipStore.set(undefined);
           return;
         }
         const k = layer.pickSample(pending);
-        setTip(k === undefined ? undefined : { k, x: pending.x, y: pending.y });
+        tipStore.set(k === undefined ? undefined : { k, x: pending.x, y: pending.y });
         viewer.scene.canvas.style.cursor = k === undefined ? '' : 'pointer';
       });
     }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
@@ -157,7 +194,8 @@ export default function Trajectory() {
       if (k === undefined) return;
       viewer.clock.currentTime = Cesium.JulianDate.addSeconds(CLOCK_START, k, new Cesium.JulianDate());
       clockSecRef.current = k;
-      setSec(k);
+      secStore.set(k);
+      viewer.scene.requestRender();
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 
     return () => {
@@ -168,7 +206,7 @@ export default function Trajectory() {
       layerRef.current = undefined;
       if (!viewer.isDestroyed()) viewer.scene.maximumRenderTimeChange = previousMaxChange;
     };
-  }, [viewer, route, initial]);
+  }, [viewer, route, initial, secStore, tipStore]);
 
   useEffect(() => {
     if (!viewer || !analysis) return;
@@ -190,21 +228,27 @@ export default function Trajectory() {
     window.history.replaceState(window.history.state, '', url);
   }, [operator, radio]);
 
-  // 跟车：不可见的锚点实体跟着车走，镜头从车后上方看
+  // 跟车：不可见的锚点实体跟着车走，镜头从车后上方看；
+  // 先平滑飞到跟车视角（落点取飞行结束时车预计的位置），再锁定，镜头不瞬移
   useEffect(() => {
-    if (!viewer || !following) return undefined;
+    if (!viewer || !route || !following) return undefined;
+    const viewFrom = new Cesium.Cartesian3(0, -2600, 1900);
     const anchor = viewer.entities.add({
       position: new Cesium.CallbackPositionProperty(() => layerRef.current?.carPosition(), false),
       point: { pixelSize: 1, color: Cesium.Color.TRANSPARENT },
-      viewFrom: new Cesium.Cartesian3(0, -2600, 1900),
+      viewFrom,
     });
-    viewer.trackedEntity = anchor;
+    const duration = 0.9;
+    const ahead = viewer.clock.shouldAnimate ? duration * viewer.clock.multiplier : 0;
+    const p = positionAt(route, Math.min(route.durationSec, clockSecRef.current + ahead));
+    const stopFlight = flyThenTrack(viewer, anchor, Cesium.Cartesian3.fromDegrees(p.lon, p.lat, 6), viewFrom, duration);
     return () => {
+      stopFlight();
       if (viewer.isDestroyed()) return;
       viewer.trackedEntity = undefined;
       viewer.entities.remove(anchor);
     };
-  }, [viewer, following]);
+  }, [viewer, route, following]);
 
   const overview = useCallback(() => {
     if (!viewer) return;
@@ -216,14 +260,11 @@ export default function Trajectory() {
     });
   }, [viewer]);
 
-  const tipText =
-    tip && analysis
-      ? t('drive.chart.tip', {
-          time: fmtDriveTime(tip.k),
-          km: (Math.round(analysis.km[tip.k] * 10) / 10).toLocaleString(intl.locale),
-          rsrp: analysis.gap[tip.k] ? t('drive.gap') : t('drive.dbm', { v: Math.round(analysis.rsrp[tip.k]) }),
-        })
-      : undefined;
+  const formatTime = useCallback(
+    (elapsed: number) => (route ? `${fmtDriveTime(elapsed)} / ${fmtDriveTime(route.durationSec)}` : ''),
+    [route],
+  );
+  const toggleChart = useCallback(() => setChartOpen((open) => !open), []);
 
   return (
     <DemoPage descriptionId="page.cesium.trajectory.desc" source="src/pages/Map/Cesium/Trajectory.tsx">
@@ -237,15 +278,19 @@ export default function Trajectory() {
               onOperator={setOperator}
               radio={radio}
               onRadio={setRadio}
-              sec={sec}
+              clock={secStore}
               onSeek={seek}
             />
           ) : null
         }
-        right={route && cells ? <DriveNowPanel route={route} analysis={analysis} cells={cells} sec={sec} /> : undefined}
-        table={route ? <DriveChart route={route} analysis={analysis} sec={sec} onSeek={seek} /> : undefined}
+        right={
+          route && cells ? (
+            <DriveNowPanel route={route} analysis={analysis} cells={cells} clock={secStore} />
+          ) : undefined
+        }
+        table={route ? <DriveChart route={route} analysis={analysis} clock={secStore} onSeek={seek} /> : undefined}
         tableOpen={chartOpen}
-        onToggleTable={() => setChartOpen((open) => !open)}
+        onToggleTable={toggleChart}
       >
         <CesiumMap
           containerRef={containerRef}
@@ -284,17 +329,13 @@ export default function Trajectory() {
                     speed={speed}
                     onSpeedChange={setSpeed}
                     speeds={SPEEDS}
-                    formatTime={(elapsed) => `${fmtDriveTime(elapsed)} / ${fmtDriveTime(route.durationSec)}`}
+                    formatTime={formatTime}
                   />
                 </div>
               </ConfigProvider>
             </>
           )}
-          {tip && tipText && (
-            <div className="map-wb-tip absolute z-10" style={{ left: tip.x + 14, top: tip.y + 14 }}>
-              {tipText}
-            </div>
-          )}
+          <HoverTip tipStore={tipStore} analysis={analysis} />
           <DataBadge>{t('drive.badge')}</DataBadge>
         </CesiumMap>
       </MapWorkbench>

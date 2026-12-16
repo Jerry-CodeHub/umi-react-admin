@@ -8,6 +8,9 @@
  * - 悬停出船名卡片，点击打开详情，可「跟随」让镜头锁定这艘船；
  * - 右栏动态（起航、停船、进入、离开）都由真实报告判读，点一条就跳到那个时刻并选中那艘船；
  * - 时间按港口当地时间显示；地址栏记录选中的船（?v=MMSI），带 ?t=秒 打开时从那个时刻开始回放。
+ *
+ * 回放时刻和悬停卡片放在值仓库里（replayKit），只有在场计数、详情卡、动态流、悬停卡片这些小部件订阅它们；
+ * 整页（含 300 行船舶列表）只在筛选、选中这类操作时重渲染，不再按 4Hz 跟着时钟刷。
  */
 import { SCENE_THEME, useCesiumViewer } from '@/components/CesiumViewer';
 import { isNavigating } from '@/components/CesiumViewer/navigation';
@@ -16,7 +19,7 @@ import DemoPage from '@/components/DemoPage';
 import { useIntl } from '@umijs/max';
 import { Alert, ConfigProvider } from 'antd';
 import * as Cesium from 'cesium';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CATEGORIES,
   deriveEvents,
@@ -30,6 +33,7 @@ import {
 } from '../Shared/aisData';
 import { CesiumMap } from '../Shared/CesiumMap';
 import { DataBadge, MapWorkbench } from '../Shared/MapWorkbench';
+import { flyThenTrack, flyToPoint, useStoreValue, useValueStore, type ValueStore } from './replayKit';
 import { createAisLayer, type AisLayer } from './SituationLayer';
 import { EventFeed, LeftPanel, VesselPanel } from './SituationPanels';
 
@@ -45,6 +49,65 @@ const readQuery = () => {
   const t = Number(p.get('t'));
   return { mmsi: p.get('v') ?? undefined, sec: Number.isFinite(t) && t > 0 ? t : undefined };
 };
+
+type Tip = { index: number; x: number; y: number };
+type T = (id: string, values?: Record<string, string | number>) => string;
+
+/** 左上角「此刻在场 / 航行中」计数：自己订阅回放时刻 */
+const LiveCount = memo(function LiveCount({
+  ds,
+  list,
+  clock,
+  t,
+}: {
+  ds: AisDataset;
+  list: number[];
+  clock: ValueStore<number>;
+  t: T;
+}) {
+  const sec = useStoreValue(clock);
+  let present = 0;
+  let underway = 0;
+  for (const i of list) {
+    const s = stateAt(ds.vessels[i], sec);
+    if (!s) continue;
+    present += 1;
+    if (s.underway) underway += 1;
+  }
+  return <div className="sit-live">{t('sit.live', { present, underway })}</div>;
+});
+
+/** 悬停卡片：订阅悬停仓库和回放时刻，鼠标每动一下只重渲染这一小块 */
+const HoverTip = memo(function HoverTip({
+  ds,
+  tipStore,
+  clock,
+  t,
+}: {
+  ds: AisDataset;
+  tipStore: ValueStore<Tip | undefined>;
+  clock: ValueStore<number>;
+  t: T;
+}) {
+  const tip = useStoreValue(tipStore);
+  const sec = useStoreValue(clock);
+  if (!tip) return null;
+  const v = ds.vessels[tip.index];
+  const s = stateAt(v, sec);
+  return (
+    <div className="map-wb-tip absolute z-10" style={{ left: tip.x + 14, top: tip.y + 14 }}>
+      {t('sit.tip', {
+        name: vesselLabel(v),
+        type: t(`sit.cat.${v.category}`),
+        speed: s
+          ? s.underway
+            ? t('sit.vessel.kn', { kn: s.sog.toFixed(1) })
+            : t('sit.vessel.moored')
+          : t('sit.vessel.notReporting'),
+      })}
+    </div>
+  );
+});
 
 const writeQuery = (mmsi: string | undefined) => {
   const url = new URL(window.location.href);
@@ -71,10 +134,11 @@ export default function Situation() {
   const [selected, setSelected] = useState<number>();
   const [hovered, setHovered] = useState<number>();
   const [following, setFollowing] = useState(false);
-  const [sec, setSec] = useState(0);
+  // 回放时刻（React 侧 4Hz）与悬停卡片：放仓库里，只有订阅的小部件重渲染
+  const secStore = useValueStore(initial.sec ?? 0);
+  const tipStore = useValueStore<Tip | undefined>(undefined);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(60);
-  const [tip, setTip] = useState<{ index: number; x: number; y: number }>();
   const layerRef = useRef<AisLayer | undefined>(undefined);
   const startRef = useRef<Cesium.JulianDate | undefined>(undefined);
 
@@ -145,7 +209,7 @@ export default function Situation() {
       const wall = performance.now();
       if (wall - lastUi >= UI_TICK_MS) {
         lastUi = wall;
-        setSec(now);
+        secStore.set(now);
       }
     };
     const removeTick = viewer.clock.onTick.addEventListener(onTick);
@@ -163,12 +227,12 @@ export default function Situation() {
         if (!pending) return;
         // 拖动、滚轮期间不拾取（逐帧 scene.pick 是拖动时最大的开销），也不挂悬停卡片
         if (isNavigating(viewer)) {
-          setTip(undefined);
+          tipStore.set(undefined);
           return;
         }
         const index = layer.pick(pending);
         setHovered(index);
-        setTip(index === undefined ? undefined : { index, x: pending.x, y: pending.y });
+        tipStore.set(index === undefined ? undefined : { index, x: pending.x, y: pending.y });
         viewer.scene.canvas.style.cursor = index === undefined ? '' : 'pointer';
       });
     }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
@@ -189,7 +253,7 @@ export default function Situation() {
       layerRef.current = undefined;
       if (!viewer.isDestroyed()) viewer.scene.maximumRenderTimeChange = previousMaxChange;
     };
-  }, [viewer, ds, initial]);
+  }, [viewer, ds, initial, secStore, tipStore]);
 
   useEffect(() => {
     layerRef.current?.update({ visible, selected, hovered });
@@ -205,37 +269,45 @@ export default function Situation() {
     if (ds) writeQuery(selected === undefined ? undefined : ds.vessels[selected].mmsi);
   }, [ds, selected]);
 
-  // 跟随：一个不可见的实体位置跟着选中的船走，交给 Cesium 的 trackedEntity 处理镜头
+  // 跟随：一个不可见的实体位置跟着选中的船走，交给 Cesium 的 trackedEntity 处理镜头；
+  // 先平滑飞到跟随视角（落点取飞行结束时船预计的位置），再锁定，镜头不瞬移
   useEffect(() => {
-    if (!viewer || selected === undefined || !following) return undefined;
+    if (!viewer || !ds || selected === undefined || !following) return undefined;
+    const viewFrom = new Cesium.Cartesian3(0, -6000, 4500);
     const anchor = viewer.entities.add({
       position: new Cesium.CallbackPositionProperty(() => layerRef.current?.positionOf(selected), false),
       point: { pixelSize: 1, color: Cesium.Color.TRANSPARENT },
-      viewFrom: new Cesium.Cartesian3(0, -6000, 4500),
+      viewFrom,
     });
-    viewer.trackedEntity = anchor;
+    const duration = 0.9;
+    const v = ds.vessels[selected];
+    const ahead = viewer.clock.shouldAnimate ? duration * viewer.clock.multiplier : 0;
+    const s = stateAt(v, Math.min(ds.durationSec, clockSecRef.current + ahead)) ?? stateAt(v, clockSecRef.current);
+    const stopFlight = flyThenTrack(
+      viewer,
+      anchor,
+      s ? Cesium.Cartesian3.fromDegrees(s.lon, s.lat, 0) : undefined,
+      viewFrom,
+      duration,
+    );
     return () => {
+      stopFlight();
       if (viewer.isDestroyed()) return;
       viewer.trackedEntity = undefined;
       viewer.entities.remove(anchor);
     };
-  }, [viewer, selected, following]);
+  }, [viewer, ds, selected, following]);
 
+  // 读时钟的引用而不是 state：flyTo 不随时刻变化重建，列表、动态流的回调保持稳定
   const flyTo = useCallback(
     (index: number, atSec?: number) => {
       if (!viewer || !ds) return;
       const v = ds.vessels[index];
-      const s = stateAt(v, atSec ?? sec) ?? stateAt(v, v.t[0]);
+      const s = stateAt(v, atSec ?? clockSecRef.current) ?? stateAt(v, v.t[0]);
       if (!s) return;
-      viewer.camera.flyToBoundingSphere(
-        new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(s.lon, s.lat, 0), 400),
-        {
-          offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-50), 7000),
-          duration: 1.2,
-        },
-      );
+      flyToPoint(viewer, s.lon, s.lat, { range: 7000, minRange: 2500, pitchDeg: -50, radius: 400 });
     },
-    [viewer, ds, sec],
+    [viewer, ds],
   );
 
   const select = useCallback(
@@ -255,6 +327,7 @@ export default function Situation() {
       const at = Math.max(0, event.sec - 60);
       viewer.clock.currentTime = Cesium.JulianDate.addSeconds(startRef.current, at, new Cesium.JulianDate());
       clockSecRef.current = at;
+      secStore.set(at);
       setPlaying(false);
       if (index !== undefined) {
         setSelected(index);
@@ -262,7 +335,7 @@ export default function Situation() {
         flyTo(index, event.sec);
       }
     },
-    [viewer, indexOf, flyTo],
+    [viewer, indexOf, flyTo, secStore],
   );
 
   const toggleCategory = useCallback((category: VesselCategory, only: boolean) => {
@@ -275,21 +348,15 @@ export default function Situation() {
     });
   }, []);
 
-  const live = useMemo(() => {
-    if (!ds) return { present: 0, underway: 0 };
-    let present = 0;
-    let underway = 0;
-    for (const i of list) {
-      const s = stateAt(ds.vessels[i], sec);
-      if (!s) continue;
-      present += 1;
-      if (s.underway) underway += 1;
-    }
-    return { present, underway };
-  }, [ds, list, sec]);
-
-  const tipVessel = tip && ds ? ds.vessels[tip.index] : undefined;
-  const tipState = tipVessel ? stateAt(tipVessel, sec) : undefined;
+  const formatTime = useCallback((elapsed: number) => (ds ? portClock(ds, elapsed, true) : ''), [ds]);
+  const toggleFollow = useCallback(() => setFollowing((f) => !f), []);
+  const locate = useCallback(() => {
+    if (selected !== undefined) flyTo(selected);
+  }, [flyTo, selected]);
+  const close = useCallback(() => {
+    setSelected(undefined);
+    setFollowing(false);
+  }, []);
 
   return (
     <DemoPage descriptionId="page.cesium.situation.desc" source="src/pages/Map/Cesium/Situation.tsx">
@@ -317,20 +384,17 @@ export default function Situation() {
               <VesselPanel
                 ds={ds}
                 index={selected}
-                sec={sec}
+                clock={secStore}
                 events={events}
                 indexOf={indexOf}
                 following={following}
-                onFollow={() => setFollowing((f) => !f)}
-                onLocate={() => flyTo(selected)}
+                onFollow={toggleFollow}
+                onLocate={locate}
                 onJump={jump}
-                onClose={() => {
-                  setSelected(undefined);
-                  setFollowing(false);
-                }}
+                onClose={close}
               />
             ) : (
-              <EventFeed ds={ds} events={events} indexOf={indexOf} onJump={jump} sec={sec} />
+              <EventFeed ds={ds} events={events} indexOf={indexOf} onJump={jump} clock={secStore} />
             )
           ) : undefined
         }
@@ -349,7 +413,7 @@ export default function Situation() {
           )}
           {ds && viewer && (
             <>
-              <div className="sit-live">{t('sit.live', live)}</div>
+              <LiveCount ds={ds} list={list} clock={secStore} t={t} />
               <ConfigProvider theme={SCENE_THEME}>
                 <div className="map-wb-timeline">
                   <TimeDeck
@@ -359,25 +423,13 @@ export default function Situation() {
                     speed={speed}
                     onSpeedChange={setSpeed}
                     speeds={SPEEDS}
-                    formatTime={(elapsed) => portClock(ds, elapsed, true)}
+                    formatTime={formatTime}
                   />
                 </div>
               </ConfigProvider>
             </>
           )}
-          {tip && tipVessel && (
-            <div className="map-wb-tip absolute z-10" style={{ left: tip.x + 14, top: tip.y + 14 }}>
-              {t('sit.tip', {
-                name: vesselLabel(tipVessel),
-                type: t(`sit.cat.${tipVessel.category}`),
-                speed: tipState
-                  ? tipState.underway
-                    ? t('sit.vessel.kn', { kn: tipState.sog.toFixed(1) })
-                    : t('sit.vessel.moored')
-                  : t('sit.vessel.notReporting'),
-              })}
-            </div>
-          )}
+          {ds && <HoverTip ds={ds} tipStore={tipStore} clock={secStore} t={t} />}
           <DataBadge>{t('sit.badge')}</DataBadge>
         </CesiumMap>
       </MapWorkbench>

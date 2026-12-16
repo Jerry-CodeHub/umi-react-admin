@@ -1,12 +1,26 @@
 /**
  * 海上态势的三维图层：300 艘船用一个 BillboardCollection 画（不是 300 个 Entity），
  * 每帧只在回放时刻或筛选变化时重算位置；尾迹 2 次/秒刷新。这样 ×60 回放时整层更新不到 1ms。
+ * 回放时每帧的开销压到最低：报告下标从上一帧往后找（不每帧二分）、状态写进复用的对象、
+ * 船名标签只在显示时才挪（隐藏的标签每帧改位置会让整个标签集合重写顶点）、
+ * 尾迹按颜色排好顺序（同色的折线合成一次绘制，三百多次 draw call 降到三十次以内）。
  *
  * 画法参考 MarineTraffic、VesselFinder 等船舶跟踪产品：航行中的船画成指向船头的箭头，
  * 停泊的画成圆点；大小按船长；颜色按船型；尾迹只画最近 30 分钟，由淡到浓。
  */
 import * as Cesium from 'cesium';
-import { CATEGORY_COLOR, stateAt, vesselLabel, type AisDataset, type Vessel } from '../Shared/aisData';
+import {
+  CATEGORIES,
+  CATEGORY_COLOR,
+  isPresentAt,
+  reportIndexAt,
+  reportIndexFrom,
+  vesselLabel,
+  writeStateAt,
+  type AisDataset,
+  type Vessel,
+  type VesselState,
+} from '../Shared/aisData';
 
 /** 尾迹长度（秒）。分三段画，越旧越淡，代替逐顶点渐变 */
 export const TRAIL_SEC = 1800;
@@ -132,19 +146,46 @@ export function createAisLayer(viewer: Cesium.Viewer, ds: AisDataset, labelFont:
       disableDepthTestDistance: Number.POSITIVE_INFINITY,
     }),
   );
-  // 每艘移动过的船三段尾迹；整窗航迹只给选中的船画一条
-  const trailLines = ds.vessels.map((v, i) =>
-    v.stationary
-      ? []
-      : TRAIL_ALPHA.map((alpha) =>
-          trails.add({
-            show: false,
-            width: 2,
-            positions: [],
-            material: Cesium.Material.fromType('Color', { color: colors[i].withAlpha(alpha) }),
-          }),
-        ),
-  );
+  // 每艘移动过的船三段尾迹；整窗航迹只给选中的船画一条。
+  // PolylineCollection 按「材质参数相同且相邻」合并绘制：按 透明度 → 船型 的顺序建，
+  // 同色同透明度的尾迹排在一起，绘制次数从每条一次（三百多次）降到最多 30 次
+  const trailLines: Cesium.Polyline[][] = ds.vessels.map(() => []);
+  TRAIL_ALPHA.forEach((alpha, seg) => {
+    CATEGORIES.forEach((category) => {
+      ds.vessels.forEach((v, i) => {
+        if (v.stationary || v.category !== category) return;
+        trailLines[i][seg] = trails.add({
+          show: false,
+          width: 2,
+          positions: [],
+          material: Cesium.Material.fromType('Color', { color: colors[i].withAlpha(alpha) }),
+        });
+      });
+    });
+  });
+  // 船型不在 CATEGORIES 里的（理论上没有）也补上，保证每艘移动的船都有三段
+  ds.vessels.forEach((v, i) => {
+    if (v.stationary) return;
+    TRAIL_ALPHA.forEach((alpha, seg) => {
+      trailLines[i][seg] ??= trails.add({
+        show: false,
+        width: 2,
+        positions: [],
+        material: Cesium.Material.fromType('Color', { color: colors[i].withAlpha(alpha) }),
+      });
+    });
+  });
+  // 报告点的世界坐标按船缓存，尾迹刷新时不再每次重算
+  const reportPoints: (Cesium.Cartesian3[] | undefined)[] = new Array(n);
+  const reportPoint = (i: number, k: number) => {
+    let pts = reportPoints[i];
+    if (!pts) {
+      pts = [];
+      reportPoints[i] = pts;
+    }
+    pts[k] ??= Cesium.Cartesian3.fromDegrees(ds.vessels[i].lon[k], ds.vessels[i].lat[k], 0);
+    return pts[k];
+  };
   const track = tracks.add({
     show: false,
     width: 2,
@@ -158,6 +199,12 @@ export function createAisLayer(viewer: Cesium.Viewer, ds: AisDataset, labelFont:
 
   const state: AisLayerState = { sec: 0, visible: new Uint8Array(n).fill(1) };
   const positions: (Cesium.Cartesian3 | undefined)[] = new Array(n);
+  /** 每艘船上一帧所在的报告下标，下一帧从这里往后找 */
+  const cursor = new Int32Array(n);
+  /** 上一帧算出的经纬度：没动的船（系泊船占多数）不重算世界坐标 */
+  const lastLon = new Float64Array(n).fill(Number.NaN);
+  const lastLat = new Float64Array(n).fill(Number.NaN);
+  const scratchState: VesselState = { lon: 0, lat: 0, sog: 0, bearing: 0, cog: 0, heading: 0, underway: false };
   let dirty = true;
   let trailsDirty = true;
   let lastTrailWall = 0;
@@ -169,16 +216,23 @@ export function createAisLayer(viewer: Cesium.Viewer, ds: AisDataset, labelFont:
     const nearEnough = cameraHeight() < BIG_LABEL_RANGE_M;
     for (let i = 0; i < n; i += 1) {
       const v = ds.vessels[i];
-      const s = state.visible[i] ? stateAt(v, sec) : undefined;
       const b = bb[i];
       const l = lb[i];
-      if (!s) {
+      const report = state.visible[i] ? reportIndexFrom(v, sec, cursor[i]) : -1;
+      if (report >= 0) cursor[i] = report;
+      if (!isPresentAt(v, sec, report)) {
         positions[i] = undefined;
         b.show = false;
         l.show = false;
         continue;
       }
-      const pos = Cesium.Cartesian3.fromDegrees(s.lon, s.lat, 0, undefined, positions[i] ?? new Cesium.Cartesian3());
+      const s = writeStateAt(v, sec, report, scratchState);
+      let pos = positions[i];
+      if (!pos || s.lon !== lastLon[i] || s.lat !== lastLat[i]) {
+        pos = Cesium.Cartesian3.fromDegrees(s.lon, s.lat, 0, undefined, pos ?? new Cesium.Cartesian3());
+        lastLon[i] = s.lon;
+        lastLat[i] = s.lat;
+      }
       positions[i] = pos;
       b.position = pos;
       b.show = true;
@@ -194,9 +248,13 @@ export function createAisLayer(viewer: Cesium.Viewer, ds: AisDataset, labelFont:
       if (k) b.rotation = -Cesium.Math.toRadians(s.bearing);
       const focus = i === state.selected || i === state.hovered;
       b.scale = focus ? 1.35 : 1;
-      l.position = pos;
-      l.show = focus || (nearEnough && (v.length ?? 0) >= BIG_SHIP_M);
-      l.scale = focus ? 1 : 0.85;
+      const showLabel = focus || (nearEnough && (v.length ?? 0) >= BIG_SHIP_M);
+      // 隐藏的标签不跟着挪：改位置会改它每个字形的 billboard，整个标签集合重写顶点
+      if (showLabel) {
+        l.position = pos;
+        l.scale = focus ? 1 : 0.85;
+      }
+      l.show = showLabel;
     }
     const sel = state.selected;
     const selPos = sel === undefined ? undefined : positions[sel];
@@ -207,6 +265,15 @@ export function createAisLayer(viewer: Cesium.Viewer, ds: AisDataset, labelFont:
     }
   };
 
+  // 尾迹点（时刻、位置）的复用缓冲
+  const ptsT: number[] = [];
+  const ptsP: Cesium.Cartesian3[] = [];
+  /** 藏起来的尾迹清空顶点：PolylineCollection 每帧给每条有顶点的折线算一次材质键，隐藏的也算 */
+  const hideLine = (line: Cesium.Polyline) => {
+    line.show = false;
+    if (line.positions.length) line.positions = [];
+  };
+
   const layoutTrails = () => {
     const sec = state.sec;
     for (let i = 0; i < n; i += 1) {
@@ -215,28 +282,38 @@ export function createAisLayer(viewer: Cesium.Viewer, ds: AisDataset, labelFont:
       const v = ds.vessels[i];
       const head = positions[i];
       if (!head) {
-        lines.forEach((line) => (line.show = false));
+        lines.forEach(hideLine);
         continue;
       }
       const from = sec - TRAIL_SEC;
       const step = TRAIL_SEC / lines.length;
-      const pts: { t: number; p: Cesium.Cartesian3 }[] = [];
-      for (let k = 0; k < v.t.length && v.t[k] <= sec; k += 1) {
-        if (v.t[k] >= from) pts.push({ t: v.t[k], p: Cesium.Cartesian3.fromDegrees(v.lon[k], v.lat[k], 0) });
+      ptsT.length = 0;
+      ptsP.length = 0;
+      // 从窗口起点二分定位，不再每次从第一条报告扫起
+      const first = Math.max(0, reportIndexAt(v, from));
+      for (let k = first; k < v.t.length && v.t[k] <= sec; k += 1) {
+        if (v.t[k] >= from) {
+          ptsT.push(v.t[k]);
+          ptsP.push(reportPoint(i, k));
+        }
       }
-      pts.push({ t: sec, p: head });
+      // 船头每帧原地改写，尾迹存一份拷贝
+      ptsT.push(sec);
+      ptsP.push(Cesium.Cartesian3.clone(head));
       lines.forEach((line, seg) => {
         const lo = from + seg * step;
         const hi = lo + step;
         // 每段多带上一段的最后一个点，段与段首尾相接
         const segPts: Cesium.Cartesian3[] = [];
-        for (let k = 0; k < pts.length; k += 1) {
-          const inside = pts[k].t >= lo && pts[k].t <= hi;
-          const bridge = !inside && pts[k].t < lo && k + 1 < pts.length && pts[k + 1].t >= lo;
-          if (inside || bridge) segPts.push(pts[k].p);
+        for (let k = 0; k < ptsT.length; k += 1) {
+          const inside = ptsT[k] >= lo && ptsT[k] <= hi;
+          const bridge = !inside && ptsT[k] < lo && k + 1 < ptsT.length && ptsT[k + 1] >= lo;
+          if (inside || bridge) segPts.push(ptsP[k]);
         }
-        line.show = segPts.length >= 2;
-        if (line.show) line.positions = segPts;
+        if (segPts.length >= 2) {
+          line.positions = segPts;
+          line.show = true;
+        } else hideLine(line);
       });
     }
   };
@@ -278,6 +355,8 @@ export function createAisLayer(viewer: Cesium.Viewer, ds: AisDataset, labelFont:
   return {
     update: (patch) => {
       const timeOnly = Object.keys(patch).every((key) => key === 'sec');
+      // 暂停时时钟每帧照样派发 onTick：时刻没变就什么都不做，也不请求出帧（原来暂停时仍按 60 帧/秒重画）
+      if (timeOnly && (patch.sec === undefined || patch.sec === state.sec)) return;
       Object.assign(state, patch);
       dirty = true;
       trailsDirty = true;

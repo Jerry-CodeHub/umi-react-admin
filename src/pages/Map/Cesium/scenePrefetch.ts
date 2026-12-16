@@ -11,6 +11,7 @@
  * chunk 名与 umi 生成的路由懒加载一致（.umi/core/route.tsx 里的 webpackChunkName），
  * 打包器把两处 import() 合成同一个 chunk，不会多出一份。
  */
+import { whenQuiet, type QuietHandle } from '@/utils/whenQuiet';
 import { loadAis } from '../Shared/aisData';
 import { loadCells } from '../Shared/cellData';
 import { loadDrive } from '../Shared/driveData';
@@ -91,15 +92,9 @@ export const prefetchScene = (path: string) => {
   return Promise.all(tasks).then(() => undefined);
 };
 
-type IdleHandle = { cancel: () => void };
-const whenIdle = (fn: () => void): IdleHandle => {
-  if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
-    const id = window.requestIdleCallback(fn, { timeout: 5000 });
-    return { cancel: () => window.cancelIdleCallback(id) };
-  }
-  const id = setTimeout(fn, 200);
-  return { cancel: () => clearTimeout(id) };
-};
+type IdleHandle = QuietHandle;
+/** 用户停手、浏览器空闲时才预取（见 utils/whenQuiet），不和拖动、缩放、悬停抢主线程 */
+const whenIdle = (fn: () => void): IdleHandle => whenQuiet(fn);
 
 /** 停留多久后才开始空闲预取：让当前场景的瓦片、入场镜头先跑完 */
 export const IDLE_PREFETCH_DELAY_MS = 4000;

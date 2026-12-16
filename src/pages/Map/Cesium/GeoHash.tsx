@@ -12,6 +12,7 @@ import { ON_DEMAND_RENDERING, requestFrame, useCesiumViewer } from '@/components
 import { isNavigating } from '@/components/CesiumViewer/navigation';
 import { rampColor, rampGradientCss } from '@/components/CesiumViewer/palette';
 import DemoPage from '@/components/DemoPage';
+import { whenQuiet, type QuietHandle } from '@/utils/whenQuiet';
 import { useIntl } from '@umijs/max';
 import { Alert, Button } from 'antd';
 import * as Cesium from 'cesium';
@@ -135,13 +136,16 @@ export default function GeoHashPage() {
   useEffect(() => {
     if (!data) return undefined;
     const others = PRECISIONS.filter((p) => p !== precision);
-    const run = () => others.forEach((p) => derive(p));
-    if (typeof window.requestIdleCallback === 'function') {
-      const handle = window.requestIdleCallback(run, { timeout: 3_000 });
-      return () => window.cancelIdleCallback(handle);
-    }
-    const timer = window.setTimeout(run, 400);
-    return () => window.clearTimeout(timer);
+    // 一次只算一个精度，用户停手、浏览器空闲时才算（utils/whenQuiet），不挤进拖动和悬停
+    let handle: QuietHandle | undefined;
+    const step = () => {
+      const p = others.shift();
+      if (p === undefined) return;
+      derive(p);
+      if (others.length) handle = whenQuiet(step);
+    };
+    handle = whenQuiet(step);
+    return () => handle?.cancel();
   }, [data, derive, precision]);
   const indexOfHash = useMemo(() => new Map(cells.map((c, i) => [c.hash, i])), [cells]);
   const selected = selectedHash === undefined ? undefined : indexOfHash.get(selectedHash);

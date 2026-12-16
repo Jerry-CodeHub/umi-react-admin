@@ -27,6 +27,13 @@ vi.mock('./Situation', () => {
   calls.pages.push('situation');
   return { default: 'situation' };
 });
+// 停手检测单独测（utils/whenQuiet.test.ts）；这里把它换成固定 200ms，只看预取的顺序和取消
+vi.mock('@/utils/whenQuiet', () => ({
+  whenQuiet: (fn: () => void) => {
+    const id = setTimeout(fn, 200);
+    return { cancel: () => clearTimeout(id) };
+  },
+}));
 vi.mock('../Shared/cellData', () => ({
   loadCells: () => {
     calls.data.push('cells');
@@ -107,7 +114,7 @@ describe('scenePrefetch', () => {
     const cancel = prefetchScenesWhenIdle('/map/cesium/geohash', 1000);
     await vi.advanceTimersByTimeAsync(999);
     expect(calls.data).toEqual([]);
-    // 延时到了之后再等一个空闲（无 requestIdleCallback 时退化为 200ms 定时器）取第一个
+    // 延时到了之后再等用户停手、浏览器空闲（这里换成 200ms）取第一个
     await vi.advanceTimersByTimeAsync(201);
     await settle();
     expect(calls.data).toEqual(['ais']);

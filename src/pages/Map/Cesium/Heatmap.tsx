@@ -11,6 +11,7 @@
  */
 import { ON_DEMAND_RENDERING, useCesiumViewer } from '@/components/CesiumViewer';
 import DemoPage from '@/components/DemoPage';
+import { whenQuiet, type QuietHandle } from '@/utils/whenQuiet';
 import { Alert, Spin } from 'antd';
 import * as Cesium from 'cesium';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -109,11 +110,11 @@ export default function Heatmap() {
       RADIOS.map((r) => `${op}-${r}` as const).filter((key) => !cache.current.has(key)),
     );
     if (todo.length === 0) return undefined;
-    let handle = 0;
+    let handle: QuietHandle | undefined;
     let cancelled = false;
-    const hasIdle = typeof window.requestIdleCallback === 'function';
+    // 用户停手、浏览器空闲时才算（utils/whenQuiet），不挤进拖动和悬停
     const schedule = (fn: () => void) => {
-      handle = hasIdle ? window.requestIdleCallback(fn) : window.setTimeout(fn, 1_000);
+      handle = whenQuiet(fn);
     };
     const step = () => {
       const key = todo.shift();
@@ -127,8 +128,7 @@ export default function Heatmap() {
     schedule(step);
     return () => {
       cancelled = true;
-      if (hasIdle) window.cancelIdleCallback(handle);
-      else window.clearTimeout(handle);
+      handle?.cancel();
     };
   }, [ds, busy]);
 

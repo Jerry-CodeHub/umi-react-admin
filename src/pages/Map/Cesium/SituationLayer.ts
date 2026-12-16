@@ -107,7 +107,7 @@ export function createAisLayer(viewer: Cesium.Viewer, ds: AisDataset, labelFont:
       disableDepthTestDistance: Number.POSITIVE_INFINITY,
     }),
   );
-  const ownBillboards = new Set<unknown>(bb);
+  const pickScratch = new Cesium.Cartesian2();
   const ring = marks.add({
     position: Cesium.Cartesian3.ZERO,
     image: RING(),
@@ -286,10 +286,29 @@ export function createAisLayer(viewer: Cesium.Viewer, ds: AisDataset, labelFont:
       scene.requestRender();
     },
     positionOf: (index) => positions[index],
+    // 在屏幕坐标里直接找最近的船（Mapbox 的做法），不走 scene.pick：
+    // GPU 拾取每次要把整个场景再画一遍，悬停时占了主线程一半；300 艘船算屏幕坐标不到 0.1 毫秒
     pick: (windowPos) => {
-      const picked = scene.pick(windowPos) as { primitive?: unknown; id?: unknown } | undefined;
-      if (picked && ownBillboards.has(picked.primitive)) return picked.id as number;
-      return undefined;
+      if (scene.mode !== Cesium.SceneMode.SCENE3D) {
+        const picked = scene.pick(windowPos) as { collection?: unknown; id?: unknown } | undefined;
+        return picked?.collection === billboards && typeof picked.id === 'number' ? picked.id : undefined;
+      }
+      const occluder = new Cesium.EllipsoidalOccluder(scene.globe.ellipsoid, viewer.camera.positionWC);
+      let best: number | undefined;
+      let bestDistance = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < n; i += 1) {
+        const pos = positions[i];
+        if (!pos || !bb[i].show || !occluder.isPointVisible(pos)) continue;
+        const at = Cesium.SceneTransforms.worldToWindowCoordinates(scene, pos, pickScratch);
+        if (!at) continue;
+        const distance = Math.hypot(at.x - windowPos.x, at.y - windowPos.y);
+        // 图标半径再放宽 4 像素，小船也好点
+        if (distance <= ((bb[i].width ?? 14) * bb[i].scale) / 2 + 4 && distance < bestDistance) {
+          best = i;
+          bestDistance = distance;
+        }
+      }
+      return best;
     },
     destroy: () => {
       removePreRender();

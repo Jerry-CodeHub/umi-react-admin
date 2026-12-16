@@ -436,8 +436,13 @@ export default function OpenLayersWorkbench() {
         hitTolerance: 3,
         layerFilter: (l) => l === pointLayerRef.current || l === hexLayerRef.current,
       });
-    const onMove = (event: MapBrowserEvent) => {
-      if (event.dragging || tool !== 'pan') return;
+    // pointermove 一帧能来好几次：合并到每帧最多拾取一次（悬停时的主线程开销主要在这）
+    let raf = 0;
+    let latest: MapBrowserEvent | undefined;
+    const onFrame = () => {
+      raf = 0;
+      const event = latest;
+      if (!event) return;
       const hit = pick(event.pixel);
       (map.getTargetElement() as HTMLElement | null)?.style.setProperty('cursor', hit ? 'pointer' : '');
       if (!hit) {
@@ -459,6 +464,11 @@ export default function OpenLayersWorkbench() {
       }
       tipOverlayRef.current?.setPosition(event.coordinate);
     };
+    const onMove = (event: MapBrowserEvent) => {
+      if (event.dragging || tool !== 'pan') return;
+      latest = event;
+      if (!raf) raf = requestAnimationFrame(onFrame);
+    };
     const onClick = (event: MapBrowserEvent) => {
       if (tool !== 'pan') return;
       const hit = pick(event.pixel);
@@ -474,6 +484,7 @@ export default function OpenLayersWorkbench() {
       return undefined;
     };
     const onLeave = () => {
+      latest = undefined;
       setHovered(undefined);
       setTip(undefined);
       tipOverlayRef.current?.setPosition(undefined);
@@ -483,6 +494,7 @@ export default function OpenLayersWorkbench() {
     const viewport = map.getViewport();
     viewport?.addEventListener('mouseleave', onLeave);
     return () => {
+      cancelAnimationFrame(raf);
       map.un('pointermove', onMove);
       map.un('singleclick', onClick);
       viewport?.removeEventListener('mouseleave', onLeave);

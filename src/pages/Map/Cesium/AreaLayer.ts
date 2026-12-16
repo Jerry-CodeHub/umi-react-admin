@@ -7,6 +7,7 @@
  * - 画范围和测距时的橡皮筋预览、测距每段的读数。
  */
 import { requestFrame } from '@/components/CesiumViewer';
+import { buildLonLatIndex, distanceToSegment, is3d, metersPerPixel } from '@/components/CesiumViewer/screenPick';
 import * as Cesium from 'cesium';
 import { shapeRing, type AreaShape, type LonLat, type NodeColumn } from '../Shared/areaQuery';
 import { OPERATOR_COLOR, type CellDataset } from '../Shared/cellData';
@@ -14,6 +15,8 @@ import { OPERATOR_COLOR, type CellDataset } from '../Shared/cellData';
 /** 每个小区柱高（米）；最高 12 个小区的站约 840 米，斜看 10 公里外仍分得清 */
 export const METERS_PER_CELL = 70;
 const NODE_RADIUS = 42;
+/** 小区点的悬停命中半径（像素）：点本身 4–10 像素，再放宽一点好点中 */
+const CELL_HIT_PX = 8;
 const WALL_HEIGHT = 450;
 const ACCENT = '#ffd666';
 const OUTLINE = Cesium.Color.fromCssColorString('#0b1220');
@@ -138,6 +141,23 @@ export const createAreaLayer = (viewer: Cesium.Viewer, ds: CellDataset, labelFon
   const measureLayer = new Cesium.CustomDataSource('area-measure');
   viewer.dataSources.add(measureLayer);
 
+  // 悬停拾取用的经纬度索引，以及二维模式下回落的 GPU 拾取
+  const cellIndex = buildLonLatIndex(ds.lon, ds.lat);
+  const scratchCartesian = new Cesium.Cartesian3();
+  const scratchWindow = new Cesium.Cartesian2();
+  const groundPoint = (position: Cesium.Cartesian2) => {
+    const ray = viewer.camera.getPickRay(position);
+    const hit = ray ? scene.globe.pick(ray, scene) : undefined;
+    return hit ?? viewer.camera.pickEllipsoid(position, scene.globe.ellipsoid) ?? undefined;
+  };
+  const gpuPick = (position: Cesium.Cartesian2): { cell?: number; node?: number } | undefined => {
+    const picked = scene.pick(position) as { id?: unknown; primitive?: unknown; collection?: unknown } | undefined;
+    if (!picked || typeof picked.id !== 'number') return undefined;
+    if (picked.primitive === nodePrimitive) return { node: picked.id };
+    if (picked.collection === points) return { cell: picked.id };
+    return undefined;
+  };
+
   return {
     setShape(shape, inside) {
       entities.entities.removeAll();
@@ -258,17 +278,57 @@ export const createAreaLayer = (viewer: Cesium.Viewer, ds: CellDataset, labelFon
       }
       requestFrame(viewer);
     },
+    // 三维模式下在屏幕坐标里找（见 screenPick.ts）：先看站点柱子，再看鼠标附近的小区点
     pick(position) {
-      const picked = scene.pick(position) as { id?: unknown; primitive?: unknown; collection?: unknown } | undefined;
-      if (!picked || typeof picked.id !== 'number') return undefined;
-      if (picked.primitive === nodePrimitive) return { node: picked.id };
-      if (picked.collection === points) return { cell: picked.id };
-      return undefined;
+      if (!is3d(viewer)) return gpuPick(position);
+      const ground = groundPoint(position);
+      if (!ground) return undefined;
+      const mpp = metersPerPixel(viewer, ground);
+      let node: number | undefined;
+      let nodeDistance = Number.POSITIVE_INFINITY;
+      nodes.forEach((col, k) => {
+        const top = col.cells.length * METERS_PER_CELL;
+        const a = Cesium.SceneTransforms.worldToWindowCoordinates(
+          scene,
+          Cesium.Cartesian3.fromDegrees(col.lon, col.lat, 0),
+          new Cesium.Cartesian2(),
+        );
+        const b = Cesium.SceneTransforms.worldToWindowCoordinates(
+          scene,
+          Cesium.Cartesian3.fromDegrees(col.lon, col.lat, top),
+          new Cesium.Cartesian2(),
+        );
+        if (!a || !b) return;
+        const d = distanceToSegment(position, a, b);
+        if (d <= Math.max(5, NODE_RADIUS / mpp) + 2 && d < nodeDistance) {
+          node = k;
+          nodeDistance = d;
+        }
+      });
+      if (node !== undefined) return { node };
+      const c = Cesium.Cartographic.fromCartesian(ground);
+      const lon = Cesium.Math.toDegrees(c.longitude);
+      const lat = Cesium.Math.toDegrees(c.latitude);
+      const radiusDeg = (CELL_HIT_PX * mpp) / (111_320 * Math.max(0.2, Math.cos(c.latitude)));
+      let cell: number | undefined;
+      let cellDistance = Number.POSITIVE_INFINITY;
+      for (const i of cellIndex.near(lon, lat, radiusDeg)) {
+        const at = Cesium.SceneTransforms.worldToWindowCoordinates(
+          scene,
+          Cesium.Cartesian3.fromDegrees(ds.lon[i], ds.lat[i], 2, undefined, scratchCartesian),
+          scratchWindow,
+        );
+        if (!at) continue;
+        const d = Math.hypot(at.x - position.x, at.y - position.y);
+        if (d <= CELL_HIT_PX && d < cellDistance) {
+          cell = i;
+          cellDistance = d;
+        }
+      }
+      return cell === undefined ? undefined : { cell };
     },
     ground(position) {
-      const ray = viewer.camera.getPickRay(position);
-      const hit = ray ? scene.globe.pick(ray, scene) : undefined;
-      const cartesian = hit ?? viewer.camera.pickEllipsoid(position, scene.globe.ellipsoid);
+      const cartesian = groundPoint(position);
       if (!cartesian) return undefined;
       const c = Cesium.Cartographic.fromCartesian(cartesian);
       return [Cesium.Math.toDegrees(c.longitude), Cesium.Math.toDegrees(c.latitude)];

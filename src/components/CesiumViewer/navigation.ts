@@ -287,7 +287,8 @@ export const installNavigation = (viewer: Cesium.Viewer) => {
     const now = performance.now();
     const gap = now - lastFrame;
     lastFrame = now;
-    if (!isNavigating(viewer) || gap > 200) return;
+    // 隔了很久的一帧是空闲后恢复渲染，不算慢帧
+    if (!isNavigating(viewer) || gap > 1500) return;
     slowFrames = gap > SLOW_FRAME_MS ? slowFrames + 1 : Math.max(0, slowFrames - 1);
     if (slowFrames >= 4) draft();
   };

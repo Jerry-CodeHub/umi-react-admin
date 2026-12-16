@@ -45,6 +45,8 @@ import {
 
 /** 本土 48 州斜视全景：相机在墨西哥湾以南，俯角 62°，画面中心约在堪萨斯 */
 const HOME: [number, number, number] = [-97, 20.5, 3_500_000];
+/** 悬停拾取的最短间隔（毫秒） */
+const HOVER_PICK_MS = 80;
 const ENTRY = { heading: 0, pitch: Cesium.Math.toRadians(-62) };
 /** 最高那根柱子的高度（米）：格子越小柱子越矮，免得都市区里一片针 */
 const MAX_HEIGHT: Record<DensityPrecision, number> = { 3: 650_000, 4: 220_000 };
@@ -173,22 +175,33 @@ export default function GeoHashPage() {
     const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
     let pending: Cesium.Cartesian2 | undefined;
     let raf = 0;
+    let lastPick = 0;
+    // 柱子是一个合批的 Primitive，只能走 GPU 拾取：每秒最多拾取 12 次（够跟手），其余帧只记位置
+    const onFrame = (now: number) => {
+      raf = 0;
+      if (!pending || viewer.isDestroyed()) return;
+      // 拖动、滚轮期间不拾取（逐帧 scene.pick 是拖动时最大的开销），也不挂悬停卡片
+      if (isNavigating(viewer)) {
+        setTip(undefined);
+        return;
+      }
+      if (now - lastPick < HOVER_PICK_MS) {
+        // 两次拾取之间卡片照样跟着鼠标走
+        const { x, y } = pending;
+        setTip((prev) => (prev && (prev.x !== x || prev.y !== y) ? { ...prev, x, y } : prev));
+        raf = requestAnimationFrame(onFrame);
+        return;
+      }
+      lastPick = now;
+      const at = pending;
+      const index = layer.pick(at);
+      setHovered(index);
+      setTip(index === undefined ? undefined : { index, x: at.x, y: at.y });
+      viewer.scene.canvas.style.cursor = index === undefined ? '' : 'pointer';
+    };
     handler.setInputAction((movement: Cesium.ScreenSpaceEventHandler.MotionEvent) => {
-      pending = movement.endPosition;
-      if (raf) return;
-      raf = requestAnimationFrame(() => {
-        raf = 0;
-        if (!pending || viewer.isDestroyed()) return;
-        // 拖动、滚轮期间不拾取（逐帧 scene.pick 是拖动时最大的开销），也不挂悬停卡片
-        if (isNavigating(viewer)) {
-          setTip(undefined);
-          return;
-        }
-        const index = layer.pick(pending);
-        setHovered(index);
-        setTip(index === undefined ? undefined : { index, x: pending.x, y: pending.y });
-        viewer.scene.canvas.style.cursor = index === undefined ? '' : 'pointer';
-      });
+      pending = Cesium.Cartesian2.clone(movement.endPosition, pending);
+      if (!raf) raf = requestAnimationFrame(onFrame);
     }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
     return () => {
       cancelAnimationFrame(raf);

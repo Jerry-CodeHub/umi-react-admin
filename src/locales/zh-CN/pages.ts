@@ -15,7 +15,8 @@ export default {
     '洛杉矶盆地 23,596 个真实蜂窝小区（OpenCelliD）：六边形看密度、放大看单站，框选进表格并导出。',
   'page.cesium.geohash.desc':
     '全美 68.9 万个小区按 GeoHash 合并成三维柱子：哪里最密、哪里 5G 最多，悬停看城市，点击看明细。',
-  'page.cesium.direction.desc': '测向站能截获、定位、解调多远的信号：三层覆盖范围与扫描方向实时联动。',
+  'page.cesium.direction.desc':
+    '用三个岸基测向站核验洛杉矶港真实船只的 AIS 位置：方位线交会、95% 误差椭圆、位置对不上的船一目了然，还能演练识破 AIS 欺骗。',
   'page.cesium.heatmap.desc':
     '整个洛杉矶盆地的 4G / 5G 信号预测：按真实基站位置，看信号强度、主服务站和重叠覆盖，点任意位置读出最强的几个站。',
   'page.cesium.trajectory.desc':

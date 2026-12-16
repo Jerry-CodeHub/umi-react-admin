@@ -1,393 +1,339 @@
-import { cesiumColor, SceneStage, useCesiumViewer } from '@/components/CesiumViewer';
-import { addScanRing, headingRotation, radarSweepMaterial, tagLabel } from '@/components/CesiumViewer/effects';
-import { CAPABILITY_CSS } from '@/components/CesiumViewer/palette';
-import { militarySymbol } from '@/components/CesiumViewer/symbols';
+/**
+ * 测向定位：洛杉矶港 / 长滩港 2024-06-12 上午的真实 AIS 船只（NOAA，公有领域），
+ * 岸上三个测向站各自测船上 AIS 电台的来波方位，交会出一个独立的位置，和船自己报的位置比对。
+ * 海事部门查 AIS 欺骗、找关了 AIS 的船，用的就是这种多站测向交叉定位。
+ *
+ * 版式参考海事监视系统和测向软件：
+ * - 测向站画站点和无线电视距圈，选中船时每个站拉一条方位线，交会点外画 95% 误差椭圆；
+ * - 椭圆绿色表示自报位置落在椭圆里（一致），红色表示对不上；全港对不上的船都套红圈并列在左栏；
+ * - 右栏逐站列出测得方位、距离和与自报位置的方位差，σ 可调，看精度怎样影响椭圆；
+ * - 「演练」把选中船的自报位置挪开 2 公里，模拟 AIS 欺骗，看测向能不能识破；
+ * - 回放时间、选中的船、σ 都写进地址栏。
+ */
+import { SCENE_THEME, useCesiumViewer } from '@/components/CesiumViewer';
 import { TimeDeck } from '@/components/CesiumViewer/TimeDeck';
 import DemoPage from '@/components/DemoPage';
-import { useIntl } from '@umijs/max';
-import { Badge, Button, Empty, Segmented, Space, Typography } from 'antd';
+import { Alert, ConfigProvider } from 'antd';
 import * as Cesium from 'cesium';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  CAPABILITIES,
-  capabilityStats,
-  envelopeRing,
-  interceptMarginKm,
-  isIntercepted,
-  polarPattern,
-  STATION,
-  sweepAngle,
-  targetPosition,
-  TARGETS,
-  type Capability,
-  type SimTarget,
-} from './capabilityModel';
-import PolarPlot, { type PolarSeries } from './PolarPlot';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { loadAis, portClock, stateAt, vesselLabel, type AisDataset } from '../Shared/aisData';
+import { CesiumMap } from '../Shared/CesiumMap';
+import { DF_STATIONS, readDf, type DfReading } from '../Shared/dfModel';
+import { DataBadge, isTypingTarget, MapWorkbench } from '../Shared/MapWorkbench';
+import { useAreaFormat } from './AreaPanels';
+import { createDfLayer, type DfLayer } from './DfLayer';
+import { DfLeftPanel, DfVesselPanel, DRILL_OFFSET_KM, SIGMAS, type DfLive } from './DfPanels';
+import { createAisLayer, type AisLayer } from './SituationLayer';
 
-type Mode = 'bands' | 'sweep' | 'both';
+const SPEEDS = [10, 30, 60, 120];
+/** 从南边海上往北看：三个站和港外锚地都在画面里 */
+const HOME: [number, number, number] = [-118.215, 33.47, 30_000];
+const ENTRY = { heading: 0, pitch: Cesium.Math.toRadians(-52) };
+const UI_TICK_MS = 250;
+const START_SEC = 1800;
 
-/** 覆盖带（ITU 风格）：标称包络按系数向内收缩出的同心「能力等距带」，
- *  外圈满能力、内圈核心能力。挤出多边形在该引擎版本有 worker 崩溃前科（见旧实现注释），
- *  贴地带稳定且观感更专业——立体感由 GeoHash 的挤出矩形承担。 */
-const BAND_RATIOS = [1, 0.8, 0.6, 0.4, 0.2];
-
-const shrinkToward = (center: { lng: number; lat: number }, point: [number, number], k: number): [number, number] => [
-  center.lng + (point[0] - center.lng) * k,
-  center.lat + (point[1] - center.lat) * k,
-];
-
-/** 带状多边形层级：外环正向 + 内环作为 hole（避免单环拼接的裂缝） */
-const bandHierarchy = (capability: Capability, outer: number, inner: number) => {
-  const ringAt = (k: number) =>
-    Cesium.Cartesian3.fromDegreesArray(
-      envelopeRing(capability, 0)
-        .map((p) => shrinkToward(STATION, [p.longitude, p.latitude], k))
-        .flat(),
-    );
-  return new Cesium.PolygonHierarchy(ringAt(outer), [new Cesium.PolygonHierarchy(ringAt(inner))]);
+const readQuery = () => {
+  const p = new URLSearchParams(window.location.search);
+  const t = Number(p.get('t'));
+  const s = Number(p.get('s'));
+  return {
+    mmsi: p.get('v') ?? undefined,
+    sec: Number.isFinite(t) && t > 0 ? t : START_SEC,
+    sigma: SIGMAS.includes(s) ? s : 1.5,
+  };
 };
 
-/**
- * 测向覆盖态势页：天线方向图模型（capabilityModel.ts）驱动——
- * 截获/定位/解调三种能力按 0.8/0.6/0.4/0.2 收缩成同心覆盖带（ITU 等距带风格），
- * 测向波束持续旋转（静态圆+旋转纹理，实证稳定），绕站目标实时判定截获与裕量。
- * 左侧目标面板逐秒刷新「截获裕量 km」，右下极坐标图与地图同一数据源。
- */
 export default function Direction() {
-  const intl = useIntl();
-  const t = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
-  const [mode, setMode] = useState<Mode>('both');
+  const { t, fmt } = useAreaFormat();
+  const initial = useMemo(readQuery, []);
+  const [ds, setDs] = useState<AisDataset>();
+  const [loadError, setLoadError] = useState<string>();
+  const [sigma, setSigma] = useState(initial.sigma);
+  const [selected, setSelected] = useState<number>();
+  const [hovered, setHovered] = useState<number>();
+  const [drill, setDrill] = useState(false);
+  const [sec, setSec] = useState(initial.sec);
   const [playing, setPlaying] = useState(true);
-  const [speed, setSpeed] = useState(1);
-  const [margins, setMargins] = useState<Record<string, number>>({});
-  const [picked, setPicked] = useState<SimTarget>();
-  const layerRef = useRef<Cesium.CustomDataSource>(null);
-  const bandsRef = useRef<Cesium.Entity[]>([]);
-  const sweepRef = useRef<Cesium.Entity>(null);
-  const targetsRef = useRef<Map<string, Cesium.Entity>>(new Map());
-  const epoch = useRef(Cesium.JulianDate.now()).current;
+  const [speed, setSpeed] = useState(30);
+  const [tip, setTip] = useState<{ index: number; x: number; y: number }>();
+  const aisRef = useRef<AisLayer | undefined>(undefined);
+  const [dfLayer, setDfLayer] = useState<DfLayer>();
 
-  const { containerRef, viewer, error, basemapFailed, retry } = useCesiumViewer({
-    home: [STATION.lng, STATION.lat, 780_000],
-    entry: { pitch: Cesium.Math.toRadians(-62) },
-    onReady: (instance) => {
-      Object.assign(instance.clock, {
-        startTime: epoch.clone(),
-        stopTime: Cesium.JulianDate.addSeconds(epoch, 12 * 3600, new Cesium.JulianDate()),
-        currentTime: epoch.clone(),
-        clockRange: Cesium.ClockRange.LOOP_STOP,
-        shouldAnimate: true,
-        multiplier: 1,
-      });
-
-      const layer = new Cesium.CustomDataSource('capability');
-      instance.dataSources.add(layer);
-      layerRef.current = layer;
-
-      // 监测站：军标（友方地面传感器）+ 心跳扫描
-      const stationSymbol = militarySymbol('ground', 'friend', { size: 30, label: 'MON-01' });
-      instance.entities.add({
-        position: Cesium.Cartesian3.fromDegrees(STATION.lng, STATION.lat),
-        billboard: {
-          image: stationSymbol.dataUrl,
-          width: stationSymbol.width,
-          height: stationSymbol.height,
-          // 带番号文本时画框不在图片中心：按锚点偏移，让画框（而非整张图）压在站址上
-          pixelOffset: new Cesium.Cartesian2(stationSymbol.offset.x, stationSymbol.offset.y),
-          verticalOrigin: Cesium.VerticalOrigin.CENTER,
-          disableDepthTestDistance: Number.POSITIVE_INFINITY,
-        },
-        label: { ...tagLabel({ offset: [0, -28] }), text: t('cesium.direction.station') },
-      });
-      addScanRing(instance, { lon: STATION.lng, lat: STATION.lat, color: '#fa8c16', maxRadius: 280_000, duration: 4 });
-
-      // 覆盖带：外缘发光描边 + 半透明填充（每能力 5 档，内环挖孔成带）
-      bandsRef.current = CAPABILITIES.flatMap((capability) => {
-        const css = CAPABILITY_CSS[capability];
-        return BAND_RATIOS.slice(0, -1).map((outer, i) => {
-          const inner = BAND_RATIOS[i + 1];
-          return layer.entities.add({
-            polygon: {
-              hierarchy: bandHierarchy(capability, outer, inner),
-              material: cesiumColor(css, 0.05 + 0.03 * (BAND_RATIOS.length - 2 - i)),
-              outline: i === 0,
-              outlineColor: cesiumColor(css, 0.8),
-            },
-          });
-        });
-      });
-
-      // 测向波束：静态圆 + GPU 波束着色器（方位取自 Cesium 时钟：暂停即冻结、倍速即加速）。
-      // 早先 canvas 余辉每 100ms 换一次纹理并重建贴地图元，波束 10 帧一跳且整页掉帧
-      sweepRef.current = layer.entities.add({
-        position: Cesium.Cartesian3.fromDegrees(STATION.lng, STATION.lat),
-        ellipse: {
-          semiMajorAxis: 240_000,
-          semiMinorAxis: 240_000,
-          material: radarSweepMaterial('#408cff', (time) =>
-            sweepAngle(time ? Cesium.JulianDate.secondsDifference(time, epoch) : 0),
-          ),
-        },
-      });
-
-      // 绕站目标：军标符号 + 航向旋转 + 截获状态标签。位置按解析式逐帧求值（与裕量面板同一函数），
-      // 覆盖整个 12h 时钟窗口——曾只在 0..1200s 采样，超出末样本后 getValue 返回 undefined，目标全部消失
-      TARGETS.forEach((target) => {
-        const position = new Cesium.CallbackPositionProperty((time, result) => {
-          const p = targetPosition(
-            target,
-            Cesium.JulianDate.secondsDifference(time ?? instance.clock.currentTime, epoch),
-          );
-          return Cesium.Cartesian3.fromDegrees(p.longitude, p.latitude, p.altitude, undefined, result);
-        }, false);
-        const symbol = militarySymbol(target.kind === 'aircraft' ? 'air' : 'sea', 'neutral', {
-          size: target.kind === 'aircraft' ? 24 : 22,
-        });
-        const entity = layer.entities.add({
-          id: target.id,
-          position,
-          billboard: {
-            image: symbol.dataUrl,
-            width: symbol.width,
-            height: symbol.height,
-            alignedAxis: Cesium.Cartesian3.UNIT_Z,
-            rotation: headingRotation(instance, position, 120),
-            verticalOrigin: Cesium.VerticalOrigin.CENTER,
-            disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          },
-          label: {
-            ...tagLabel({ offset: [0, -20] }),
-            text: target.id,
-            disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          },
-        });
-        targetsRef.current.set(target.id, entity);
-      });
-
-      const handler = new Cesium.ScreenSpaceEventHandler(instance.scene.canvas);
-      handler.setInputAction((click: { position: Cesium.Cartesian2 }) => {
-        const entity = instance.scene.pick(click.position)?.id as Cesium.Entity | undefined;
-        setPicked(TARGETS.find((target) => target.id === entity?.id));
-      }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
-      // 主体取景：以监测站为球心、最远截获距离为半径的包围球，pitch -50 斜视、
-      // 显式 range（zoomTo 的自动定距在含时变属性的场景实测不生效，改用同级 flyToBoundingSphere）
-      void instance.camera.flyToBoundingSphere(
-        new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(STATION.lng, STATION.lat), 260_000),
-        {
-          offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-50), 760_000),
-          duration: 2.6,
-        },
-      );
-      return () => {
-        handler.destroy();
-        if (!instance.isDestroyed()) instance.dataSources.remove(layer, true);
-      };
-    },
-  });
-
-  /* 心跳（1Hz）：目标截获状态 + 裕量面板。位置随 Cesium 时钟，判定用同一时间源 */
   useEffect(() => {
-    if (!viewer || viewer.isDestroyed()) return undefined;
-    let last = -1;
-    const onTick = () => {
-      const seconds = Cesium.JulianDate.secondsDifference(viewer.clock.currentTime, epoch);
-      if (seconds < 0 || Math.floor(seconds) === last) return;
-      last = Math.floor(seconds);
-      const next: Record<string, number> = {};
-      TARGETS.forEach((target) => {
-        next[target.id] = interceptMarginKm(target, seconds);
-        const entity = targetsRef.current.get(target.id);
-        if (!entity?.label) return;
-        const detected = isIntercepted(target, seconds);
-        entity.label.text = new Cesium.ConstantProperty(
-          detected ? `${target.id} · ${t('cesium.direction.detected')}` : target.id,
-        );
-        entity.label.fillColor = new Cesium.ConstantProperty(
-          detected ? cesiumColor('#95de64') : Cesium.Color.WHITE.withAlpha(0.75),
-        );
-      });
-      setMargins(next);
-    };
-    viewer.clock.onTick.addEventListener(onTick);
-    return () => {
-      if (!viewer.isDestroyed()) viewer.clock.onTick.removeEventListener(onTick);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- epoch 挂载时冻结进 ref、TARGETS 为模块常量;省略的只有 t(整页重载稳定)
-  }, [viewer]);
+    loadAis().then(setDs, (error: unknown) => setLoadError(String(error)));
+  }, []);
 
-  // 模式切换：覆盖带与波束各自显隐
+  // 打开时选一艘：地址栏里的，否则选此刻能交会的最大一艘航行中的船
   useEffect(() => {
-    bandsRef.current.forEach((entity) => {
-      entity.show = mode !== 'sweep';
+    if (!ds) return;
+    const fromUrl = initial.mmsi ? ds.vessels.findIndex((v) => v.mmsi === initial.mmsi) : -1;
+    if (fromUrl >= 0) {
+      setSelected(fromUrl);
+      return;
+    }
+    let best = -1;
+    ds.vessels.forEach((v, i) => {
+      const s = stateAt(v, initial.sec);
+      if (!s?.underway || !readDf(v, initial.sec, initial.sigma)?.fix) return;
+      if (best < 0 || (v.length ?? 0) > (ds.vessels[best].length ?? 0)) best = i;
     });
-    if (sweepRef.current) sweepRef.current.show = mode !== 'bands';
-  }, [mode, viewer]);
+    if (best >= 0) setSelected(best);
+  }, [ds, initial]);
 
-  // TimeDeck 播放/暂停与倍速必须同步到 viewer.clock（与 Heatmap/Trajectory/Situation 同一模式）；
-  // 此前只在 onReady 里设过一次，导致播放控制与 ×1/×4/×16 按钮完全失效
-  useEffect(() => {
-    if (viewer && !viewer.isDestroyed()) viewer.clock.shouldAnimate = playing;
-  }, [viewer, playing]);
+  const allVisible = useMemo(() => new Uint8Array(ds?.vessels.length ?? 0).fill(1), [ds]);
+
+  const { containerRef, viewer, error, basemapFailed, retry } = useCesiumViewer({ home: HOME, entry: ENTRY });
 
   useEffect(() => {
-    if (viewer && !viewer.isDestroyed()) viewer.clock.multiplier = speed;
-  }, [viewer, speed]);
+    if (!viewer || !ds) return undefined;
+    const start = Cesium.JulianDate.fromDate(new Date(ds.startMs));
+    Object.assign(viewer.clock, {
+      startTime: start.clone(),
+      stopTime: Cesium.JulianDate.addSeconds(start, ds.durationSec, new Cesium.JulianDate()),
+      currentTime: Cesium.JulianDate.addSeconds(start, initial.sec, new Cesium.JulianDate()),
+      clockRange: Cesium.ClockRange.LOOP_STOP,
+      clockStep: Cesium.ClockStep.SYSTEM_CLOCK_MULTIPLIER,
+    });
+    const previousMaxChange = viewer.scene.maximumRenderTimeChange;
+    viewer.scene.maximumRenderTimeChange = 0;
+    const font = '600 13px system-ui, sans-serif';
+    const ais = createAisLayer(viewer, ds, font);
+    aisRef.current = ais;
+    const df = createDfLayer(
+      viewer,
+      DF_STATIONS,
+      DF_STATIONS.map((st) => t(`df.station.${st.key}`)),
+      font,
+    );
+    setDfLayer(df);
 
-  const stats = useMemo(() => CAPABILITIES.map((capability) => ({ capability, ...capabilityStats(capability) })), []);
-  const interceptStats = stats.find((row) => row.capability === 'intercept');
-  const polarSeries = useMemo<PolarSeries[]>(
+    let lastUi = 0;
+    const onTick = (clock: Cesium.Clock) => {
+      const now = Cesium.JulianDate.secondsDifference(clock.currentTime, start);
+      ais.update({ sec: now });
+      const wall = performance.now();
+      if (wall - lastUi >= UI_TICK_MS) {
+        lastUi = wall;
+        setSec(now);
+      }
+    };
+    const removeTick = viewer.clock.onTick.addEventListener(onTick);
+    onTick(viewer.clock);
+
+    const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+    let pending: Cesium.Cartesian2 | undefined;
+    let raf = 0;
+    handler.setInputAction((movement: Cesium.ScreenSpaceEventHandler.MotionEvent) => {
+      pending = movement.endPosition;
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        if (!pending) return;
+        const index = ais.pick(pending);
+        setHovered(index);
+        setTip(index === undefined ? undefined : { index, x: pending.x, y: pending.y });
+        viewer.scene.canvas.style.cursor = index === undefined ? '' : 'pointer';
+      });
+    }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+    handler.setInputAction((click: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
+      const index = ais.pick(click.position);
+      if (index !== undefined) {
+        setSelected(index);
+        setDrill(false);
+      }
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      handler.destroy();
+      removeTick();
+      ais.destroy();
+      df.destroy();
+      aisRef.current = undefined;
+      setDfLayer(undefined);
+      if (!viewer.isDestroyed()) viewer.scene.maximumRenderTimeChange = previousMaxChange;
+    };
+    // 站名只在建图层时读一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewer, ds, initial]);
+
+  useEffect(() => {
+    aisRef.current?.update({ visible: allVisible, selected, hovered });
+  }, [allVisible, selected, hovered, dfLayer]);
+
+  useEffect(() => {
+    if (!viewer) return;
+    viewer.clock.shouldAnimate = playing;
+    viewer.clock.multiplier = speed;
+  }, [viewer, playing, speed]);
+
+  // 此刻全港的核验：每 250ms 跟着回放刷新一次
+  const live: DfLive = useMemo(() => {
+    const inView = DF_STATIONS.map(() => 0);
+    const flagged: DfLive['flagged'] = [];
+    const offsets: number[] = [];
+    let present = 0;
+    ds?.vessels.forEach((v, i) => {
+      const r = readDf(v, sec, sigma);
+      if (!r) return;
+      present += 1;
+      r.bearings.forEach((b) => {
+        inView[b.station] += 1;
+      });
+      if (!r.fix) return;
+      offsets.push(r.fix.offsetM);
+      if (r.fix.mismatch) flagged.push({ index: i, offsetM: r.fix.offsetM });
+    });
+    offsets.sort((a, b) => a - b);
+    flagged.sort((a, b) => b.offsetM - a.offsetM);
+    return { present, fixed: offsets.length, flagged, inView, medianOffsetM: offsets[offsets.length >> 1] ?? 0 };
+  }, [ds, sec, sigma]);
+
+  const reading: DfReading | undefined = useMemo(
     () =>
-      CAPABILITIES.map((capability) => ({
-        key: capability,
-        label: t(`cesium.direction.${capability}`),
-        color: CAPABILITY_CSS[capability],
-        points: polarPattern(capability, 72),
-      })),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- polarPattern/CAPABILITIES 为纯模块函数;唯一捕获 t,切语言整页重载
-    [],
+      ds && selected !== undefined
+        ? readDf(ds.vessels[selected], sec, sigma, DF_STATIONS, drill ? DRILL_OFFSET_KM : undefined)
+        : undefined,
+    [ds, selected, sec, sigma, drill],
   );
 
-  const legend = (
-    <div className="scene-panel">
-      <div className="scene-panel-title">{t('cesium.direction.legend')}</div>
-      <Space direction="vertical" size={2}>
-        {stats.map((row) => (
-          <Badge
-            key={row.capability}
-            color={CAPABILITY_CSS[row.capability]}
-            text={t('cesium.direction.stats', {
-              name: t(`cesium.direction.${row.capability}`),
-              max: row.max.toFixed(0),
-              min: row.min.toFixed(0),
-              avg: row.avg.toFixed(0),
-            })}
-            className="text-xs"
-          />
-        ))}
-      </Space>
-    </div>
+  useEffect(() => dfLayer?.setReading(reading), [dfLayer, reading]);
+  useEffect(() => {
+    if (!dfLayer || !ds) return;
+    const points: [number, number][] = live.flagged
+      .filter((f) => f.index !== selected)
+      .map((f) => {
+        const s = stateAt(ds.vessels[f.index], sec)!;
+        return [s.lon, s.lat];
+      });
+    // 演练时被挪开的选中船也算一个
+    if (reading?.fix?.mismatch) points.push([reading.lon, reading.lat]);
+    dfLayer.setFlags(points);
+  }, [dfLayer, ds, live, selected, reading, sec]);
+
+  // 地址栏
+  useEffect(() => {
+    if (!ds) return;
+    const url = new URL(window.location.href);
+    if (selected !== undefined) url.searchParams.set('v', ds.vessels[selected].mmsi);
+    else url.searchParams.delete('v');
+    url.searchParams.set('s', String(sigma));
+    url.searchParams.delete('t');
+    window.history.replaceState(window.history.state, '', url);
+  }, [ds, selected, sigma]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !isTypingTarget(event.target)) {
+        setSelected(undefined);
+        setDrill(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const flyTo = useCallback(
+    (index: number) => {
+      if (!viewer || !ds) return;
+      const s = stateAt(ds.vessels[index], sec);
+      if (!s) return;
+      viewer.camera.flyToBoundingSphere(
+        new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(s.lon, s.lat, 0), 2000),
+        { offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-55), 16_000), duration: 1.2 },
+      );
+    },
+    [viewer, ds, sec],
   );
 
-  const targetPanel = (
-    <div className="scene-panel">
-      <div className="scene-panel-title">{t('cesium.direction.targets')}</div>
-      <div className="flex flex-col gap-1">
-        {TARGETS.map((target) => {
-          const margin = margins[target.id];
-          const detected = margin !== undefined && margin >= 0;
-          return (
-            <Button
-              key={target.id}
-              size="small"
-              type={picked?.id === target.id ? 'primary' : 'text'}
-              className="flex h-auto items-center justify-between py-1"
-              onClick={() => {
-                setPicked(target);
-                const entity = targetsRef.current.get(target.id);
-                if (viewer && entity) viewer.flyTo(entity, { duration: 1.2 });
-              }}
-            >
-              <span className="font-mono text-[11px]">{target.id}</span>
-              <span className={`font-mono text-[11px] ${detected ? 'text-[#52c41a]' : 'opacity-60'}`}>
-                {margin === undefined ? '—' : `${margin > 0 ? '+' : ''}${margin.toFixed(0)} km`}
-              </span>
-            </Button>
-          );
-        })}
-      </div>
-      <Typography.Paragraph type="secondary" className="mt-2 mb-0 text-[11px]">
-        {t('cesium.direction.marginHint')}
-      </Typography.Paragraph>
-    </div>
+  const select = useCallback(
+    (index: number) => {
+      setSelected(index);
+      setDrill(false);
+      flyTo(index);
+    },
+    [flyTo],
   );
 
-  const polarPanel = (
-    <div className="scene-panel">
-      <div className="scene-panel-title">{t('cesium.direction.polar')}</div>
-      <PolarPlot series={polarSeries} />
-    </div>
-  );
-
-  const detail = picked ? (
-    <div className="scene-panel">
-      <div className="scene-panel-title">{picked.id}</div>
-      <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
-        <Typography.Text type="secondary">{t('cesium.direction.kind')}</Typography.Text>
-        <span>{t(`cesium.direction.${picked.kind}`)}</span>
-        <Typography.Text type="secondary">{t('cesium.direction.radius')}</Typography.Text>
-        <span className="font-mono">{picked.radiusKm} km</span>
-        <Typography.Text type="secondary">{t('cesium.direction.groundSpeed')}</Typography.Text>
-        <span className="font-mono">{(Math.abs(picked.angularSpeed) * picked.radiusKm * 36).toFixed(0)} km/h</span>
-        <Typography.Text type="secondary">{t('cesium.direction.margin')}</Typography.Text>
-        <span className="font-mono">
-          {margins[picked.id] === undefined ? '—' : `${margins[picked.id].toFixed(1)} km`}
-        </span>
-      </div>
-    </div>
-  ) : (
-    <div className="scene-panel">
-      <Empty
-        image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description={t('cesium.direction.pickHint')}
-        styles={{ image: { height: 36 } }}
-        className="my-1"
-      />
-    </div>
-  );
+  const tipVessel = tip && ds ? ds.vessels[tip.index] : undefined;
+  const tipReading = tipVessel ? readDf(tipVessel, sec, sigma) : undefined;
 
   return (
-    <DemoPage descriptionId="page.cesium.direction.desc" source="src/pages/Map/Cesium/capabilityModel.ts">
-      <SceneStage
-        containerRef={containerRef}
-        viewer={viewer}
-        error={error}
-        basemapFailed={basemapFailed}
-        onRetryBasemap={retry}
-        title={t('cesium.direction.title')}
-        kpis={[
-          { label: t('cesium.direction.kpi.station'), value: 1 },
-          { label: t('cesium.direction.kpi.targets'), value: TARGETS.length },
-          {
-            label: t('cesium.direction.kpi.intercepted'),
-            value: TARGETS.filter((tg) => margins[tg.id] !== undefined && margins[tg.id] >= 0).length,
-            tone: 'success',
-          },
-          {
-            label: t('cesium.direction.kpi.maxRange'),
-            value: interceptStats ? `${interceptStats.max.toFixed(0)} km` : '—',
-          },
-        ]}
-        actions={
-          <Segmented
-            size="small"
-            value={mode}
-            onChange={(value) => setMode(value as Mode)}
-            options={[
-              { value: 'bands', label: t('cesium.direction.modeBands') },
-              { value: 'sweep', label: t('cesium.direction.modeSweep') },
-              { value: 'both', label: t('cesium.direction.modeBoth') },
-            ]}
-          />
+    <DemoPage descriptionId="page.cesium.direction.desc" source="src/pages/Map/Cesium/Direction.tsx">
+      <MapWorkbench
+        left={
+          ds ? (
+            <DfLeftPanel
+              ds={ds}
+              sigma={sigma}
+              onSigma={setSigma}
+              live={live}
+              selected={selected}
+              onSelect={select}
+              onHover={setHovered}
+            />
+          ) : null
         }
-        panels={targetPanel}
-        rightPanels={
-          <>
-            {detail}
-            {polarPanel}
-          </>
+        right={
+          ds && selected !== undefined ? (
+            <DfVesselPanel
+              ds={ds}
+              index={selected}
+              reading={reading}
+              drill={drill}
+              onDrill={setDrill}
+              onLocate={() => flyTo(selected)}
+              onClose={() => {
+                setSelected(undefined);
+                setDrill(false);
+              }}
+            />
+          ) : undefined
         }
-        legend={legend}
-        timeDeck={
-          <TimeDeck
-            viewer={viewer}
-            playing={playing}
-            onPlayingChange={setPlaying}
-            speed={speed}
-            onSpeedChange={setSpeed}
-            speeds={[1, 4, 16]}
-          />
-        }
-      />
+      >
+        <CesiumMap
+          containerRef={containerRef}
+          viewer={viewer}
+          error={error}
+          basemapFailed={basemapFailed}
+          onRetryBasemap={retry}
+        >
+          {loadError && (
+            <div className="absolute inset-x-3 top-3 z-20">
+              <Alert type="error" showIcon title={loadError} />
+            </div>
+          )}
+          {ds && viewer && (
+            <>
+              <div className="sit-live">
+                {t('df.live', { present: live.present, fixed: live.fixed, flagged: live.flagged.length })}
+              </div>
+              <ConfigProvider theme={SCENE_THEME}>
+                <div className="map-wb-timeline">
+                  <TimeDeck
+                    viewer={viewer}
+                    playing={playing}
+                    onPlayingChange={setPlaying}
+                    speed={speed}
+                    onSpeedChange={setSpeed}
+                    speeds={SPEEDS}
+                    formatTime={(elapsed) => portClock(ds, elapsed, true)}
+                  />
+                </div>
+              </ConfigProvider>
+            </>
+          )}
+          {tip && tipVessel && (
+            <div className="map-wb-tip absolute z-10" style={{ left: tip.x + 14, top: tip.y + 14 }}>
+              <div className="font-semibold">{vesselLabel(tipVessel)}</div>
+              {tipReading?.fix
+                ? t(tipReading.fix.mismatch ? 'df.tip.mismatch' : 'df.tip.ok', { m: fmt(tipReading.fix.offsetM) })
+                : t('df.tip.nofix')}
+            </div>
+          )}
+          <DataBadge>{t('df.badge')}</DataBadge>
+        </CesiumMap>
+      </MapWorkbench>
     </DemoPage>
   );
 }

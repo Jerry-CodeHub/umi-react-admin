@@ -17,7 +17,7 @@ export default {
   'menu.map.openlayers': 'OpenLayers',
   'menu.map.cesium': 'Cesium 三维',
   'menu.map.cesium.geohash': 'GeoHash 网格',
-  'menu.map.cesium.direction': '方位测距',
+  'menu.map.cesium.direction': '测向定位',
   'menu.map.cesium.heatmap': '覆盖预测',
   'menu.map.cesium.trajectory': '路测回放',
   'menu.map.cesium.select': '范围统计与测距',

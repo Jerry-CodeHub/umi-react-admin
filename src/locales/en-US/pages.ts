@@ -21,7 +21,7 @@ export default {
   'page.cesium.geohash.desc':
     '689k US radio cells merged into GeoHash columns in 3D: see where coverage is densest and where 5G leads, hover for the city, click for details.',
   'page.cesium.direction.desc':
-    'How far a direction-finding station can intercept, locate and demodulate signals, with three coverage layers and a live sweep.',
+    'Check the AIS positions of real ships at the Port of Los Angeles with three shore DF stations: crossing bearings, a 95% error ellipse, a list of ships whose positions do not match, and a spoofing drill.',
   'page.cesium.heatmap.desc':
     'Predicted 4G and 5G signal across the Los Angeles basin from real site locations: signal strength, best server and overlap, with a readout of the strongest sites at any point.',
   'page.cesium.trajectory.desc':

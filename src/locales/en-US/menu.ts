@@ -17,7 +17,7 @@ export default {
   'menu.map.openlayers': 'OpenLayers',
   'menu.map.cesium': 'Cesium 3D',
   'menu.map.cesium.geohash': 'GeoHash grid',
-  'menu.map.cesium.direction': 'Bearing & range',
+  'menu.map.cesium.direction': 'DF position check',
   'menu.map.cesium.heatmap': 'Coverage prediction',
   'menu.map.cesium.trajectory': 'Drive test',
   'menu.map.cesium.select': 'Area statistics',

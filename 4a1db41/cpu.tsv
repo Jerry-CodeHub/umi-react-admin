@@ -1,0 +1,9 @@
+页面	JS(KB)	数据(KB)	静止JS(ms/s)	拖动JS(ms/s)	缩放JS(ms/s)	拖动主线程(ms/s)	悬停JS(ms/s)	堆(MB)
+amap	2525	837	1	55	26	280	26	30
+openlayers	2832	837	1	79	57	239	253	214
+cesium-geohash	7963	603	6	14	9	991	364	37
+cesium-direction	7780	449	32	47	36	1000	514	72
+cesium-heatmap	7999	837	10	21	17	992	21	44
+cesium-trajectory	7554	844	62	83	56	1000	54	67
+cesium-select	8261	837	8	28	21	988	528	65
+cesium-situation	7550	449	59	71	61	1000	494	87

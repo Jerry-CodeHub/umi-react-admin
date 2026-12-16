@@ -81,7 +81,7 @@ jobs:
             done
           } > "$SHOTS/perf.tsv"
           {
-            printf '页面\tJS(KB)\t数据(KB)\t静止JS(ms/s)\t拖动JS(ms/s)\t缩放JS(ms/s)\t拖动主线程(ms/s)\t堆(MB)\n'
+            printf '页面\tJS(KB)\t数据(KB)\t静止JS(ms/s)\t拖动JS(ms/s)\t缩放JS(ms/s)\t拖动主线程(ms/s)\t悬停JS(ms/s)\t堆(MB)\n'
             for name in amap openlayers cesium-geohash cesium-direction cesium-heatmap cesium-trajectory cesium-select cesium-situation; do
               if [ -f "$SHOTS/$name.cpu" ]; then cat "$SHOTS/$name.cpu"; else printf '%s\t超时或失败\n' "$name"; fi
             done

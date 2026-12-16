@@ -151,6 +151,21 @@ test.describe('地图截图', () => {
         await page.waitForTimeout(Math.max(0, 3_000 - (Date.now() - zoomStart)));
         m4 = await metrics();
       }
+      // 悬停：不按键在地图上来回移动 3 秒（悬停拾取、提示卡片的开销），量主线程 JS 耗时
+      let m5 = m4;
+      let m6 = m4;
+      if (box) {
+        const cx = box.x + box.width / 2;
+        const cy = box.y + box.height / 2;
+        await page.mouse.move(cx, cy);
+        m5 = await metrics();
+        const hoverStart = Date.now();
+        for (let i = 0; Date.now() - hoverStart < 3_000; i += 1) {
+          await page.mouse.move(cx + Math.sin(i / 5) * 260, cy + Math.cos(i / 7) * 160, { steps: 3 });
+          await page.waitForTimeout(30);
+        }
+        m6 = await metrics();
+      }
       const perSec = (a: Record<string, number>, b: Record<string, number>, key: string) =>
         b.Timestamp > a.Timestamp ? (((b[key] ?? 0) - (a[key] ?? 0)) * 1000) / (b.Timestamp - a.Timestamp) : NaN;
       const bytes = await page.evaluate(() => {
@@ -170,7 +185,8 @@ test.describe('地图截图', () => {
         perSec(m1, m2, 'ScriptDuration').toFixed(0),
         perSec(m3, m4, 'ScriptDuration').toFixed(0),
         perSec(m1, m2, 'TaskDuration').toFixed(0),
-        ((m4.JSHeapUsedSize ?? 0) / 1048576).toFixed(0),
+        perSec(m5, m6, 'ScriptDuration').toFixed(0),
+        ((m6.JSHeapUsedSize ?? 0) / 1048576).toFixed(0),
       ];
       writeFileSync(join(OUT, `${name}.cpu`), `${cpuRow.join('\t')}\n`);
       const longTasks = await page.evaluate(() => (window as unknown as { __lt: number[] }).__lt ?? []);

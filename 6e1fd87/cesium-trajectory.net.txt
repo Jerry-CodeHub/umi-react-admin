@@ -1,7 +1,6 @@
 tiles flag: 1
  200	3
 cdn.jsdelivr.net 200	18
-gibs.earthdata.nasa.gov 200	4
 localhost:4173 200	14
 tile.openstreetmap.org 200	70
 --- failed

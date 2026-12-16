@@ -9,6 +9,9 @@
  * - 右栏逐站列出测得方位、距离和与自报位置的方位差，σ 可调，看精度怎样影响椭圆；
  * - 「演练」把选中船的自报位置挪开 2 公里，模拟 AIS 欺骗，看测向能不能识破；
  * - 回放时间、选中的船、σ 都写进地址栏。
+ *
+ * 回放时刻、全港核验结果、选中船的测向读数都放在值仓库里（replayKit）：时钟每 250ms 推一次，
+ * 一个订阅者算好结果、直接更新三维图层，左右栏和计数只订阅自己要的那份；整页只在选中、σ、演练变化时重渲染。
  */
 import { SCENE_THEME, useCesiumViewer } from '@/components/CesiumViewer';
 import { isNavigating } from '@/components/CesiumViewer/navigation';
@@ -16,7 +19,7 @@ import { TimeDeck } from '@/components/CesiumViewer/TimeDeck';
 import DemoPage from '@/components/DemoPage';
 import { Alert, ConfigProvider } from 'antd';
 import * as Cesium from 'cesium';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { loadAis, portClock, stateAt, vesselLabel, type AisDataset } from '../Shared/aisData';
 import { CesiumMap } from '../Shared/CesiumMap';
 import { DF_STATIONS, readDf, type DfReading } from '../Shared/dfModel';
@@ -24,6 +27,7 @@ import { DataBadge, isTypingTarget, MapWorkbench } from '../Shared/MapWorkbench'
 import { useAreaFormat } from './AreaPanels';
 import { createDfLayer, type DfLayer } from './DfLayer';
 import { DfLeftPanel, DfVesselPanel, DRILL_OFFSET_KM, SIGMAS, type DfLive } from './DfPanels';
+import { flyToPoint, useStoreValue, useValueStore, type ValueStore } from './replayKit';
 import { createAisLayer, type AisLayer } from './SituationLayer';
 
 const SPEEDS = [10, 30, 60, 120];
@@ -32,6 +36,86 @@ const HOME: [number, number, number] = [-118.215, 33.47, 30_000];
 const ENTRY = { heading: 0, pitch: Cesium.Math.toRadians(-52) };
 const UI_TICK_MS = 250;
 const START_SEC = 1800;
+
+type Tip = { index: number; x: number; y: number };
+type AreaFormat = ReturnType<typeof useAreaFormat>;
+
+const EMPTY_LIVE: DfLive = { present: 0, fixed: 0, flagged: [], inView: DF_STATIONS.map(() => 0), medianOffsetM: 0 };
+
+/** 此刻全港的核验：每艘在场的船测一次向、交会、和自报位置比 */
+const computeLive = (ds: AisDataset, sec: number, sigma: number): DfLive => {
+  const inView = DF_STATIONS.map(() => 0);
+  const flagged: DfLive['flagged'] = [];
+  const offsets: number[] = [];
+  let present = 0;
+  ds.vessels.forEach((v, i) => {
+    const r = readDf(v, sec, sigma);
+    if (!r) return;
+    present += 1;
+    r.bearings.forEach((b) => {
+      inView[b.station] += 1;
+    });
+    if (!r.fix) return;
+    offsets.push(r.fix.offsetM);
+    if (r.fix.mismatch) flagged.push({ index: i, offsetM: r.fix.offsetM });
+  });
+  offsets.sort((a, b) => a - b);
+  flagged.sort((a, b) => b.offsetM - a.offsetM);
+  return { present, fixed: offsets.length, flagged, inView, medianOffsetM: offsets[offsets.length >> 1] ?? 0 };
+};
+
+/** 左栏：订阅核验结果 */
+const LiveLeftPanel = memo(function LiveLeftPanel({
+  liveStore,
+  ...props
+}: Omit<ComponentProps<typeof DfLeftPanel>, 'live'> & { liveStore: ValueStore<DfLive> }) {
+  const live = useStoreValue(liveStore);
+  return <DfLeftPanel {...props} live={live} />;
+});
+
+/** 右栏：订阅选中船的测向读数 */
+const LiveVesselPanel = memo(function LiveVesselPanel({
+  readingStore,
+  ...props
+}: Omit<ComponentProps<typeof DfVesselPanel>, 'reading'> & { readingStore: ValueStore<DfReading | undefined> }) {
+  const reading = useStoreValue(readingStore);
+  return <DfVesselPanel {...props} reading={reading} />;
+});
+
+const LiveCount = memo(function LiveCount({ liveStore, t }: { liveStore: ValueStore<DfLive>; t: AreaFormat['t'] }) {
+  const live = useStoreValue(liveStore);
+  return (
+    <div className="sit-live">
+      {t('df.live', { present: live.present, fixed: live.fixed, flagged: live.flagged.length })}
+    </div>
+  );
+});
+
+/** 悬停卡片：鼠标每动一下只重渲染这一小块 */
+const HoverTip = memo(function HoverTip({
+  ds,
+  sigma,
+  tipStore,
+  secStore,
+}: {
+  ds: AisDataset;
+  sigma: number;
+  tipStore: ValueStore<Tip | undefined>;
+  secStore: ValueStore<number>;
+}) {
+  const { t, fmt } = useAreaFormat();
+  const tip = useStoreValue(tipStore);
+  const sec = useStoreValue(secStore);
+  if (!tip) return null;
+  const v = ds.vessels[tip.index];
+  const r = readDf(v, sec, sigma);
+  return (
+    <div className="map-wb-tip absolute z-10" style={{ left: tip.x + 14, top: tip.y + 14 }}>
+      <div className="font-semibold">{vesselLabel(v)}</div>
+      {r?.fix ? t(r.fix.mismatch ? 'df.tip.mismatch' : 'df.tip.ok', { m: fmt(r.fix.offsetM) }) : t('df.tip.nofix')}
+    </div>
+  );
+});
 
 const readQuery = () => {
   const p = new URLSearchParams(window.location.search);
@@ -45,7 +129,7 @@ const readQuery = () => {
 };
 
 export default function Direction() {
-  const { t, fmt } = useAreaFormat();
+  const { t } = useAreaFormat();
   const initial = useMemo(readQuery, []);
   // 时钟当前秒：底图重试会重建 Viewer，重配时钟时接着这一秒，而不是回到地址栏里的初始时刻
   const clockSecRef = useRef(initial.sec);
@@ -55,10 +139,12 @@ export default function Direction() {
   const [selected, setSelected] = useState<number>();
   const [hovered, setHovered] = useState<number>();
   const [drill, setDrill] = useState(false);
-  const [sec, setSec] = useState(initial.sec);
+  const secStore = useValueStore(initial.sec);
+  const liveStore = useValueStore<DfLive>(EMPTY_LIVE);
+  const readingStore = useValueStore<DfReading | undefined>(undefined);
+  const tipStore = useValueStore<Tip | undefined>(undefined);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(30);
-  const [tip, setTip] = useState<{ index: number; x: number; y: number }>();
   const aisRef = useRef<AisLayer | undefined>(undefined);
   const [dfLayer, setDfLayer] = useState<DfLayer>();
 
@@ -122,7 +208,7 @@ export default function Direction() {
       const wall = performance.now();
       if (wall - lastUi >= UI_TICK_MS) {
         lastUi = wall;
-        setSec(now);
+        secStore.set(now);
       }
     };
     const removeTick = viewer.clock.onTick.addEventListener(onTick);
@@ -139,12 +225,12 @@ export default function Direction() {
         if (!pending) return;
         // 拖动、滚轮期间不拾取（逐帧 scene.pick 是拖动时最大的开销），也不挂悬停卡片
         if (isNavigating(viewer)) {
-          setTip(undefined);
+          tipStore.set(undefined);
           return;
         }
         const index = ais.pick(pending);
         setHovered(index);
-        setTip(index === undefined ? undefined : { index, x: pending.x, y: pending.y });
+        tipStore.set(index === undefined ? undefined : { index, x: pending.x, y: pending.y });
         viewer.scene.canvas.style.cursor = index === undefined ? '' : 'pointer';
       });
     }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
@@ -168,7 +254,7 @@ export default function Direction() {
     };
     // 站名只在建图层时读一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewer, ds, initial]);
+  }, [viewer, ds, initial, secStore, tipStore]);
 
   useEffect(() => {
     aisRef.current?.update({ visible: allVisible, selected, hovered });
@@ -180,49 +266,34 @@ export default function Direction() {
     viewer.clock.multiplier = speed;
   }, [viewer, playing, speed]);
 
-  // 此刻全港的核验：每 250ms 跟着回放刷新一次
-  const live: DfLive = useMemo(() => {
-    const inView = DF_STATIONS.map(() => 0);
-    const flagged: DfLive['flagged'] = [];
-    const offsets: number[] = [];
-    let present = 0;
-    ds?.vessels.forEach((v, i) => {
-      const r = readDf(v, sec, sigma);
-      if (!r) return;
-      present += 1;
-      r.bearings.forEach((b) => {
-        inView[b.station] += 1;
-      });
-      if (!r.fix) return;
-      offsets.push(r.fix.offsetM);
-      if (r.fix.mismatch) flagged.push({ index: i, offsetM: r.fix.offsetM });
-    });
-    offsets.sort((a, b) => a - b);
-    flagged.sort((a, b) => b.offsetM - a.offsetM);
-    return { present, fixed: offsets.length, flagged, inView, medianOffsetM: offsets[offsets.length >> 1] ?? 0 };
-  }, [ds, sec, sigma]);
-
-  const reading: DfReading | undefined = useMemo(
-    () =>
-      ds && selected !== undefined
-        ? readDf(ds.vessels[selected], sec, sigma, DF_STATIONS, drill ? DRILL_OFFSET_KM : undefined)
-        : undefined,
-    [ds, selected, sec, sigma, drill],
-  );
-
-  useEffect(() => dfLayer?.setReading(reading), [dfLayer, reading]);
+  // 此刻全港的核验和选中船的测向：时钟每 250ms 推一次，在这里算好，直接更新三维图层，
+  // 再放进仓库给左右栏、计数订阅；不经过页面 state，整页不跟着重渲染
   useEffect(() => {
-    if (!dfLayer || !ds) return;
-    const points: [number, number][] = live.flagged
-      .filter((f) => f.index !== selected)
-      .map((f) => {
-        const s = stateAt(ds.vessels[f.index], sec)!;
-        return [s.lon, s.lat];
-      });
-    // 演练时被挪开的选中船也算一个
-    if (reading?.fix?.mismatch) points.push([reading.lon, reading.lat]);
-    dfLayer.setFlags(points);
-  }, [dfLayer, ds, live, selected, reading, sec]);
+    if (!ds) return undefined;
+    const recompute = () => {
+      const sec = secStore.get();
+      const live = computeLive(ds, sec, sigma);
+      const reading =
+        selected !== undefined
+          ? readDf(ds.vessels[selected], sec, sigma, DF_STATIONS, drill ? DRILL_OFFSET_KM : undefined)
+          : undefined;
+      liveStore.set(live);
+      readingStore.set(reading);
+      if (!dfLayer) return;
+      dfLayer.setReading(reading);
+      const points: [number, number][] = live.flagged
+        .filter((f) => f.index !== selected)
+        .map((f) => {
+          const s = stateAt(ds.vessels[f.index], sec)!;
+          return [s.lon, s.lat];
+        });
+      // 演练时被挪开的选中船也算一个
+      if (reading?.fix?.mismatch) points.push([reading.lon, reading.lat]);
+      dfLayer.setFlags(points);
+    };
+    recompute();
+    return secStore.subscribe(recompute);
+  }, [ds, dfLayer, secStore, liveStore, readingStore, sigma, selected, drill]);
 
   // 地址栏
   useEffect(() => {
@@ -246,17 +317,15 @@ export default function Direction() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // 读时钟的引用而不是 state：flyTo 不随时刻变化重建，左栏的回调保持稳定
   const flyTo = useCallback(
     (index: number) => {
       if (!viewer || !ds) return;
-      const s = stateAt(ds.vessels[index], sec);
+      const s = stateAt(ds.vessels[index], clockSecRef.current);
       if (!s) return;
-      viewer.camera.flyToBoundingSphere(
-        new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(s.lon, s.lat, 0), 2000),
-        { offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-55), 16_000), duration: 1.2 },
-      );
+      flyToPoint(viewer, s.lon, s.lat, { range: 16_000, minRange: 6000, pitchDeg: -55, radius: 2000 });
     },
-    [viewer, ds, sec],
+    [viewer, ds],
   );
 
   const select = useCallback(
@@ -268,19 +337,25 @@ export default function Direction() {
     [flyTo],
   );
 
-  const tipVessel = tip && ds ? ds.vessels[tip.index] : undefined;
-  const tipReading = tipVessel ? readDf(tipVessel, sec, sigma) : undefined;
+  const formatTime = useCallback((elapsed: number) => (ds ? portClock(ds, elapsed, true) : ''), [ds]);
+  const locate = useCallback(() => {
+    if (selected !== undefined) flyTo(selected);
+  }, [flyTo, selected]);
+  const close = useCallback(() => {
+    setSelected(undefined);
+    setDrill(false);
+  }, []);
 
   return (
     <DemoPage descriptionId="page.cesium.direction.desc" source="src/pages/Map/Cesium/Direction.tsx">
       <MapWorkbench
         left={
           ds ? (
-            <DfLeftPanel
+            <LiveLeftPanel
               ds={ds}
               sigma={sigma}
               onSigma={setSigma}
-              live={live}
+              liveStore={liveStore}
               selected={selected}
               onSelect={select}
               onHover={setHovered}
@@ -289,17 +364,14 @@ export default function Direction() {
         }
         right={
           ds && selected !== undefined ? (
-            <DfVesselPanel
+            <LiveVesselPanel
               ds={ds}
               index={selected}
-              reading={reading}
+              readingStore={readingStore}
               drill={drill}
               onDrill={setDrill}
-              onLocate={() => flyTo(selected)}
-              onClose={() => {
-                setSelected(undefined);
-                setDrill(false);
-              }}
+              onLocate={locate}
+              onClose={close}
             />
           ) : undefined
         }
@@ -318,9 +390,7 @@ export default function Direction() {
           )}
           {ds && viewer && (
             <>
-              <div className="sit-live">
-                {t('df.live', { present: live.present, fixed: live.fixed, flagged: live.flagged.length })}
-              </div>
+              <LiveCount liveStore={liveStore} t={t} />
               <ConfigProvider theme={SCENE_THEME}>
                 <div className="map-wb-timeline">
                   <TimeDeck
@@ -330,20 +400,13 @@ export default function Direction() {
                     speed={speed}
                     onSpeedChange={setSpeed}
                     speeds={SPEEDS}
-                    formatTime={(elapsed) => portClock(ds, elapsed, true)}
+                    formatTime={formatTime}
                   />
                 </div>
               </ConfigProvider>
             </>
           )}
-          {tip && tipVessel && (
-            <div className="map-wb-tip absolute z-10" style={{ left: tip.x + 14, top: tip.y + 14 }}>
-              <div className="font-semibold">{vesselLabel(tipVessel)}</div>
-              {tipReading?.fix
-                ? t(tipReading.fix.mismatch ? 'df.tip.mismatch' : 'df.tip.ok', { m: fmt(tipReading.fix.offsetM) })
-                : t('df.tip.nofix')}
-            </div>
-          )}
+          {ds && <HoverTip ds={ds} sigma={sigma} tipStore={tipStore} secStore={secStore} />}
           <DataBadge>{t('df.badge')}</DataBadge>
         </CesiumMap>
       </MapWorkbench>

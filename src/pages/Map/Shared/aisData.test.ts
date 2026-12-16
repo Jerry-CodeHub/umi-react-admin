@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeAis, deriveEvents, isPresent, portClock, reportIndexAt, stateAt } from './aisData';
+import { decodeAis, deriveEvents, isPresent, portClock, reportIndexAt, reportIndexFrom, stateAt } from './aisData';
 
 const meta = {
   source: 's',
@@ -62,6 +62,14 @@ describe('aisData', () => {
     expect(s.underway).toBe(true);
     expect(stateAt(v, 3100)).toBeUndefined();
     expect(isPresent(v, 3030)).toBe(true);
+  });
+
+  it('finds the report index from a hint exactly like the binary search', () => {
+    for (const hint of [-1, 0, 3, 7, 12, 30, 99]) {
+      for (const sec of [-50, 0, 99, 100, 750, 1234, 2999, 3000, 3100]) {
+        expect(reportIndexFrom(v, sec, hint)).toBe(reportIndexAt(v, sec));
+      }
+    }
   });
 
   it('derives departure and disappearance from the reports', () => {

@@ -20,6 +20,7 @@ import {
   type VesselCategory,
 } from '../Shared/aisData';
 import { PanelSection } from '../Shared/MapWorkbench';
+import { useStoreSelector, useStoreValue, type ValueStore } from './replayKit';
 
 const useT = () => {
   const intl = useIntl();
@@ -158,8 +159,25 @@ export const LeftPanel = memo(function LeftPanel(props: LeftPanelProps) {
   );
 });
 
+/** 航速图上的当前时刻竖线：只有它跟着时钟重渲染 */
+function SpeedCursor({
+  clock,
+  durationSec,
+  width,
+  height,
+}: {
+  clock: ValueStore<number>;
+  durationSec: number;
+  width: number;
+  height: number;
+}) {
+  const sec = useStoreValue(clock);
+  const x = (sec / durationSec) * width;
+  return <line x1={x} x2={x} y1={0} y2={height} stroke="var(--ant-color-text)" strokeDasharray="2 2" />;
+}
+
 /** 航速随时间的小折线，竖线标出当前回放时刻（Flightradar24 航班卡片里的高度/速度曲线） */
-function SpeedChart({ ds, v, sec }: { ds: AisDataset; v: Vessel; sec: number }) {
+function SpeedChart({ ds, v, clock }: { ds: AisDataset; v: Vessel; clock: ValueStore<number> }) {
   const W = 296;
   const H = 64;
   const path = useMemo(() => {
@@ -179,7 +197,6 @@ function SpeedChart({ ds, v, sec }: { ds: AisDataset; v: Vessel; sec: number }) 
     }
     return { d, top };
   }, [ds, v]);
-  const x = (sec / ds.durationSec) * W;
   return (
     <svg viewBox={`0 0 ${W} ${H + 14}`} className="block w-full" role="img" aria-hidden>
       <line x1={0} x2={W} y1={H} y2={H} stroke="var(--ant-color-split)" />
@@ -187,7 +204,7 @@ function SpeedChart({ ds, v, sec }: { ds: AisDataset; v: Vessel; sec: number }) 
         {path.top}
       </text>
       <path d={path.d} fill="none" stroke={CATEGORY_COLOR[v.category]} strokeWidth={1.5} />
-      <line x1={x} x2={x} y1={0} y2={H} stroke="var(--ant-color-text)" strokeDasharray="2 2" />
+      <SpeedCursor clock={clock} durationSec={ds.durationSec} width={W} height={H} />
       <text x={0} y={H + 12} fontSize={10} fill="var(--ant-color-text-tertiary)">
         {portClock(ds, 0)}
       </text>
@@ -206,7 +223,7 @@ interface EventListProps {
   showName?: boolean;
 }
 
-function EventList({ ds, events, indexOf, onJump, showName = true }: EventListProps) {
+const EventList = memo(function EventList({ ds, events, indexOf, onJump, showName = true }: EventListProps) {
   const { t } = useT();
   return (
     <ul className="m-0 list-none p-0">
@@ -235,20 +252,29 @@ function EventList({ ds, events, indexOf, onJump, showName = true }: EventListPr
       })}
     </ul>
   );
-}
+});
 
-export function EventFeed(props: Omit<EventListProps, 'showName'> & { sec: number }) {
-  const { t } = useT();
-  const { events, sec } = props;
-  // 二分出已发生的事件数（每帧都算，很便宜）；列表只在这个数变化时重切，最新的在上面，最多 80 条。
-  // 按数量而不是按时间分桶缓存，回拖时间轴也不会露出还没发生的事件
-  let happened = 0;
+/** 已发生（sec 不晚于当前时刻）的事件数：事件按时刻排好序，二分 */
+const countHappened = (events: AisEvent[], sec: number) => {
+  let lo = 0;
   let hi = events.length;
-  while (happened < hi) {
-    const mid = (happened + hi) >> 1;
-    if (events[mid].sec <= sec) happened = mid + 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (events[mid].sec <= sec) lo = mid + 1;
     else hi = mid;
   }
+  return lo;
+};
+
+export const EventFeed = memo(function EventFeed({
+  clock,
+  ...props
+}: Omit<EventListProps, 'showName'> & { clock: ValueStore<number> }) {
+  const { t } = useT();
+  const { events } = props;
+  // 只订阅「已发生的事件数」：跨过一条事件才重渲染，不跟着 4Hz 时钟刷。
+  // 列表只在这个数变化时重切，最新的在上面，最多 80 条；按数量而不是按时间分桶缓存，回拖时间轴也不会露出还没发生的事件
+  const happened = useStoreSelector(clock, (sec) => countHappened(events, sec));
   const shown = useMemo(() => events.slice(Math.max(0, happened - 80), happened).reverse(), [events, happened]);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -267,12 +293,12 @@ export function EventFeed(props: Omit<EventListProps, 'showName'> & { sec: numbe
       )}
     </div>
   );
-}
+});
 
 interface VesselPanelProps {
   ds: AisDataset;
   index: number;
-  sec: number;
+  clock: ValueStore<number>;
   events: AisEvent[];
   indexOf: Map<string, number>;
   following: boolean;
@@ -282,10 +308,10 @@ interface VesselPanelProps {
   onClose: () => void;
 }
 
-export function VesselPanel({
+export const VesselPanel = memo(function VesselPanel({
   ds,
   index,
-  sec,
+  clock,
   events,
   indexOf,
   following,
@@ -296,6 +322,8 @@ export function VesselPanel({
 }: VesselPanelProps) {
   const { t, fmt } = useT();
   const v = ds.vessels[index];
+  // 航速、航向、状态每 250ms 跟着回放刷新；下面的识别信息和事件列表（memo）不跟着重画
+  const sec = useStoreValue(clock);
   const s = stateAt(v, sec);
   const mine = useMemo(() => events.filter((e) => e.mmsi === v.mmsi), [events, v]);
   const num = (x: number, unit: 'kn' | 'deg') =>
@@ -356,7 +384,7 @@ export function VesselPanel({
         <div className="mb-1 text-xs font-semibold text-[var(--ant-color-text-secondary)]">
           {t('sit.vessel.speedChart')}
         </div>
-        <SpeedChart ds={ds} v={v} sec={sec} />
+        <SpeedChart ds={ds} v={v} clock={clock} />
       </div>
 
       <dl className="map-wb-kv border-t border-[var(--ant-color-split)] px-4 py-3">
@@ -414,4 +442,4 @@ export function VesselPanel({
       )}
     </div>
   );
-}
+});

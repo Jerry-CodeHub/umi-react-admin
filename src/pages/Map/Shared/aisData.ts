@@ -190,13 +190,31 @@ export const reportIndexAt = (v: Vessel, sec: number) => {
   return lo;
 };
 
-/** sec 时刻是否在场：处于首末报告之间，且所在区间没有长时间断报 */
-export const isPresent = (v: Vessel, sec: number) => {
-  const i = reportIndexAt(v, sec);
+/**
+ * 与 reportIndexAt 结果相同，但先从上次的下标往后找几步：顺序回放时每帧只挪 0–1 个报告，
+ * 300 艘船每帧省掉 600 次二分；跳得远（拖时间轴、循环回到开头）再二分
+ */
+export const reportIndexFrom = (v: Vessel, sec: number, hint: number) => {
+  const { t } = v;
+  if (hint >= 0 && hint < t.length && t[hint] <= sec) {
+    let i = hint;
+    for (let step = 0; step < 4; step += 1) {
+      if (i + 1 >= t.length || t[i + 1] > sec) return i;
+      i += 1;
+    }
+  }
+  return reportIndexAt(v, sec);
+};
+
+/** 已知 sec 所在的报告下标 i 时判断是否在场（isPresent 的内核） */
+export const isPresentAt = (v: Vessel, sec: number, i: number) => {
   if (i < 0) return false;
   if (i === v.t.length - 1) return sec - v.t[i] <= 60;
   return v.t[i + 1] - v.t[i] <= MAX_GAP_SEC;
 };
+
+/** sec 时刻是否在场：处于首末报告之间，且所在区间没有长时间断报 */
+export const isPresent = (v: Vessel, sec: number) => isPresentAt(v, sec, reportIndexAt(v, sec));
 
 /** 对地航速不低于 1 节算航行中（系泊船的 GPS 漂移通常在 0.1–0.5 节） */
 export const UNDERWAY_KNOTS = 1;
@@ -213,23 +231,37 @@ export interface VesselState {
   underway: boolean;
 }
 
-export const stateAt = (v: Vessel, sec: number): VesselState | undefined => {
-  if (!isPresent(v, sec)) return undefined;
-  const i = reportIndexAt(v, sec);
+/**
+ * 已知报告下标 i（且在场）时把 sec 时刻的状态写进 out，不新建对象：三维图层每帧给 300 艘船复用同一个 out
+ */
+export const writeStateAt = (v: Vessel, sec: number, i: number, out: VesselState): VesselState => {
   const j = Math.min(i + 1, v.t.length - 1);
   const f = j === i ? 0 : Math.min(1, Math.max(0, (sec - v.t[i]) / (v.t[j] - v.t[i])));
   const sog = v.sog[i];
   const heading = v.heading[i];
   const cog = v.cog[i];
-  return {
-    lon: v.lon[i] + (v.lon[j] - v.lon[i]) * f,
-    lat: v.lat[i] + (v.lat[j] - v.lat[i]) * f,
-    sog,
-    heading,
-    cog,
-    bearing: Number.isNaN(heading) ? cog : heading,
-    underway: !Number.isNaN(sog) && sog >= UNDERWAY_KNOTS,
-  };
+  out.lon = v.lon[i] + (v.lon[j] - v.lon[i]) * f;
+  out.lat = v.lat[i] + (v.lat[j] - v.lat[i]) * f;
+  out.sog = sog;
+  out.heading = heading;
+  out.cog = cog;
+  out.bearing = Number.isNaN(heading) ? cog : heading;
+  out.underway = !Number.isNaN(sog) && sog >= UNDERWAY_KNOTS;
+  return out;
+};
+
+export const stateAt = (v: Vessel, sec: number): VesselState | undefined => {
+  const i = reportIndexAt(v, sec);
+  if (!isPresentAt(v, sec, i)) return undefined;
+  return writeStateAt(v, sec, i, {
+    lon: 0,
+    lat: 0,
+    sog: 0,
+    bearing: 0,
+    cog: 0,
+    heading: 0,
+    underway: false,
+  });
 };
 
 export type AisEventKind = 'appear' | 'vanish' | 'depart' | 'stop';

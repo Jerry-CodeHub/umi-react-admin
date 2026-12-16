@@ -1,6 +1,9 @@
 /**
  * 路测回放的面板：左栏选运营商与制式、看整条路的指标和切换列表；右栏是此刻这一秒的读数；
  * 底部是 RSRP 沿里程的剖面图（路测软件的「信号随距离」图），和地图、时间轴三向联动。
+ *
+ * 回放时刻从值仓库（replayKit）订阅：左栏只在跨过一次切换时重渲染（高亮当前那条），
+ * 剖面图只有当前时刻那条竖线跟着时钟动，右栏读数按 5Hz 刷新。
  */
 import { useIntl } from '@umijs/max';
 import { Segmented, Tooltip } from 'antd';
@@ -24,6 +27,7 @@ import {
   type DriveRoute,
 } from '../Shared/driveData';
 import { PanelSection } from '../Shared/MapWorkbench';
+import { useStoreSelector, useStoreValue, type ValueStore } from './replayKit';
 
 export const DRIVE_OPERATORS = ['tmobile', 'att', 'verizon'] as const;
 export type DriveOperator = (typeof DRIVE_OPERATORS)[number];
@@ -49,9 +53,22 @@ interface LeftProps {
   onOperator: (op: DriveOperator) => void;
   radio: DriveRadio;
   onRadio: (radio: DriveRadio) => void;
-  sec: number;
+  clock: ValueStore<number>;
   onSeek: (sec: number) => void;
 }
+
+/** 不晚于 sec 的最后一次切换（列表里高亮的那条）；切换按时刻排好序，二分 */
+const handoverIndexAt = (a: DriveAnalysis | undefined, sec: number) => {
+  if (!a) return -1;
+  let lo = 0;
+  let hi = a.handovers.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (a.handovers[mid].sec <= sec) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo - 1;
+};
 
 export const DriveLeftPanel = memo(function DriveLeftPanel(props: LeftProps) {
   const { t, fmt } = useT();
@@ -59,10 +76,7 @@ export const DriveLeftPanel = memo(function DriveLeftPanel(props: LeftProps) {
   const weak = useMemo(() => (a ? longestWeakStretch(a) : undefined), [a]);
   const covered = a ? a.binKm.reduce((s, v) => s + v, 0) : 0;
   const goodShare = a && covered > 0 ? (a.binKm[0] + a.binKm[1] + a.binKm[2]) / covered : 0;
-  let current = -1;
-  a?.handovers.forEach((h, i) => {
-    if (h.sec <= props.sec) current = i;
-  });
+  const current = useStoreSelector(props.clock, (sec) => handoverIndexAt(a, sec));
 
   return (
     <>
@@ -201,7 +215,7 @@ interface NowProps {
   route: DriveRoute;
   analysis?: DriveAnalysis;
   cells: CellDataset;
-  sec: number;
+  clock: ValueStore<number>;
 }
 
 const RsrpValue = ({ dbm, gap }: { dbm: number; gap?: boolean }) => {
@@ -216,8 +230,9 @@ const RsrpValue = ({ dbm, gap }: { dbm: number; gap?: boolean }) => {
   );
 };
 
-export const DriveNowPanel = ({ route, analysis: a, cells, sec }: NowProps) => {
+export const DriveNowPanel = memo(function DriveNowPanel({ route, analysis: a, cells, clock }: NowProps) {
   const { t, fmt } = useT();
+  const sec = useStoreValue(clock);
   const p = positionAt(route, sec);
   const k = a ? Math.min(a.serving.length - 1, Math.max(0, Math.round(sec))) : 0;
   const s = a ? a.serving[k] : -1;
@@ -280,7 +295,7 @@ export const DriveNowPanel = ({ route, analysis: a, cells, sec }: NowProps) => {
       </PanelSection>
     </div>
   );
-};
+});
 
 /* ------------------------------ 底部：RSRP 剖面 ------------------------------ */
 
@@ -291,11 +306,30 @@ const PAD = { left: 44, right: 12, top: 22, bottom: 20 };
 interface ChartProps {
   route: DriveRoute;
   analysis?: DriveAnalysis;
-  sec: number;
+  clock: ValueStore<number>;
   onSeek: (sec: number) => void;
 }
 
-export const DriveChart = ({ route, analysis: a, sec, onSeek }: ChartProps) => {
+/** 剖面图上的当前时刻竖线：只有它订阅时钟，整张图不跟着重画 */
+function ChartCursor({
+  route,
+  clock,
+  x,
+  top,
+  bottom,
+}: {
+  route: DriveRoute;
+  clock: ValueStore<number>;
+  x: (km: number) => number;
+  top: number;
+  bottom: number;
+}) {
+  const sec = useStoreValue(clock);
+  const px = x(positionAt(route, sec).km);
+  return <line x1={px} x2={px} y1={top} y2={bottom} stroke="var(--ant-color-primary)" strokeWidth={1.5} />;
+}
+
+export const DriveChart = memo(function DriveChart({ route, analysis: a, clock, onSeek }: ChartProps) {
   const { t, fmt } = useT();
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 600, h: 180 });
@@ -356,7 +390,6 @@ export const DriveChart = ({ route, analysis: a, sec, onSeek }: ChartProps) => {
     return lo;
   };
 
-  const now = positionAt(route, sec);
   const hk = hover !== undefined && a ? hover : undefined;
   const ticks = [-70, -80, -90, -100, -110, -120];
   const roadSpans = route.roads.map((r, i) => ({
@@ -448,14 +481,7 @@ export const DriveChart = ({ route, analysis: a, sec, onSeek }: ChartProps) => {
           {a?.handovers.map((ho) => (
             <path key={ho.sec} d={`M${x(ho.km)},${h - PAD.bottom}l-3.5,6h7z`} fill="var(--ant-color-primary)" />
           ))}
-          <line
-            x1={x(now.km)}
-            x2={x(now.km)}
-            y1={PAD.top}
-            y2={h - PAD.bottom}
-            stroke="var(--ant-color-primary)"
-            strokeWidth={1.5}
-          />
+          <ChartCursor route={route} clock={clock} x={x} top={PAD.top} bottom={h - PAD.bottom} />
           {hk !== undefined && a && (
             <line
               x1={x(a.km[hk])}
@@ -485,4 +511,4 @@ export const DriveChart = ({ route, analysis: a, sec, onSeek }: ChartProps) => {
       </div>
     </div>
   );
-};
+});

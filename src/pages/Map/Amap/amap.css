@@ -136,3 +136,13 @@
   background: color-mix(in srgb, var(--ant-color-bg-elevated) 88%, transparent);
   border-radius: 4px;
 }
+
+/* 地图容器可获得焦点（键盘缩放 / 平移）：只在键盘聚焦时描边，鼠标点地图不出框 */
+.tac-map:focus {
+  outline: none;
+}
+
+.tac-map:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: -2px;
+}

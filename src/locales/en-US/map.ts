@@ -457,4 +457,6 @@ export default {
   'mapNav.home': 'Back to the starting view (0)',
   'mapNav.keys':
     '3D map. Keyboard: + and - to zoom, arrow keys to pan, N to face north, 0 for the starting view; double-click zooms in, Shift + double-click zooms out',
+  'tac.map.keys':
+    'Tracking-area map. Keyboard: + and - to zoom, arrow keys to pan, 0 for the starting view, J / K to step through tracking areas; double-click zooms in, Shift + double-click zooms out',
 };

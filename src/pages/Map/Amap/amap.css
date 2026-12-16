@@ -1,0 +1,148 @@
+/* 跟踪区总览：左侧列表行、地图顶部的运营商指标卡、无 Key 说明 */
+.tac-list {
+  flex: 1;
+  padding: 4px 8px 8px;
+  margin: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.tac-row {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  padding: 8px;
+  color: var(--ant-color-text);
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+}
+
+.tac-row:hover,
+.tac-row[data-hover] {
+  background: var(--ant-color-fill-tertiary);
+}
+
+.tac-row[aria-current='true'] {
+  background: var(--ant-color-primary-bg);
+}
+
+.tac-stripe {
+  flex-shrink: 0;
+  width: 3px;
+  border-radius: 2px;
+}
+
+.tac-bar {
+  display: flex;
+  gap: 1px;
+  height: 4px;
+  margin-top: 6px;
+  overflow: hidden;
+  border-radius: 2px;
+}
+
+.tac-kpis {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  display: flex;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  overflow-x: auto;
+}
+
+.tac-kpi {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 132px;
+  padding: 10px 12px 8px;
+  overflow: hidden;
+  color: var(--ant-color-text);
+  text-align: left;
+  cursor: pointer;
+  background: var(--ant-color-bg-elevated);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+  box-shadow: var(--ant-box-shadow-tertiary, 0 1px 2px rgb(0 0 0 / 6%));
+}
+
+.tac-kpi[aria-pressed='true'] {
+  border-color: var(--ant-color-primary);
+  box-shadow: 0 0 0 1px var(--ant-color-primary);
+}
+
+.tac-kpi[data-dim] {
+  opacity: 0.55;
+}
+
+.tac-kpi-top {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+}
+
+.tac-kpi-nr {
+  display: block;
+  height: 3px;
+  margin-top: 6px;
+  overflow: hidden;
+  background: var(--ant-color-fill-secondary);
+  border-radius: 2px;
+}
+
+.tac-kpi-nr > span {
+  display: block;
+  height: 100%;
+}
+
+.tac-keynote {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 2px 10px;
+  font-size: 12px;
+  line-height: 22px;
+  color: var(--ant-color-text-secondary);
+  cursor: help;
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 12px;
+  box-shadow: var(--ant-box-shadow-tertiary);
+}
+
+.tac-keynote[data-error] {
+  color: var(--ant-color-warning-text);
+}
+
+.tac-legend {
+  position: absolute;
+  bottom: 36px;
+  left: 8px;
+  z-index: 2;
+  display: flex;
+  gap: 10px;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--ant-color-text-secondary);
+  background: color-mix(in srgb, var(--ant-color-bg-elevated) 88%, transparent);
+  border-radius: 4px;
+}
+
+/* 地图容器可获得焦点（键盘缩放 / 平移）：只在键盘聚焦时描边，鼠标点地图不出框 */
+.tac-map:focus {
+  outline: none;
+}
+
+.tac-map:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: -2px;
+}

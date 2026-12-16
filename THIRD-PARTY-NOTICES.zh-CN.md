@@ -24,12 +24,20 @@
 | 资源 | 来源 | 许可 |
 | --- | --- | --- |
 | `public/audio/audio.wav`、`public/audio/stereo.wav` | 项目自制（`scripts/make-demo-audio.mjs` 合成） | 随项目 MIT |
-| `public/data/cesium/envelopes.json`（覆盖包络）、`src/demo/`（演示数据生成器与词库） | 项目自制演示数据 | 随项目 MIT |
+| `src/demo/`（演示数据生成器与词库） | 项目自制演示数据 | 随项目 MIT |
 | `public/logo.svg`、`public/favicon.svg`、`public/favicon.ico`、`public/apple-touch-icon.png` | 项目自制标识（监测雷达图形；ICO/PNG 由 `scripts/make-icons.mjs` 从两份 SVG 确定性栅格化） | 随项目 MIT |
 | `public/_headers`、`public/_redirects`、`public/api-not-configured.json` | 项目自制的部署配置（Cloudflare Pages 响应头与 `/api` 改写） | 随项目 MIT |
 | `public/demo/users-*.xlsx`、`docs/demo/screenshots/` | 项目自制（Excel 样例由 `scripts/make-demo-samples.mjs` 确定性生成；截图为本项目 UI 走查产出） | 随项目 MIT |
 | 音频播放器页的歌词与唱片/背景 | 项目自制（自写示例 LRC；唱片与背景为纯 CSS 绘制） | 随项目 MIT |
 | 视频播放器页示例视频/海报 | xgplayer 官方演示 CDN（字节跳动文档示例资源） | 页面运行时引用，不随仓库分发 |
+| `src/demo/deviceSites.ts`（由 `scripts/build-map-data.mjs` 生成） | 取自 [GeoNames](https://www.geonames.org/) `cities1000`（经 npm `cities-with-1000`）与 `cities.json`，以及 [Natural Earth](https://www.naturalearthdata.com/) 1:10m 建成区与国界。只保留坐标（取整并加扰动），不复制地名或其他属性 | GeoNames：CC BY 4.0（署名：GeoNames，geonames.org）。Natural Earth：公有领域 |
+| `public/data/map/la-cells.json`、`public/data/map/us-cell-grid.json`（由 `scripts/map-data/build.mjs` 生成） | [OpenCelliD](https://opencellid.org/) cell_towers 全量导出，取自 Hugging Face 公开镜像 `yuiseki/opencellid` 的 2026-10-06 快照；裁到洛杉矶盆地 / 汇总成 0.05° 全美网格 | CC BY-SA 4.0（署名：OpenCelliD Project）。衍生文件按相同许可再分发，详见 `public/data/map/DATA_SOURCES.md` |
+| `public/data/map/lalb-ais.json` | NOAA 海岸管理办公室与美国海岸警卫队 Nationwide AIS 2024，2024-06-12 当日文件，裁到圣佩德罗湾 15:00–18:00 UTC | 美国政府作品，CC0 1.0 / 公有领域（署名：NOAA Office for Coastal Management） |
+| `public/data/map/la-drive.json` | OSRM 公开演示服务按 OpenStreetMap 道路算出的驾车路线 | ODbL 1.0，© OpenStreetMap contributors |
+| `public/data/map/us-places.json` | Natural Earth 1:10m 居民点（美国，都市区人口 10 万以上） | 公有领域 |
+| 测向定位页的测向站（`src/pages/Map/Shared/dfModel.ts`） | 项目假设的站址，放在圣佩德罗湾沿岸三处（圣佩德罗山、玛丽皇后号、海豹滩）；方位是对真实 AIS 位置模拟测得的 | 项目自制，MIT |
+| OpenLayers 页底图瓦片 | OpenStreetMap 标准瓦片（浅色 / 暗色是在同一套瓦片上加 CSS 滤镜） | 页面运行时引用，不随仓库分发。地图数据 © OpenStreetMap 贡献者（ODbL）。地图右下角显示署名 |
+| Cesium 场景远景夜间灯光层（约 160 km 以上显示） | NASA VIIRS「黑色大理石」夜间灯光，经 NASA GIBS（`gibs.earthdata.nasa.gov`）免 Key 提供 | 页面运行时引用，不随仓库分发。NASA 影像属美国政府作品，为公有领域；地球署名栏显示 NASA Earth Observatory / NOAA NGDC |
 
 > 历史版本曾携带的 `react-dev.pdf`（疑似 React 官方文档，版权属 Meta）、来源不明音频与视频已在治理中替换/移除；音频播放器页此前热链的商业歌曲、专辑封面及随仓库分发的完整歌词，以及首页图表取自 AntV 示例的第三方数据（股价、气温距平），均已于 2026-09 替换为项目自制内容。
 

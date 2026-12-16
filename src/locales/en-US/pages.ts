@@ -14,21 +14,22 @@ export default {
   'page.alarms.desc': 'Alarms from the last 90 days. Filter by level, type and status; ticket or close active alarms.',
   'page.tickets.desc': 'Drag cards to move tickets along (keyboard works too). Most to-dos are scheduled inspections.',
   'page.spectrum.desc': 'Which bands each station model covers, and how many online devices can monitor each key band.',
-  'page.amap.desc': 'See every monitoring station and its status on AMap; click a station for details.',
+  'page.amap.desc':
+    'Carrier tracking areas across the Los Angeles Basin (real OpenCelliD cells): who is where, how many cells, what share is 5G. Click a carrier card to filter; J / K to step.',
   'page.openlayers.desc':
-    'See every monitoring station and its status on an open map, filter by status, and click a station for details.',
+    '23,596 real cells in the Los Angeles Basin (OpenCelliD): hexagons for density, single cells up close, box-select into the table and export.',
   'page.cesium.geohash.desc':
-    'Where stations are most concentrated, on a 3D map: stations are grouped into grid columns; hover to see the counts.',
+    '689k US radio cells merged into GeoHash columns in 3D: see where coverage is densest and where 5G leads, hover for the city, click for details.',
   'page.cesium.direction.desc':
-    'How far a direction-finding station can intercept, locate and demodulate signals, with three coverage layers and a live sweep.',
+    'Check the AIS positions of real ships at the Port of Los Angeles with three shore DF stations: crossing bearings, a 95% error ellipse, a list of ships whose positions do not match, and a spoofing drill.',
   'page.cesium.heatmap.desc':
-    'How strong a transmitter signal is everywhere: a field-strength heatmap and coverage rings follow transmit power; click anywhere for a reading.',
+    'Predicted 4G and 5G signal across the Los Angeles basin from real site locations: signal strength, best server and overlap, with a readout of the strongest sites at any point.',
   'page.cesium.trajectory.desc':
-    'Plan and replay patrol routes: drag waypoints to edit the route, and watch the coverage corridor and altitude profile during replay.',
+    'Drive real roads from the Port of LA to Downtown and follow the serving site, signal strength and handovers (OpenCelliD sites, modelled signal).',
   'page.cesium.select.desc':
-    'Select by box, lasso or circle, or measure distances, and see the status of the stations inside the area.',
+    'Real OpenCelliD cells in the Los Angeles basin: draw a circle, box or polygon to count the cells and base stations inside, split by carrier and technology, or measure distances.',
   'page.cesium.situation.desc':
-    'Replay of sea and air traffic near the coast: get alerts when targets enter or leave watch zones, and compare the list, details and timeline.',
+    'Three hours of real AIS reports from 300 vessels at the Ports of Los Angeles and Long Beach. Arrows are under way, dots are moored; click a ship for details or an activity entry to jump to that moment.',
   'page.calendar.desc': 'Team schedules for handovers, site inspections and reviews, by month, week or day.',
   'page.richText.desc':
     'Edit the weekly ops report. A draft is prefilled from the current data, ready to edit and preview.',

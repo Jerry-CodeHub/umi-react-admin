@@ -14,9 +14,9 @@
  * - img/connect 保留 *.amap.com / *.autonavi.com：高德瓦片与数据服务走图片/XHR，不是脚本来源；
  *   Cesium 无 token 链路在 OSM 不可达时也用高德瓦片兜底
  *   openstreetmap：瓦片（OpenLayers 走 <img>，Cesium 无 token 默认底图走 XHR，故 img/connect 均列出）；cesium.com：ion 影像
- *   basemaps.cartocdn.com：Cesium 无 token 时探针通过后升级的暗色底图（CartoDB Dark Matter，OSM 数据的 CDN 分发）
+ *   gibs.earthdata.nasa.gov：NASA GIBS 的 VIIRS 夜光影像（公有领域），Cesium 三维场景无 token 时的大尺度底图
  * - virtualearth.net：显式配置 ion token 的 Cesium 影像可能引用 Bing；无 token 时不涉及
- *   （无 token 链路：「夜航滤镜」OSM → carto 探针升级 → OSM 不可达时高德兜底）
+ *   （无 token 链路：「夜航滤镜」OSM → OSM 不可达时高德兜底。CartoDB 暗色瓦片已改为要 API key，返回水印图，不再使用）
  * - media blob:：wavesurfer 7 把音频解码后以 blob URL 交给 <audio> 播放（缺了它音频可视页无法播放）
  * - huoshanstatic：xgplayer 演示视频
  */
@@ -37,7 +37,7 @@ export const CSP_DIRECTIVES: [string, string[]][] = [
       'https://*.amap.com',
       'https://*.autonavi.com',
       'https://tile.openstreetmap.org',
-      'https://*.basemaps.cartocdn.com',
+      'https://gibs.earthdata.nasa.gov',
       'https://ion.cesium.com',
       'https://api.cesium.com',
       'https://assets.ion.cesium.com',
@@ -52,7 +52,7 @@ export const CSP_DIRECTIVES: [string, string[]][] = [
       'https://*.amap.com',
       'https://*.autonavi.com',
       'https://tile.openstreetmap.org',
-      'https://*.basemaps.cartocdn.com',
+      'https://gibs.earthdata.nasa.gov',
       'https://ion.cesium.com',
       'https://api.cesium.com',
       'https://assets.ion.cesium.com',
@@ -70,11 +70,12 @@ const META_UNSUPPORTED = new Set(['frame-ancestors']);
 
 /**
  * 静态资源 CDN（config/staticCdn.ts，目前只有 GitHub Pages 产线启用）要放行的指令：
- * script（Cesium 跨域 worker 由同源 blob `import` CDN 上的模块）、style（InfoBox iframe 引用 Widgets 样式）、
+ * script / worker（Cesium 跨域 worker 由同源 blob `import` CDN 上的模块；模块 worker 的静态 import 按 worker-src 校验，
+ * 缺了它 Chrome 会拦下全部 Workers，地形网格建不出来，地球一片黑、影像瓦片一张也不请求）、style（InfoBox iframe 引用 Widgets 样式）、
  * img（天空盒、图标等纹理）、connect（Cesium Assets 的 json / 二进制与 pdf.js 的 cmaps / 字体）。
  * 静态副本（vercel.json、nginx）对应的产线不启用 CDN，不受影响。
  */
-const CDN_DIRECTIVES = new Set(['script-src', 'style-src', 'img-src', 'connect-src']);
+const CDN_DIRECTIVES = new Set(['script-src', 'worker-src', 'style-src', 'img-src', 'connect-src']);
 
 export const buildCsp = ({ meta = false, cdnOrigin }: { meta?: boolean; cdnOrigin?: string } = {}) =>
   CSP_DIRECTIVES.filter(([name]) => !(meta && META_UNSUPPORTED.has(name)))

@@ -12,10 +12,13 @@
  *
  * v4（2026-10-22 演示数据审查）：「处置告警 / 派单 / 结单」日志只指向真正发生过的处置、时刻取记录本身；
  * 场景工单标题改用统一模板；场景日程落在整点 / 半点与工作时段；例行巡检单加量、作业期拉长。
+ *
+ * v5（2026-12-14 地图数据重做）：设备站址改取真实建成区与城镇（deviceSites.ts，公开地理数据生成），
+ * 不再围绕市中心高斯散布（旧版会有站点落进海里）；场景站移出天安门一带，固件版本并入现行 v3.x 序列。
  */
 import { generateDataset, type Dataset, type DemoLocale } from './generate';
 
-export const STORE_VERSION = 4;
+export const STORE_VERSION = 5;
 export const STORE_KEY = `umi-react-admin:demo-store:v${STORE_VERSION}`;
 /** 历史版本遗留的存储键（加载时顺手清理）；旧版本键由 STORE_VERSION 推出，升级时不必手动补 */
 export const LEGACY_KEYS = [

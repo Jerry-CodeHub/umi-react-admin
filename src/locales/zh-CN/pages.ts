@@ -9,14 +9,22 @@ export default {
   'page.alarms.desc': '近 90 天告警，可按级别、类型、状态筛选，并对未恢复告警转工单或关闭。',
   'page.tickets.desc': '拖动卡片流转工单状态，支持键盘操作；待处理多为已排期的例行巡检。',
   'page.spectrum.desc': '各型号监测站能覆盖哪些频段，重点频段分别有多少在线设备可以监测。',
-  'page.amap.desc': '在高德地图上查看全部监测站的位置和状态，点击站点查看详情。',
-  'page.openlayers.desc': '在开放地图上查看全部监测站的位置和状态，按状态筛选，点击站点查看详情。',
-  'page.cesium.geohash.desc': '在三维地图上看监测站分布在哪里最密：按网格聚合成柱体，悬停查看数量分布。',
-  'page.cesium.direction.desc': '测向站能截获、定位、解调多远的信号：三层覆盖范围与扫描方向实时联动。',
-  'page.cesium.heatmap.desc': '发射机信号在各处有多强：场强热力图与覆盖圈随发射功率变化，点击任意位置读数。',
-  'page.cesium.trajectory.desc': '规划和回放巡检航线：拖动航点编辑路线，回放时查看覆盖走廊与高度剖面。',
-  'page.cesium.select.desc': '框选、圈选或测距：在地图上划定范围，汇总范围内站点的状态。',
-  'page.cesium.situation.desc': '近海海空目标回放：目标进出关注区时实时提醒，可在列表、详情和时间轴之间对照查看。',
+  'page.amap.desc':
+    '洛杉矶盆地各运营商的跟踪区（OpenCelliD 真实小区）：谁在哪里、多少小区、5G 占几成。点运营商卡片筛选，J / K 逐个看。',
+  'page.openlayers.desc':
+    '洛杉矶盆地 23,596 个真实蜂窝小区（OpenCelliD）：六边形看密度、放大看单站，框选进表格并导出。',
+  'page.cesium.geohash.desc':
+    '全美 68.9 万个小区按 GeoHash 合并成三维柱子：哪里最密、哪里 5G 最多，悬停看城市，点击看明细。',
+  'page.cesium.direction.desc':
+    '用三个岸基测向站核验洛杉矶港真实船只的 AIS 位置：方位线交会、95% 误差椭圆、位置对不上的船一目了然，还能演练识破 AIS 欺骗。',
+  'page.cesium.heatmap.desc':
+    '整个洛杉矶盆地的 4G / 5G 信号预测：按真实基站位置，看信号强度、主服务站和重叠覆盖，点任意位置读出最强的几个站。',
+  'page.cesium.trajectory.desc':
+    '沿洛杉矶港到市中心的真实道路开一趟车，看服务基站、信号强度和切换（OpenCelliD 基站，信号按传播模型估算）。',
+  'page.cesium.select.desc':
+    '洛杉矶盆地 23,596 个真实小区（OpenCelliD）：画圆、矩形或多边形统计范围内的小区与基站，按运营商和制式拆开，还能测距。',
+  'page.cesium.situation.desc':
+    '洛杉矶港、长滩港 300 艘船 3 小时的真实 AIS 回放：箭头是航行中的船，圆点是停泊的；点船看详情，点右侧动态跳到那一刻。',
   'page.calendar.desc': '团队的值班交接、现场巡检和复盘评审日程，按月、周、日查看。',
   'page.richText.desc': '编辑运维周报：已按当前数据预填一份草稿，可直接修改并预览。',
   'page.signature.desc': '工单验收签字：选择已完成工单，签名后写回工单记录。',

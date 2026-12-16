@@ -1,0 +1,570 @@
+/*
+ * 地图工作台布局。高度占满内容区：地图类产品（Google 地图、Felt、Esri）都是整屏地图，
+ * 不是卡片里的一块。左栏 272px、右栏 336px，底部表格占主区 38%。
+ */
+.map-wb {
+  position: relative;
+  display: flex;
+  height: calc(100vh - 172px);
+  min-height: 560px;
+  overflow: hidden;
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg, 8px);
+}
+
+.map-wb:fullscreen {
+  height: 100vh;
+  border-radius: 0;
+}
+
+.map-wb-left,
+.map-wb-right {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  overflow-y: auto;
+  background: var(--ant-color-bg-container);
+}
+
+.map-wb-left {
+  width: 272px;
+  border-right: 1px solid var(--ant-color-split);
+}
+
+.map-wb-right {
+  width: 336px;
+  border-left: 1px solid var(--ant-color-split);
+}
+
+.map-wb-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.map-wb-map {
+  position: relative;
+  flex: 1;
+  min-height: 240px;
+}
+
+.map-wb-table {
+  display: flex;
+  flex-direction: column;
+  height: 38%;
+  min-height: 200px;
+  border-top: 1px solid var(--ant-color-split);
+}
+
+.map-wb-section {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--ant-color-split);
+}
+
+.map-wb-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ant-color-text-secondary);
+}
+
+.map-wb-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 2;
+  max-width: calc(100% - 200px);
+  padding: 2px 8px;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--ant-color-text-secondary);
+  background: color-mix(in srgb, var(--ant-color-bg-elevated) 88%, transparent);
+  border-radius: 4px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+
+.map-wb-badge a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+/* 图例、筛选行：色块 + 名称 + 右对齐等宽计数 */
+.map-wb-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 3px 6px;
+  margin: 0 -6px;
+  font-size: 13px;
+  color: var(--ant-color-text);
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+}
+
+.map-wb-row:hover {
+  background: var(--ant-color-fill-tertiary);
+}
+
+.map-wb-row[aria-pressed='false'] {
+  color: var(--ant-color-text-tertiary);
+}
+
+.map-wb-row[aria-pressed='false'] .map-wb-swatch {
+  opacity: 0.25;
+}
+
+.map-wb-swatch {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.map-wb-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--ant-color-text-secondary);
+}
+
+.map-wb-kv {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  row-gap: 6px;
+  font-size: 13px;
+}
+
+.map-wb-kv dt {
+  color: var(--ant-color-text-secondary);
+}
+
+.map-wb-kv dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+
+/* 地图上的悬浮工具条（左上）与悬停提示 */
+.map-wb-toolbar {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.map-wb-hint {
+  padding: 3px 10px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ant-color-text);
+  background: var(--ant-color-bg-elevated);
+  border-radius: 6px;
+  box-shadow: var(--ant-box-shadow-secondary, 0 6px 16px rgb(0 0 0 / 8%));
+}
+
+.map-wb-tip {
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ant-color-text);
+  white-space: nowrap;
+  pointer-events: none;
+  background: var(--ant-color-bg-elevated);
+  border-radius: 6px;
+  box-shadow: var(--ant-box-shadow-secondary, 0 6px 16px rgb(0 0 0 / 8%));
+}
+
+/* 底图外观：同一份 OSM 瓦片，浅色去色提亮，暗色去色后反色（直接反色会把绿地变紫、水体变橙） */
+.map-wb [data-basemap='light'] .basemap-tiles {
+  filter: grayscale(1) contrast(0.82) brightness(1.08);
+}
+
+.map-wb [data-basemap='dark'] .basemap-tiles {
+  filter: grayscale(1) invert(1) brightness(0.62) contrast(1.3);
+}
+
+.map-wb .ol-zoom {
+  inset: auto 12px 40px auto;
+  padding: 0;
+  background: none;
+}
+
+.map-wb .ol-zoom button {
+  width: 30px;
+  height: 30px;
+  margin: 0;
+  font-size: 16px;
+  color: var(--ant-color-text);
+  background: var(--ant-color-bg-elevated);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 0;
+}
+
+.map-wb .ol-zoom .ol-zoom-in {
+  border-radius: 6px 6px 0 0;
+}
+
+.map-wb .ol-zoom .ol-zoom-out {
+  border-top: 0;
+  border-radius: 0 0 6px 6px;
+}
+
+.map-wb .ol-scale-line {
+  bottom: 8px;
+  left: 8px;
+  background: color-mix(in srgb, var(--ant-color-bg-elevated) 85%, transparent);
+  border-radius: 4px;
+}
+
+.map-wb .ol-scale-line-inner {
+  color: var(--ant-color-text-secondary);
+  border-color: var(--ant-color-text-secondary);
+}
+
+.map-wb .ol-dragbox,
+.map-wb .ol-box {
+  background: color-mix(in srgb, var(--ant-color-primary) 12%, transparent);
+  border: 1.5px solid var(--ant-color-primary);
+  border-radius: 0;
+}
+
+.map-wb-seg-wrap {
+  max-width: 100%;
+}
+
+.map-wb-seg-wrap .ant-segmented-group {
+  flex-wrap: wrap;
+}
+
+.map-wb-left-toggle {
+  display: none;
+}
+
+/* 窄屏：左栏收成抽屉盖在地图上，左上角按钮开关，筛选和图层仍然够得着 */
+@media (width <= 960px) {
+  .map-wb-left {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 3;
+    display: none;
+    box-shadow: var(--ant-box-shadow-secondary);
+  }
+
+  .map-wb-left-open .map-wb-left {
+    display: flex;
+  }
+
+  .map-wb-left-toggle {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    color: var(--ant-color-text);
+    cursor: pointer;
+    background: var(--ant-color-bg-container);
+    border: 1px solid var(--ant-color-border);
+    border-radius: 6px;
+  }
+
+  .map-wb-left-open .map-wb-left-toggle {
+    left: 284px;
+  }
+
+  .map-wb-right {
+    width: 280px;
+  }
+}
+
+/* 三维地图：Cesium 自带的小部件（主页、二三维切换、全屏）挪到右上、去掉底部版权条以外的杂项 */
+.map-wb-globe {
+  position: absolute;
+  inset: 0;
+  background: #0b1220;
+}
+
+.map-wb-globe .cesium-viewer-toolbar {
+  top: 12px;
+  right: 12px;
+}
+
+/* Cesium 的署名区（ion 标志 + Data attribution，条款要求可见）由 Viewer 用内联样式钉在左下，约 240px 宽；
+   右下的数据来源角标让出这块，放不下就折行，两者不再叠在一起 */
+.map-wb-globe .map-wb-badge {
+  max-width: calc(100% - 270px);
+}
+
+/* 地图底部的时间轴（深色玻璃条，沿用 Cesium 场景的配色） */
+.map-wb-timeline {
+  position: absolute;
+  inset: auto 12px 28px;
+  z-index: 10;
+  display: flex;
+  justify-content: center;
+}
+
+.map-wb-timeline > * {
+  width: min(760px, 100%);
+}
+
+/* 海上态势：船舶列表行、动态行、地图左上的实时计数 */
+.sit-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 6px 8px;
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+}
+
+.sit-row:hover {
+  background: var(--ant-color-fill-tertiary);
+}
+
+.sit-row[aria-current='true'] {
+  background: var(--ant-color-primary-bg);
+}
+
+.sit-event {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 5px 8px;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+}
+
+.sit-event:hover {
+  background: var(--ant-color-fill-tertiary);
+}
+
+.sit-event-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.sit-live {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 10;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: rgb(255 255 255 / 88%);
+  pointer-events: none;
+  background: rgb(10 18 32 / 72%);
+  border-radius: 6px;
+}
+
+/* 路测回放：指标格、分档条、剖面图图例 */
+.drive-kpis {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 12px;
+}
+
+.drive-kpis > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.drive-kpis b {
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 24px;
+}
+
+.drive-kpis span {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ant-color-text-tertiary);
+}
+
+.drive-bar {
+  display: flex;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 5px;
+}
+
+.drive-bar-gap {
+  background: repeating-linear-gradient(45deg, #6b7280 0 3px, #9ca3af 3px 6px);
+}
+
+.drive-legend-line {
+  display: inline-block;
+  width: 16px;
+  border-top: 2px solid var(--ant-color-text);
+}
+
+.drive-legend-dash {
+  border-top: 2px dashed var(--ant-color-text-quaternary);
+}
+
+.drive-legend-tick {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  border-right: 4px solid transparent;
+  border-bottom: 7px solid var(--ant-color-primary);
+  border-left: 4px solid transparent;
+}
+
+.sit-event[aria-current='true'] {
+  background: var(--ant-color-primary-bg);
+}
+
+/* 全美密度：地图左下角图例 */
+.density-legend {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  z-index: 2;
+  width: 200px;
+  padding: 8px 10px;
+  font-size: 11px;
+  line-height: 16px;
+  color: rgb(255 255 255 / 88%);
+  pointer-events: none;
+  background: rgb(10 18 32 / 76%);
+  border-radius: 6px;
+}
+
+.density-legend-title {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.density-legend-bar {
+  height: 8px;
+  border-radius: 4px;
+}
+
+.density-legend-ticks {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+  color: rgb(255 255 255 / 64%);
+}
+
+.density-legend-note {
+  margin-top: 4px;
+  color: rgb(255 255 255 / 64%);
+}
+
+/* 三维地图的键盘焦点：只在键盘切到地图时描边，鼠标点地图不出框 */
+.map-wb-globe:focus {
+  outline: none;
+}
+
+.map-wb-globe:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: -2px;
+}
+
+/* 三维地图右上的导航控件（Cesium 工具栏正下方，Mapbox 同一位置）：放大、缩小、指北针、回初始视角，
+   深色玻璃与 Cesium 工具栏同色系；不放右下，免得压住时间轴和数据来源角标 */
+.map-nav {
+  position: absolute;
+  top: 54px;
+  right: 12px;
+  z-index: 11;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: rgb(14 24 40 / 82%);
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 35%);
+  backdrop-filter: blur(6px);
+}
+
+.map-nav-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  font-size: 15px;
+  color: rgb(255 255 255 / 85%);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  perspective: 60px;
+}
+
+.map-nav-btn:hover {
+  color: #fff;
+  background: rgb(255 255 255 / 10%);
+}
+
+.map-nav-btn:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: -2px;
+}
+
+.map-nav-btn[data-active] {
+  color: #fff;
+}
+
+.map-nav-sep {
+  height: 1px;
+  margin: 0 6px;
+  background: rgb(255 255 255 / 14%);
+}
+
+/* OpenLayers 页：导航控件放在右下（复用三维页 .map-nav 的深色玻璃外观），悬停环，地图焦点框 */
+.ol-wb-nav {
+  top: auto;
+  bottom: 40px;
+}
+
+.ol-wb-hover-ring {
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
+  border: 2.5px solid var(--ant-color-primary);
+  border-radius: 50%;
+}
+
+.ol-wb-map:focus {
+  outline: none;
+}
+
+.ol-wb-map:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: -2px;
+}

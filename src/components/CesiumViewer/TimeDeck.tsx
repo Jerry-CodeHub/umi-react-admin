@@ -2,7 +2,7 @@ import { PauseCircleOutlined, PlayCircleOutlined, RetweetOutlined } from '@ant-d
 import { useIntl } from '@umijs/max';
 import { Button, Segmented, Tooltip } from 'antd';
 import * as Cesium from 'cesium';
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 
 const fmtClock = (date: Cesium.JulianDate) => {
   const d = Cesium.JulianDate.toDate(date);
@@ -11,29 +11,14 @@ const fmtClock = (date: Cesium.JulianDate) => {
 };
 
 /**
- * 六场景统一的回放控制条：绑定 viewer.clock（单一时间源，废除各页自建的
- * performance.now() 心跳）。播放/暂停、倍速、循环、拖动定位（Slider 在
- * startTime..stopTime 之间跳时刻）。倍速档位由场景自定（态势页到 ×600，巡检页 ×1..×8）。
- * 时钟未设置自定义区间（stop ≤ start）时隐藏拖动条，只留播放与倍速。
+ * 拖动条和时刻读数：只有这一块跟着时钟（≤10Hz）重渲染，播放键、倍速分段控件不跟着刷
  */
-export const TimeDeck = ({
+const DeckTrack = ({
   viewer,
-  playing,
-  onPlayingChange,
-  speed,
-  onSpeedChange,
-  speeds = [1, 2, 4, 8],
-  loop = true,
-  onLoopChange,
+  formatTime,
 }: {
   viewer: Cesium.Viewer | null;
-  playing: boolean;
-  onPlayingChange: (next: boolean) => void;
-  speed: number;
-  onSpeedChange: (next: number) => void;
-  speeds?: number[];
-  loop?: boolean;
-  onLoopChange?: (next: boolean) => void;
+  formatTime?: (elapsedSec: number) => string;
 }) => {
   const intl = useIntl();
   const [now, setNow] = useState<Cesium.JulianDate | null>(null);
@@ -89,17 +74,12 @@ export const TimeDeck = ({
   const seek = (seconds: number) => {
     if (!viewer || !range) return;
     viewer.clock.currentTime = Cesium.JulianDate.addSeconds(range.start, seconds, new Cesium.JulianDate());
+    // 暂停时拖动也立刻出帧
+    viewer.scene.requestRender();
   };
 
   return (
-    <div className="scene-panel scene-timedeck" data-tour="timedeck">
-      <Button
-        size="small"
-        type={playing ? 'text' : 'primary'}
-        icon={playing ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
-        aria-label={intl.formatMessage({ id: playing ? 'cesium.deck.pause' : 'cesium.deck.play' })}
-        onClick={() => onPlayingChange(!playing)}
-      />
+    <>
       {range && (
         <input
           type="range"
@@ -112,7 +92,54 @@ export const TimeDeck = ({
           onChange={(e) => seek(Number(e.target.value))}
         />
       )}
-      <span className="scene-timedeck-clock">{now ? fmtClock(now) : '--/-- --:--:--'}</span>
+      <span className="scene-timedeck-clock">
+        {now ? (formatTime && range ? formatTime(elapsed) : fmtClock(now)) : '--/-- --:--:--'}
+      </span>
+    </>
+  );
+};
+
+/**
+ * 六场景统一的回放控制条：绑定 viewer.clock（单一时间源，废除各页自建的
+ * performance.now() 心跳）。播放/暂停、倍速、循环、拖动定位（Slider 在
+ * startTime..stopTime 之间跳时刻）。倍速档位由场景自定（态势页到 ×600，巡检页 ×1..×8）。
+ * 时钟未设置自定义区间（stop ≤ start）时隐藏拖动条，只留播放与倍速。
+ * 整条控制条 memo：调用方传稳定的回调（formatTime 用 useCallback），页面重渲染时它不跟着重画。
+ */
+export const TimeDeck = memo(function TimeDeck({
+  viewer,
+  playing,
+  onPlayingChange,
+  speed,
+  onSpeedChange,
+  speeds = [1, 2, 4, 8],
+  loop = true,
+  onLoopChange,
+  formatTime,
+}: {
+  viewer: Cesium.Viewer | null;
+  playing: boolean;
+  onPlayingChange: (next: boolean) => void;
+  speed: number;
+  onSpeedChange: (next: number) => void;
+  speeds?: number[];
+  loop?: boolean;
+  onLoopChange?: (next: boolean) => void;
+  /** 自定义时刻显示（如按港口当地时间），参数是距起点的秒数；缺省按浏览器时区显示日期时间 */
+  formatTime?: (elapsedSec: number) => string;
+}) {
+  const intl = useIntl();
+
+  return (
+    <div className="scene-panel scene-timedeck" data-tour="timedeck">
+      <Button
+        size="small"
+        type={playing ? 'text' : 'primary'}
+        icon={playing ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
+        aria-label={intl.formatMessage({ id: playing ? 'cesium.deck.pause' : 'cesium.deck.play' })}
+        onClick={() => onPlayingChange(!playing)}
+      />
+      <DeckTrack viewer={viewer} formatTime={formatTime} />
       <Segmented
         size="small"
         value={speed}
@@ -133,4 +160,4 @@ export const TimeDeck = ({
       )}
     </div>
   );
-};
+});

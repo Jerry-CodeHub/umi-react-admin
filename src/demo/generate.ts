@@ -46,6 +46,7 @@ import {
   deviceName,
   type City,
 } from './catalog';
+import { DEVICE_SITES } from './deviceSites';
 import { allocate, createRng, type Rng } from './random';
 import { applyScenarios } from './scenarios';
 
@@ -257,8 +258,9 @@ const generateDevices = (locale: DemoLocale, now: Date): Device[] => {
         name: deviceName(city, seq, locale),
         region: city.region,
         city: locale === 'en-US' ? city.en : city.zh,
-        lng: Math.round((city.lng + rng.normal(0, 0.12, -0.35, 0.35)) * 10000) / 10000,
-        lat: Math.round((city.lat + rng.normal(0, 0.1, -0.3, 0.3)) * 10000) / 10000,
+        // 站址取真实建成区/城镇（deviceSites.ts，由公开地理数据生成），再在 ±150m 内微调到「某栋楼顶」
+        lng: Math.round((DEVICE_SITES[city.code][i][0] + rng.normal(0, 0.0006, -0.0015, 0.0015)) * 10000) / 10000,
+        lat: Math.round((DEVICE_SITES[city.code][i][1] + rng.normal(0, 0.0005, -0.0013, 0.0013)) * 10000) / 10000,
         // 数据集内部始终保存精确值；脱敏只发生在 API 序列化边界（见 src/utils/deviceCoordinate.ts）
         coordinatePrecision: 'exact' as const,
         model: spec.model,

@@ -110,5 +110,4 @@ export default {
   'tickets.acceptedTag': '已验收',
   'tickets.acceptanceHistory': '历史验收（已失效）',
   'tickets.acceptanceInvalidated': '返工于 {time} · {name}',
-  'devices.locateOnMap': '在地图中定位',
 };

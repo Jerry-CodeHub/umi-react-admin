@@ -1,413 +1,324 @@
-import { SceneStage, useCesiumViewer } from '@/components/CesiumViewer';
-import { TimeDeck } from '@/components/CesiumViewer/TimeDeck';
-import { glowMaterial, tagLabel } from '@/components/CesiumViewer/effects';
-import { ACCENT_CSS, rampGradientCss } from '@/components/CesiumViewer/palette';
+/**
+ * 覆盖预测：整个洛杉矶盆地每 280 米一格，预测 T-Mobile、AT&T、Verizon 的 4G / 5G 信号。
+ * 基站位置来自 OpenCelliD 2026-10 快照（CC BY-SA 4.0），按 eNB / gNB 并站；传播模型与路测页相同。
+ *
+ * 版式取自网络规划工具（Atoll、Planet、Ookla Cell Analytics）和运营商官网覆盖地图：
+ * - 三种着色一键切换：信号强度分档（运营商覆盖地图的五档）、主服务站（规划工具的 Best Server 图）、
+ *   重叠覆盖数（排查导频污染）；
+ * - 数据太稀的地方留空并单独说明，不把「没人测过」画成「信号差」；
+ * - 鼠标划过随时读数，点一下固定读数：最强的三个站各拉一条线，标出信号和距离；
+ * - 运营商、制式、着色、读数点都写进地址栏，复制链接就是同一个画面。
+ */
+import { ON_DEMAND_RENDERING, useCesiumViewer } from '@/components/CesiumViewer';
 import DemoPage from '@/components/DemoPage';
-import { circle, distanceKm } from '@/utils/MapCompute/geodesy';
-import { useIntl } from '@umijs/max';
-import { Segmented, Slider, Typography } from 'antd';
+import { whenQuiet, type QuietHandle } from '@/utils/whenQuiet';
+import { Alert, Spin } from 'antd';
 import * as Cesium from 'cesium';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { coverageRadiusKm, FIELD_MAX, FIELD_MIN, fieldStrength, REGION, transmitters } from './fieldModel';
-import { renderHeatField } from './heatRender';
+import { OPERATOR_NAME } from '../OpenLayers/FilterPanel';
+import { dayToIso, loadCells, type CellDataset } from '../Shared/cellData';
+import { CesiumMap } from '../Shared/CesiumMap';
+import {
+  computeCoverage,
+  gridIndexAt,
+  readPoint,
+  type CoverageRadio,
+  type CoverageResult,
+  type PointReading,
+} from '../Shared/coverageModel';
+import { rsrpBin } from '../Shared/driveData';
+import { DataBadge, isTypingTarget, MapWorkbench } from '../Shared/MapWorkbench';
+import { useTipPosition } from '../Shared/useTipPosition';
+import { useAreaFormat } from './AreaPanels';
+import { createCoverageLayer, type CoverageLayer, type CoverageMode } from './CoverageLayer';
+import { CoverageLeftPanel, CoverageReadout, nodeLabel } from './CoveragePanels';
+import { DRIVE_OPERATORS, type DriveOperator } from './DrivePanels';
 
-type Mode = 'heat' | 'shells' | 'both';
+const PITCH = -40;
+/** 默认读数点：洛杉矶市政厅 */
+const DEFAULT_POINT: [number, number] = [-118.2428, 34.0537];
+const MODES: CoverageMode[] = ['rsrp', 'server', 'overlap'];
+const RADIOS: CoverageRadio[] = ['LTE', 'NR'];
+const BIN_KEYS = ['excellent', 'good', 'fair', 'poor', 'bad'] as const;
 
-/** Worker 请求节流：计算在 Worker，渲染换材质在主线程，250ms 一帧足够「呼吸」 */
-const FRAME_MS = 250;
-const GRID = { cols: 256, rows: 168 };
-const FALLBACK_GRID = { cols: 110, rows: 72 };
-const SHELL_THRESHOLDS = [60, 45] as const;
+/** 斜看盆地：相机放在中心南边 */
+const viewFrom = ([lon, lat]: [number, number], distanceKm: number): [number, number, number] => {
+  const pitch = Cesium.Math.toRadians(-PITCH);
+  return [lon, lat - (distanceKm * Math.cos(pitch)) / 110.574, distanceKm * Math.sin(pitch) * 1000];
+};
 
-interface ProbeReadout {
-  lng: number;
-  lat: number;
-  strength: number;
-  distances: { id: string; km: number }[];
-}
-
-/**
- * 频谱场强态势页：同一套传播模型（fieldModel.ts）驱动——
- * 热力（Web Worker 算 256×168 场 → ImageData 色带 + 等值线标注，双线性连续）
- * 与覆盖圈（60/45 dB 等场强发光圈，半径由模型反解）。发射机功率可调，
- * 点击地图任意点读出该点场强与到各台距离。数据全部程序生成。
- */
-export default function Heatmap() {
-  const intl = useIntl();
-  const t = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
-  const [mode, setMode] = useState<Mode>('both');
-  const [playing, setPlaying] = useState(true);
-  const [speed, setSpeed] = useState(1);
-  // 功率分两级：live 跟手（滑块与面板读数即时变），powers 是去抖后的提交值——
-  // 覆盖圈整层重画（16 实体销毁重建）与探测重算只随提交值走，拖动期间不再每步重画
-  const [powersLive, setPowersLive] = useState<number[]>(() => transmitters().map((tx) => tx.power));
-  const [powers, setPowers] = useState<number[]>(() => transmitters().map((tx) => tx.power));
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      // 停拖 120ms 才提交；值未变时返回原引用，React 跳过重渲染（避免挂载时空转一次重画）
-      setPowers((committed) => (committed === powersLive ? committed : powersLive));
-    }, 120);
-    return () => window.clearTimeout(timer);
-  }, [powersLive]);
-  // 点击探测的 handler 只在 onReady 建一次：经 ref 读当前功率，否则拖动滑块后读数仍按初始功率计算
-  const powersRef = useRef(powers);
-  powersRef.current = powers;
-  const [probe, setProbe] = useState<ProbeReadout>();
-  const [fieldSpan, setFieldSpan] = useState<{ min: number; max: number }>();
-  const heatRef = useRef<Cesium.Entity>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const layerRef = useRef<Cesium.CustomDataSource>(null);
-  const workerRef = useRef<Worker | null>(null);
-  const probeMarkRef = useRef<Cesium.Entity | null>(null);
-  const epoch = useRef(Cesium.JulianDate.now()).current;
-
-  const txList = useMemo(() => transmitters() as { id: string; lng: number; lat: number; power: number }[], []);
-  const shellsRef = useRef<Cesium.CustomDataSource>(null);
-
-  /** 覆盖圈绘制：60/45 dB 等场强发光圈（半径 = 模型反解），功率变化时整层重画 */
-  const drawShells = (layer: Cesium.CustomDataSource) => {
-    layer.entities.removeAll();
-    txList.forEach((tx, i) => {
-      SHELL_THRESHOLDS.forEach((threshold) => {
-        const radiusKm = coverageRadiusKm(powers[i] ?? tx.power, threshold);
-        const ring = circle(tx.lng, tx.lat, radiusKm, 5);
-        layer.entities.add({
-          polyline: {
-            positions: Cesium.Cartesian3.fromDegreesArray([...ring, ring[0]].flat()),
-            width: threshold === 60 ? 3.2 : 2.2,
-            material: glowMaterial(threshold === 60 ? '#f5222d' : '#fa8c16', 0.85),
-          },
-        });
-        const labelAt = ring[Math.round(ring.length * 0.42)] ?? ring[0];
-        layer.entities.add({
-          position: Cesium.Cartesian3.fromDegrees(labelAt[0], labelAt[1]),
-          label: {
-            ...tagLabel({ font: '11px ui-monospace, Menlo, monospace', fillCss: '#ffb08a', offset: [0, 0] }),
-            text: `${threshold} dB`,
-          },
-        });
-      });
-    });
+const readQuery = () => {
+  const p = new URLSearchParams(window.location.search);
+  const op = p.get('op');
+  const point = p.get('p')?.split(',').map(Number);
+  return {
+    operator: (DRIVE_OPERATORS as readonly string[]).includes(op ?? '') ? (op as DriveOperator) : 'tmobile',
+    radio: (p.get('r') === 'NR' ? 'NR' : 'LTE') as CoverageRadio,
+    mode: (MODES as string[]).includes(p.get('m') ?? '') ? (p.get('m') as CoverageMode) : 'rsrp',
+    point:
+      p.get('p') === 'none'
+        ? undefined
+        : point?.length === 2 && point.every(Number.isFinite)
+          ? (point as [number, number])
+          : DEFAULT_POINT,
   };
+};
+
+export default function Heatmap() {
+  const { t, fmt } = useAreaFormat();
+  const initial = useMemo(readQuery, []);
+  const [ds, setDs] = useState<CellDataset>();
+  const [loadError, setLoadError] = useState<string>();
+  const [operator, setOperator] = useState<DriveOperator>(initial.operator);
+  const [radio, setRadio] = useState<CoverageRadio>(initial.radio);
+  const [mode, setMode] = useState<CoverageMode>(initial.mode);
+  const [point, setPoint] = useState<[number, number] | undefined>(initial.point);
+  const [result, setResult] = useState<CoverageResult>();
+  const [busy, setBusy] = useState(true);
+  const [layer, setLayer] = useState<CoverageLayer>();
+  // 悬停卡片：读数走 React（只在读数变了时更新），位置直接改 DOM（Shared/useTipPosition）
+  const [tip, setTip] = useState<{ text: string }>();
+  const tipPos = useTipPosition();
+  const moveTipTo = tipPos.move;
+  const cache = useRef(new Map<string, CoverageResult>());
+
+  useEffect(() => {
+    loadCells().then(setDs, (error: unknown) => setLoadError(String(error)));
+  }, []);
+
+  // 一次预测约 0.2 秒：让出一帧先把「正在计算」画出来，算过的组合直接取缓存
+  useEffect(() => {
+    if (!ds) return undefined;
+    const key = `${operator}-${radio}`;
+    const hit = cache.current.get(key);
+    if (hit) {
+      setResult(hit);
+      setBusy(false);
+      return undefined;
+    }
+    setBusy(true);
+    const timer = window.setTimeout(() => {
+      const next = computeCoverage(ds, operator, radio);
+      cache.current.set(key, next);
+      setResult(next);
+      setBusy(false);
+    }, 30);
+    return () => window.clearTimeout(timer);
+  }, [ds, operator, radio]);
+
+  // 当前组合算好后，空闲时把其余运营商 / 制式也算好放进缓存（每个几十毫秒，一次只算一个）：
+  // 之后切换运营商、制式直接出图，不再等计算
+  useEffect(() => {
+    if (!ds || busy) return undefined;
+    const todo = DRIVE_OPERATORS.flatMap((op) =>
+      RADIOS.map((r) => `${op}-${r}` as const).filter((key) => !cache.current.has(key)),
+    );
+    if (todo.length === 0) return undefined;
+    let handle: QuietHandle | undefined;
+    let cancelled = false;
+    // 用户停手、浏览器空闲时才算（utils/whenQuiet），不挤进拖动和悬停
+    const schedule = (fn: () => void) => {
+      handle = whenQuiet(fn);
+    };
+    const step = () => {
+      const key = todo.shift();
+      if (cancelled || !key) return;
+      if (!cache.current.has(key)) {
+        const [op, r] = key.split('-') as [DriveOperator, CoverageRadio];
+        cache.current.set(key, computeCoverage(ds, op, r));
+      }
+      if (todo.length > 0) schedule(step);
+    };
+    schedule(step);
+    return () => {
+      cancelled = true;
+      handle?.cancel();
+    };
+  }, [ds, busy]);
+
+  const reading: PointReading | undefined = useMemo(
+    () => (result && point ? readPoint(result, point[0], point[1]) : undefined),
+    [result, point],
+  );
+
+  const overlapShares = useMemo(() => {
+    if (!result) return undefined;
+    const counts = [0, 0, 0, 0, 0];
+    let total = 0;
+    const { overlap, gap } = result.grid;
+    for (let i = 0; i < gap.length; i += 1) {
+      if (!gap[i]) {
+        counts[Math.min(4, overlap[i])] += 1;
+        total += 1;
+      }
+    }
+    return counts.map((c) => (total ? c / total : 0));
+  }, [result]);
 
   const { containerRef, viewer, error, basemapFailed, retry } = useCesiumViewer({
-    home: [106.64, 29.67, 78_000],
-    entry: { pitch: Cesium.Math.toRadians(-30) },
-    onReady: (instance) => {
-      Object.assign(instance.clock, {
-        startTime: epoch.clone(),
-        stopTime: Cesium.JulianDate.addSeconds(epoch, 12 * 3600, new Cesium.JulianDate()),
-        currentTime: epoch.clone(),
-        clockRange: Cesium.ClockRange.LOOP_STOP,
-        shouldAnimate: true,
-        multiplier: 1,
-      });
-
-      const layer = new Cesium.CustomDataSource('field');
-      instance.dataSources.add(layer);
-      layerRef.current = layer;
-
-      // 热力贴图层：一个覆盖全区域的矩形，材质按 Worker 回包换新画的 canvas
-      const canvas = document.createElement('canvas');
-      canvas.width = 512;
-      canvas.height = 336;
-      canvasRef.current = canvas;
-      heatRef.current = instance.entities.add({
-        rectangle: {
-          coordinates: Cesium.Rectangle.fromDegrees(REGION.west, REGION.south, REGION.east, REGION.north),
-          material: new Cesium.ImageMaterialProperty({ image: canvas, transparent: true }),
-        },
-      });
-
-      // 发射机：标记 + 覆盖圈层（drawShells 随功率重画）
-      const shells = new Cesium.CustomDataSource('shells');
-      instance.dataSources.add(shells);
-      shellsRef.current = shells;
-      txList.forEach((tx) => {
-        layer.entities.add({
-          position: Cesium.Cartesian3.fromDegrees(tx.lng, tx.lat),
-          point: {
-            pixelSize: 9,
-            color: Cesium.Color.WHITE,
-            outlineColor: Cesium.Color.fromCssColorString(ACCENT_CSS.zone),
-            outlineWidth: 2,
-            disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          },
-          label: { ...tagLabel({ offset: [0, -16] }), text: tx.id, disableDepthTestDistance: Number.POSITIVE_INFINITY },
-        });
-      });
-
-      // 点位读数：点击地图任意位置
-      const handler = new Cesium.ScreenSpaceEventHandler(instance.scene.canvas);
-      handler.setInputAction((click: { position: Cesium.Cartesian2 }) => {
-        const cartesian = instance.camera.pickEllipsoid(click.position, instance.scene.globe.ellipsoid);
-        if (!cartesian) return;
-        const carto = Cesium.Cartographic.fromCartesian(cartesian);
-        const lng = Cesium.Math.toDegrees(carto.longitude);
-        const lat = Cesium.Math.toDegrees(carto.latitude);
-        const seconds = Cesium.JulianDate.secondsDifference(instance.clock.currentTime, epoch);
-        const distances = txList
-          .map((tx) => ({ id: tx.id, km: distanceKm([lng, lat], [tx.lng, tx.lat]) }))
-          .sort((a, b) => a.km - b.km);
-        setProbe({ lng, lat, strength: fieldStrength(lng, lat, seconds, powersRef.current), distances });
-        if (probeMarkRef.current) instance.entities.remove(probeMarkRef.current);
-        probeMarkRef.current = instance.entities.add({
-          position: cartesian,
-          point: {
-            pixelSize: 8,
-            color: Cesium.Color.fromCssColorString(ACCENT_CSS.selection),
-            outlineColor: Cesium.Color.WHITE,
-            outlineWidth: 2,
-          },
-        });
-      }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
-
-      return () => {
-        handler.destroy();
-        if (!instance.isDestroyed()) {
-          instance.dataSources.remove(layer, true);
-          instance.dataSources.remove(shells, true);
-        }
-        probeMarkRef.current = null;
-      };
-    },
+    home: viewFrom([-118.22, 33.98], 78),
+    entry: { heading: 0, pitch: Cesium.Math.toRadians(PITCH) },
+    viewerOptions: ON_DEMAND_RENDERING,
   });
 
-  // 覆盖圈随功率重画（初始一次 + 每次 slider 变化）；首次落成后按其包围球自动取景
-  const framedRef = useRef(false);
   useEffect(() => {
-    if (!viewer || viewer.isDestroyed() || !shellsRef.current) return;
-    drawShells(shellsRef.current);
-    if (!framedRef.current) {
-      framedRef.current = true;
-      // 主体取景：REGION 外接球（半对角 ~65km），pitch -35 斜视 + 显式 range
-      // （zoomTo 自动定距实测不生效，改用 flyToBoundingSphere）；功率变化不重框
-      const centerLng = (REGION.west + REGION.east) / 2;
-      const centerLat = (REGION.south + REGION.north) / 2;
-      const radius = (Math.hypot(REGION.east - REGION.west, REGION.north - REGION.south) / 2) * 111_000;
-      void viewer.camera.flyToBoundingSphere(
-        new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(centerLng, centerLat), radius),
-        {
-          offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-35), 210_000),
-          duration: 2.2,
-        },
-      );
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- drawShells 是渲染期新建函数,入依赖会让 effect 随任意渲染重跑;真实数据依赖 powers/viewer 已列出
-  }, [viewer, powers]);
-
-  // 功率变化时已有的探测读数按新功率重算（探测点不动），与热力/覆盖圈保持一致
-  useEffect(() => {
-    if (!viewer || viewer.isDestroyed()) return;
-    const seconds = Cesium.JulianDate.secondsDifference(viewer.clock.currentTime, epoch);
-    setProbe((prev) => (prev ? { ...prev, strength: fieldStrength(prev.lng, prev.lat, seconds, powers) } : prev));
-  }, [viewer, powers, epoch]);
-
-  /* 场强心跳：Worker 算场（不可用时主线程低分辨率降级）→ 渲染 canvas → 换材质 */
-  useEffect(() => {
-    if (!viewer || viewer.isDestroyed() || !canvasRef.current || !heatRef.current?.rectangle) return undefined;
-    const canvas = canvasRef.current;
-    const rectangle = heatRef.current.rectangle;
-    let disposed = false;
-
-    const draw = (grid: { cols: number; rows: number; values: Float32Array }) => {
-      renderHeatField(canvas, grid);
-      rectangle.material = new Cesium.ImageMaterialProperty({ image: canvas, transparent: true });
-      let min = Infinity;
-      let max = -Infinity;
-      for (const v of grid.values) {
-        if (v < min) min = v;
-        if (v > max) max = v;
-      }
-      setFieldSpan({ min, max });
-    };
-
-    let worker: Worker | null = null;
-    if (typeof Worker !== 'undefined') {
-      try {
-        worker = new Worker(new URL('./heatWorker.ts', import.meta.url), { type: 'module' });
-        worker.onmessage = (event: MessageEvent<{ cols: number; rows: number; values: Float32Array }>) => {
-          if (!disposed) draw(event.data);
-        };
-        // 脚本加载失败（chunk 404、不支持 module worker 的旧浏览器）不会让构造函数抛异常，只触发 error 事件：
-        // 置空后下一拍走主线程降级，否则热力层永久空白、KPI 恒为「—」
-        worker.onerror = (event) => {
-          event.preventDefault();
-          worker?.terminate();
-          worker = null;
-          workerRef.current = null;
-        };
-      } catch {
-        worker = null;
-      }
-      workerRef.current = worker;
-    }
-
-    const timer = window.setInterval(() => {
-      if (disposed) return;
-      const seconds = Cesium.JulianDate.secondsDifference(viewer.clock.currentTime, epoch);
-      // powers 走 ref（与组件顶部 powersRef 同一来源）：放进依赖会让 slider 每一拍都
-      // terminate + 重建 Worker（模块级 Worker 重新加载 chunk），而 Worker 本就按请求接收新 powers
-      const currentPowers = powersRef.current;
-      if (worker) {
-        worker.postMessage({ ...GRID, seconds, powers: currentPowers });
-      } else {
-        // 降级：主线程低分辨率（import 环形依赖规避：fieldModel 就在同目录）
-        import('./fieldModel').then(({ gridValues }) => {
-          if (disposed) return;
-          const values = gridValues(FALLBACK_GRID.cols, FALLBACK_GRID.rows, seconds, currentPowers);
-          draw({ ...FALLBACK_GRID, values });
-        });
-      }
-    }, FRAME_MS);
-
+    if (!viewer) return undefined;
+    const next = createCoverageLayer(viewer, '600 12px system-ui, sans-serif');
+    setLayer(next);
     return () => {
-      disposed = true;
-      window.clearInterval(timer);
-      worker?.terminate();
-      workerRef.current = null;
+      next.destroy();
+      setLayer(undefined);
     };
-  }, [viewer, epoch]);
+  }, [viewer]);
 
   useEffect(() => {
-    if (viewer) viewer.clock.multiplier = speed;
-  }, [viewer, speed]);
+    if (layer && result) layer.set(result, mode);
+  }, [layer, result, mode]);
 
   useEffect(() => {
-    if (viewer) viewer.clock.shouldAnimate = playing;
-  }, [viewer, playing]);
+    if (!layer || !result) return;
+    layer.probe(
+      reading,
+      // 只给主服务站写全名，邻区只标序号：三个站常常挨得很近，全名会叠在一起（右栏已列出明细）
+      (reading?.servers ?? []).map((s, k) =>
+        k === 0
+          ? t('coverage.lineLabel', {
+              dbm: fmt(s.rsrp),
+              km: fmt(s.km, 1),
+              node: nodeLabel(result.radio, result.sites[s.site].node),
+            })
+          : t('coverage.neighbour', { n: k }),
+      ),
+    );
+    // t、fmt 每次渲染都是新函数：只跟着读数走
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layer, result, reading]);
 
+  // 地址栏
   useEffect(() => {
-    if (!viewer || viewer.isDestroyed()) return;
-    if (heatRef.current) heatRef.current.show = mode !== 'shells';
-    if (shellsRef.current) shellsRef.current.entities.show = mode !== 'heat';
-  }, [viewer, mode]);
+    const url = new URL(window.location.href);
+    url.searchParams.set('op', operator);
+    url.searchParams.set('r', radio);
+    url.searchParams.set('m', mode);
+    url.searchParams.set('p', point ? `${point[0].toFixed(5)},${point[1].toFixed(5)}` : 'none');
+    window.history.replaceState(window.history.state, '', url);
+  }, [operator, radio, mode, point]);
 
-  const legend = (
-    <div className="scene-panel">
-      <div className="scene-panel-title">{t('cesium.heatmap.legend')}</div>
-      <div className="h-2.5 w-44 rounded-sm" style={{ background: rampGradientCss() }} />
-      <div className="mt-0.5 flex justify-between font-mono text-[10px] opacity-70">
-        <span>{FIELD_MIN}</span>
-        <span>{Math.round((FIELD_MIN + FIELD_MAX) / 2)}</span>
-        <span>{FIELD_MAX}</span>
-      </div>
-      <div className="mt-1.5 flex items-center gap-3 text-[11px]">
-        <span className="flex items-center gap-1">
-          <span className="inline-block h-0.5 w-4" style={{ background: '#f5222d' }} />
-          60 dB
-        </span>
-        <span className="flex items-center gap-1">
-          <span className="inline-block h-0.5 w-4" style={{ background: '#fa8c16' }} />
-          45 dB
-        </span>
-      </div>
-    </div>
-  );
-
-  const txPanel = (
-    <div className="scene-panel">
-      <div className="scene-panel-title">{t('cesium.heatmap.txPanel')}</div>
-      <div className="flex flex-col gap-2.5">
-        {txList.map((tx, i) => (
-          <div key={tx.id}>
-            <div className="mb-0.5 flex items-center justify-between text-xs">
-              <span className="font-mono">{tx.id}</span>
-              <span className="font-mono opacity-70">
-                {Math.round(powersLive[i] * 100)}% · {coverageRadiusKm(powersLive[i], 60).toFixed(0)} km
-              </span>
-            </div>
-            <Slider
-              min={0.2}
-              max={1}
-              step={0.05}
-              value={powersLive[i]}
-              onChange={(next) =>
-                setPowersLive((prev) => {
-                  const copy = [...prev];
-                  copy[i] = next;
-                  return copy;
-                })
-              }
-            />
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-
-  const probePanel = probe ? (
-    <div className="scene-panel">
-      <div className="scene-panel-title">{t('cesium.heatmap.probe')}</div>
-      <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
-        <Typography.Text type="secondary">dBμV/m</Typography.Text>
-        <span className="font-mono text-base font-bold">{probe.strength.toFixed(1)}</span>
-        <Typography.Text type="secondary">DD</Typography.Text>
-        <span className="font-mono">
-          {probe.lat.toFixed(4)}, {probe.lng.toFixed(4)}
-        </span>
-        {probe.distances.map((d) => (
-          <div key={d.id} className="col-span-2 flex items-center justify-between">
-            <Typography.Text type="secondary">→ {d.id}</Typography.Text>
-            <span className="font-mono">{d.km.toFixed(1)} km</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  ) : (
-    <div className="scene-panel">
-      <Typography.Text type="secondary" className="text-xs">
-        {t('cesium.heatmap.probeHint')}
-      </Typography.Text>
-    </div>
-  );
+  // 鼠标划过：按格子读数（便宜）；点击：固定读数点（按站重算，更准）
+  const resultRef = useRef(result);
+  resultRef.current = result;
+  const tRef = useRef({ t, fmt });
+  tRef.current = { t, fmt };
+  useEffect(() => {
+    if (!viewer || !layer) return undefined;
+    const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+    let raf = 0;
+    let pending: Cesium.Cartesian2 | undefined;
+    const onMove = () => {
+      raf = 0;
+      const r = resultRef.current;
+      if (!pending || !r || viewer.isDestroyed()) return;
+      const at = layer.ground(pending);
+      const i = at ? gridIndexAt(r.grid, at[0], at[1]) : -1;
+      if (i < 0) {
+        setTip((prev) => (prev ? undefined : prev));
+        return;
+      }
+      const { t: tt, fmt: ff } = tRef.current;
+      const text =
+        r.grid.gap[i] || r.grid.server[i] < 0
+          ? tt('coverage.tipGap')
+          : tt('coverage.tip', {
+              dbm: ff(r.grid.best[i]),
+              bin: tt(`drive.bin.${BIN_KEYS[rsrpBin(r.grid.best[i])]}`),
+              node: nodeLabel(r.radio, r.sites[r.grid.server[i]].node),
+            });
+      moveTipTo(pending.x, pending.y);
+      // 读数没变就不触发重渲染
+      setTip((prev) => (prev?.text === text ? prev : { text }));
+    };
+    handler.setInputAction((movement: Cesium.ScreenSpaceEventHandler.MotionEvent) => {
+      pending = movement.endPosition;
+      if (!raf) raf = requestAnimationFrame(onMove);
+    }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+    handler.setInputAction((click: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
+      const at = layer.ground(click.position);
+      const r = resultRef.current;
+      if (at && r && gridIndexAt(r.grid, at[0], at[1]) >= 0) setPoint(at);
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !isTypingTarget(event.target)) setPoint(undefined);
+    };
+    window.addEventListener('keydown', onKey);
+    const canvas = viewer.scene.canvas;
+    canvas.style.cursor = 'crosshair';
+    const onLeave = () => setTip(undefined);
+    canvas.addEventListener('mouseleave', onLeave);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      canvas.removeEventListener('mouseleave', onLeave);
+      cancelAnimationFrame(raf);
+      handler.destroy();
+      if (!viewer.isDestroyed()) canvas.style.cursor = '';
+    };
+  }, [viewer, layer, moveTipTo]);
 
   return (
-    <DemoPage descriptionId="page.cesium.heatmap.desc" source="src/pages/Map/Cesium/fieldModel.ts">
-      <SceneStage
-        containerRef={containerRef}
-        viewer={viewer}
-        error={error}
-        basemapFailed={basemapFailed}
-        onRetryBasemap={retry}
-        title={t('cesium.heatmap.title')}
-        kpis={[
-          { label: 'TX', value: txList.length },
-          {
-            label: t('cesium.heatmap.kpi.span'),
-            value: fieldSpan ? `${fieldSpan.min.toFixed(0)}–${fieldSpan.max.toFixed(0)} dB` : '—',
-          },
-          {
-            label: t('cesium.heatmap.kpi.cover60'),
-            value: `${Math.max(...txList.map((_, i) => coverageRadiusKm(powers[i], 60))).toFixed(0)} km`,
-          },
-        ]}
-        actions={
-          <Segmented
-            size="small"
-            value={mode}
-            onChange={(value) => setMode(value as Mode)}
-            options={[
-              { value: 'heat', label: t('cesium.heatmap.modeHeat') },
-              { value: 'shells', label: t('cesium.heatmap.modeShells') },
-              { value: 'both', label: t('cesium.heatmap.modeBoth') },
-            ]}
+    <DemoPage descriptionId="page.cesium.heatmap.desc" source="src/pages/Map/Cesium/Heatmap.tsx">
+      <MapWorkbench
+        left={
+          <CoverageLeftPanel
+            operator={operator}
+            onOperator={setOperator}
+            radio={radio}
+            onRadio={setRadio}
+            mode={mode}
+            onMode={setMode}
+            result={result}
+            overlapShares={overlapShares}
+            busy={busy}
           />
         }
-        panels={txPanel}
-        rightPanels={probePanel}
-        legend={legend}
-        timeDeck={
-          <TimeDeck
-            viewer={viewer}
-            playing={playing}
-            onPlayingChange={setPlaying}
-            speed={speed}
-            onSpeedChange={setSpeed}
-            speeds={[1, 4, 16]}
-          />
+        right={
+          result && reading ? (
+            <CoverageReadout result={result} reading={reading} onClose={() => setPoint(undefined)} />
+          ) : undefined
         }
-      />
+      >
+        <CesiumMap
+          containerRef={containerRef}
+          viewer={viewer}
+          error={error}
+          basemapFailed={basemapFailed}
+          onRetryBasemap={retry}
+        >
+          {loadError && (
+            <div className="absolute inset-x-3 top-3 z-20">
+              <Alert type="error" showIcon title={`${t('wb.loadFailed')}: ${loadError}`} />
+            </div>
+          )}
+          {viewer && (
+            <div className="map-wb-toolbar">
+              <span className="map-wb-hint">
+                {busy ? (
+                  <>
+                    <Spin size="small" className="mr-2" />
+                    {t('coverage.computingFor', { op: OPERATOR_NAME[operator], radio })}
+                  </>
+                ) : (
+                  t('coverage.hint')
+                )}
+              </span>
+            </div>
+          )}
+          {tip && (
+            <div ref={tipPos.ref} className="map-wb-tip absolute z-10" style={tipPos.style()}>
+              {tip.text}
+            </div>
+          )}
+          <DataBadge>{t('coverage.badge', { date: ds ? dayToIso(ds.meta.snapshotDay) : '…' })}</DataBadge>
+        </CesiumMap>
+      </MapWorkbench>
     </DemoPage>
   );
 }

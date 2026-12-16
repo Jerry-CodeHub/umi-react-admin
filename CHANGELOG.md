@@ -6,6 +6,17 @@ Maintained in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) forma
 
 ## [Unreleased]
 
+### Maps: all eight /map pages rebuilt on public US data (2026-12-16)
+
+The first version of this work (Chinese station networks, a Yangtze patrol, simulated sea and air tracks) was removed and the eight pages were rebuilt.
+
+- **Data**: Los Angeles cells from OpenCelliD (CC BY-SA 4.0), a US-wide cell density grid, three hours of real AIS tracks for the Ports of Los Angeles and Long Beach (NOAA, CC0), a 35.6 km drive route (OSRM / OpenStreetMap, ODbL) and Natural Earth places. A GitHub Actions workflow downloads the raw extracts to the `map-data-staging` branch and `scripts/map-data/build.mjs` turns them into `public/data/map/*.json`; sources, licences and cleaning rules are in `public/data/map/DATA_SOURCES.md`. No account or token is needed anywhere
+- **Layout**: one workbench for all eight pages (filters and legend on the left, details on the right, a data table on the T key where a page has one, a source badge on the map), modelled on Felt, Google Maps, Esri and Mapbox; narrow screens get a drawer for the left panel
+- **Pages**: Amap tracking-area overview (OSM basemap when no `AMAP_KEY`), OpenLayers cell workbench with hexbins, selection and CSV / GeoJSON export, GeoHash density columns, DF position check of real AIS positions, coverage prediction, drive-test replay, area statistics and measuring, and port vessel replay. Modelled values (signal strength, DF bearings, the hypothetical DF stations) are labelled on the page
+- **Measuring**: `?perf=1` shows first-canvas time, idle and drag frame rates and long tasks; the `Map shots` workflow screenshots and measures every page per commit to the `map-shots` branch
+- **Removed**: the old Cesium scene models and data (`fieldModel`, `capabilityModel`, `urbanStations`, `yangtzeReach`, `envelopes.json`, military symbols) and the `milsymbol` dependency
+- Data sources, references and what could not be verified: [docs/map-benchmark.md](docs/map-benchmark.md)
+
 ### UX review round 3: benchmarked against top-tier admin products (2026-12-14)
 
 - **Shareable list views**: filters on Alarms, Devices, Users and Audit log are written to the URL (replace, not push), so refresh, shared links and Back restore the same view; back/forward and same-page links write the URL back into the form (`useUrlFilters`). Opening a device detail writes `?focus=` (push), so Back closes it and closing keeps the filters

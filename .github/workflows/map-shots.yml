@@ -1,0 +1,106 @@
+name: Map shots
+
+# 地图八页截图和粗测帧率（e2e/map-shots.spec.ts），结果按提交号放进孤立分支 map-shots 的同名目录，
+# 用来在 PR 里贴改前改后对比。CI 没有显卡：截图看布局和数据，帧率只作同环境相对对比。
+# 只在地图相关代码改动时运行，也可以手动触发。产物分支与 master 历史无关，可随时删除。
+on:
+  push:
+    branches: [feat/map-realism]
+    paths:
+      - src/pages/Map/**
+      - src/components/CesiumViewer/**
+      - src/components/MapPerf/**
+      - public/data/map/**
+      - e2e/map-shots.spec.ts
+      - .github/workflows/map-shots.yml
+  workflow_dispatch:
+    inputs:
+      app_ref:
+        description: 拍哪个提交的页面（留空 = 当前分支）；截图脚本和工作流总用当前分支的
+        required: false
+        default: ''
+
+# 按被拍的提交分组：不同提交的截图并行跑，互不取消；推送时冲突会重试
+concurrency:
+  group: map-shots-${{ inputs.app_ref || github.sha }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: 切到要拍的提交（只换应用代码，保留当前的截图脚本）
+        if: inputs.app_ref != ''
+        env:
+          APP_REF: ${{ inputs.app_ref }}
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          cp e2e/map-shots.spec.ts "$RUNNER_TEMP/map-shots.spec.ts"
+          git fetch -q --depth 1 "https://x-access-token:${TOKEN}@github.com/${REPO}.git" "$APP_REF"
+          git checkout -q FETCH_HEAD
+          cp "$RUNNER_TEMP/map-shots.spec.ts" e2e/map-shots.spec.ts
+      - run: pnpm install --frozen-lockfile
+      - name: Build（build:github:demo，无需任何 secrets）
+        run: pnpm run build:github:demo
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Shots
+        continue-on-error: true
+        env:
+          MAP_SHOTS: '1'
+          MAP_SHOTS_DIR: ${{ runner.temp }}/shots
+        # 一次只跑一个页面：几个 WebGL 页并行会互相抢 CPU，帧率就不可比了
+        run: pnpm exec playwright test e2e/map-shots.spec.ts --reporter=list --retries=0 --workers=1
+      - name: Push to map-shots
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ inputs.app_ref || github.sha }}
+          SHOTS: ${{ runner.temp }}/shots
+        run: |
+          test -d "$SHOTS" || { echo '没有产出截图'; exit 1; }
+          {
+            printf '页面\t首个画布(ms)\t静止帧率中位\t静止最低5%%\t拖动帧率中位\t拖动最低5%%\t长任务数\t最长任务(ms)\n'
+            for name in amap openlayers cesium-geohash cesium-direction cesium-heatmap cesium-trajectory cesium-select cesium-situation; do
+              if [ -f "$SHOTS/$name.tsv" ]; then cat "$SHOTS/$name.tsv"; else printf '%s\t超时或失败\n' "$name"; fi
+            done
+          } > "$SHOTS/perf.tsv"
+          {
+            printf '页面\tJS(KB)\t数据(KB)\t静止JS(ms/s)\t拖动JS(ms/s)\t缩放JS(ms/s)\t拖动主线程(ms/s)\t悬停JS(ms/s)\t堆(MB)\n'
+            for name in amap openlayers cesium-geohash cesium-direction cesium-heatmap cesium-trajectory cesium-select cesium-situation; do
+              if [ -f "$SHOTS/$name.cpu" ]; then cat "$SHOTS/$name.cpu"; else printf '%s\t超时或失败\n' "$name"; fi
+            done
+          } > "$SHOTS/cpu.tsv"
+          rm -f "$SHOTS"/*.cpu
+          rm -f "$SHOTS"/*-*.tsv "$SHOTS"/amap.tsv "$SHOTS"/openlayers.tsv
+          short="${SHA:0:7}"
+          url="https://x-access-token:${TOKEN}@github.com/${REPO}.git"
+          for attempt in 1 2 3 4 5; do
+            dir="$RUNNER_TEMP/branch-$attempt"
+            if git clone -q --depth 1 --branch map-shots "$url" "$dir" 2>/dev/null; then :; else
+              git init -q -b map-shots "$dir"
+            fi
+            rm -rf "${dir:?}/$short" && mkdir -p "$dir/$short" && cp "$SHOTS"/* "$dir/$short/"
+            git -C "$dir" add -A
+            git -C "$dir" -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -q -m "map shots for $SHA"
+            if git -C "$dir" push -q "$url" map-shots; then exit 0; fi
+            sleep $((attempt * 5))
+          done
+          exit 1

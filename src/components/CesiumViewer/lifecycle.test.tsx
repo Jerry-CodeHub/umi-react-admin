@@ -97,17 +97,13 @@ vi.mock('cesium', () => {
       constructor(public options: unknown) {}
     },
     RequestErrorEvent: class {},
+    Sun: class {},
+    Moon: class {},
+    SkyBox: { createEarthSkyBox: () => ({ kind: 'earth-sky-box' }) },
     Math: { toRadians: (deg: number) => (deg * Math.PI) / 180 },
     EasingFunction: { QUADRATIC_IN_OUT: 'quadratic-in-out' },
   };
 });
-
-// 罗盘控件只发布 UMD 构建，内部 require('Cesium')（大写，Node 下解析不到）；生命周期用例不关心它
-vi.mock('cesium-navigation-es6', () => ({
-  default: class {
-    destroy() {}
-  },
-}));
 
 vi.mock('@umijs/max', () => ({
   useIntl: () => ({ formatMessage: ({ id }: { id: string }) => id }),
@@ -212,6 +208,56 @@ describe('useCesiumViewer lifecycle', () => {
     expect(window.fetch).toBe(originalFetch);
   });
 
+  it('creates the viewer without the star sky box and attaches it later; unmount cancels a pending attach', () => {
+    vi.useFakeTimers();
+    try {
+      const harness = mount();
+      expect(cesium.constructed[0].options).toMatchObject({ skyBox: false });
+      const scene = cesium.instances[0].scene as Record<string, unknown>;
+      // 太阳、月亮照常立刻创建，只有星空延后
+      expect(scene.sun).toBeDefined();
+      expect(scene.moon).toBeDefined();
+      expect(scene.skyBox).toBeUndefined();
+      act(() => {
+        vi.advanceTimersByTime(2500);
+      });
+      expect(scene.skyBox).toEqual({ kind: 'earth-sky-box' });
+      harness.unmount();
+
+      const early = mount();
+      const earlyScene = cesium.instances[1].scene as Record<string, unknown>;
+      early.unmount();
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(earlyScene.skyBox).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the night-lights layer hidden during the entry flight of a close-up scene', () => {
+    const near = mount({ home: [-118.2, 33.5, 30_000] });
+    const nightLayer = cesium.instances[0].imageryLayers.added[0] as { show?: boolean };
+    expect(nightLayer.show).toBe(false);
+    const flight = cesium.instances[0].flyToCalls[0] as { complete?: () => void; cancel?: () => void };
+    expect(typeof flight.complete).toBe('function');
+    expect(typeof flight.cancel).toBe('function');
+    near.unmount();
+
+    // 远景页（定妆镜头本身就在夜景高度）不压
+    const far = mount({ home: [-97, 20.5, 3_500_000] });
+    expect((cesium.instances[1].imageryLayers.added[0] as { show?: boolean }).show).toBeUndefined();
+    far.unmount();
+  });
+
+  it('keeps a sky box the caller passes in', () => {
+    const custom = { kind: 'custom' } as unknown as CesiumNS.SkyBox;
+    const harness = mount({ viewerOptions: { skyBox: custom } });
+    expect(cesium.constructed[0].options.skyBox).toBe(custom);
+    harness.unmount();
+  });
+
   it('skips the flyover and lands directly on home when instantEntry is set', () => {
     const harness = mount({ home: [116.4, 39.9, 800], instantEntry: true });
 
@@ -268,7 +314,7 @@ describe('useCesiumViewer lifecycle', () => {
   it('flags a failed basemap after three tile fetch failures', async () => {
     // 默认底图是「夜航滤镜」OSM（免凭据、可用性最广），也是最后一道防线：
     // 连续 3 次瓦片失败后给出可见反馈与重试（F01），而不是静默留一张空地图。
-    // ion/carto 的静默回落与像素探针升级依赖真实网络，单测不覆盖（e2e 覆盖）。
+    // ion 的静默回落与高德兜底探针依赖真实网络，单测不覆盖（e2e 覆盖）。
     window.fetch = vi.fn(() => Promise.reject(new Error('offline'))) as unknown as typeof window.fetch;
     const harness = mount();
     expect(harness.text('basemap')).toBe('ok');
@@ -290,7 +336,7 @@ describe('useCesiumViewer lifecycle', () => {
     await act(async () => {
       await Promise.all(
         [1, 2, 3, 4].map(() =>
-          window.fetch('https://a.basemaps.cartocdn.com/dark_all/1/2/3.png').catch(() => undefined),
+          window.fetch('https://webrd01.is.autonavi.com/appmaptile?x=1&y=2&z=3').catch(() => undefined),
         ),
       );
     });

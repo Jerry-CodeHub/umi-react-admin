@@ -1,6 +1,6 @@
 {
-  "version": 4,
-  "storeKey": "umi-react-admin:demo-store:v4",
+  "version": 5,
+  "storeKey": "umi-react-admin:demo-store:v5",
   "generatedBy": "src/demo/scenarios.ts（src/demo/manifest.test.ts 生成）",
   "accounts": [
     {

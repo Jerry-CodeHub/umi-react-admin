@@ -1,0 +1,7 @@
+tiles flag: 1
+ 200	7
+cdn.jsdelivr.net 200	40
+localhost:4173 200	34
+tile.openstreetmap.org 200	82
+--- failed
+--- console

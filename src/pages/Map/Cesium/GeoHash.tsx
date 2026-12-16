@@ -9,6 +9,7 @@
  * - 地址栏记录精度、指标和选中的格子（?p=&m=&g=），复制链接能回到同一个画面。
  */
 import { ON_DEMAND_RENDERING, requestFrame, useCesiumViewer } from '@/components/CesiumViewer';
+import { isNavigating } from '@/components/CesiumViewer/navigation';
 import { rampColor, rampGradientCss } from '@/components/CesiumViewer/palette';
 import DemoPage from '@/components/DemoPage';
 import { useIntl } from '@umijs/max';
@@ -178,6 +179,11 @@ export default function GeoHashPage() {
       raf = requestAnimationFrame(() => {
         raf = 0;
         if (!pending || viewer.isDestroyed()) return;
+        // 拖动、滚轮期间不拾取（逐帧 scene.pick 是拖动时最大的开销），也不挂悬停卡片
+        if (isNavigating(viewer)) {
+          setTip(undefined);
+          return;
+        }
         const index = layer.pick(pending);
         setHovered(index);
         setTip(index === undefined ? undefined : { index, x: pending.x, y: pending.y });

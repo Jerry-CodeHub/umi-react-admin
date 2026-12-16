@@ -10,6 +10,7 @@
  * - 时间按港口当地时间显示；地址栏记录选中的船（?v=MMSI），带 ?t=秒 打开时从那个时刻开始回放。
  */
 import { SCENE_THEME, useCesiumViewer } from '@/components/CesiumViewer';
+import { isNavigating } from '@/components/CesiumViewer/navigation';
 import { TimeDeck } from '@/components/CesiumViewer/TimeDeck';
 import DemoPage from '@/components/DemoPage';
 import { useIntl } from '@umijs/max';
@@ -160,6 +161,11 @@ export default function Situation() {
       raf = requestAnimationFrame(() => {
         raf = 0;
         if (!pending) return;
+        // 拖动、滚轮期间不拾取（逐帧 scene.pick 是拖动时最大的开销），也不挂悬停卡片
+        if (isNavigating(viewer)) {
+          setTip(undefined);
+          return;
+        }
         const index = layer.pick(pending);
         setHovered(index);
         setTip(index === undefined ? undefined : { index, x: pending.x, y: pending.y });

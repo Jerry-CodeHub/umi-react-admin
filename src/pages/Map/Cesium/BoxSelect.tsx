@@ -10,6 +10,7 @@
  * - 范围、选中的小区和单位写进地址栏，复制链接就是同一个画面。
  */
 import { ON_DEMAND_RENDERING, requestFrame, useCesiumViewer } from '@/components/CesiumViewer';
+import { isNavigating, setDoubleClickZoom } from '@/components/CesiumViewer/navigation';
 import DemoPage from '@/components/DemoPage';
 import { CellPanel } from '@/pages/Map/OpenLayers/CellPanel';
 import { CellTable } from '@/pages/Map/OpenLayers/CellTable';
@@ -150,8 +151,6 @@ export default function BoxSelect() {
   useEffect(() => {
     if (!viewer || !ds) return undefined;
     const next = createAreaLayer(viewer, ds, '600 12px system-ui, sans-serif');
-    // 双击默认会「跟踪实体」把镜头拉走：多边形和测距要用双击收口，关掉它
-    viewer.cesiumWidget.screenSpaceEventHandler.removeInputAction(Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
     setLayer(next);
     return () => {
       next.destroy();
@@ -276,6 +275,11 @@ export default function BoxSelect() {
       raf = 0;
       if (!pending || viewer.isDestroyed()) return;
       if (tool === 'pan') {
+        // 拖动、滚轮期间不拾取（逐帧 scene.pick 是拖动时最大的开销），也不挂悬停卡片
+        if (isNavigating(viewer)) {
+          setTip(undefined);
+          return;
+        }
         const hit = layer.pick(pending);
         setTip(hit ? { x: pending.x, y: pending.y, ...hit } : undefined);
         setHoverCell(hit?.cell);
@@ -357,6 +361,8 @@ export default function BoxSelect() {
       }
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 
+    // 平移工具下双击照常推近；多边形和测距要用双击收口，那时关掉双击缩放
+    setDoubleClickZoom(viewer, tool === 'pan');
     handler.setInputAction(() => {
       // 双击前的两次单击各加了一个点：去掉重复的那个
       const dedupe = (pts: LonLat[]) => pts.filter((p, k) => k === 0 || lonLatKm(pts[k - 1], p) > 0.005);

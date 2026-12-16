@@ -7,6 +7,7 @@
  * 地图、剖面图、切换列表、时间轴互相联动；地址栏记 ?op=运营商&r=制式，带 ?t=秒 从那一刻开始。
  */
 import { SCENE_THEME, useCesiumViewer } from '@/components/CesiumViewer';
+import { isNavigating } from '@/components/CesiumViewer/navigation';
 import { TimeDeck } from '@/components/CesiumViewer/TimeDeck';
 import DemoPage from '@/components/DemoPage';
 import { AimOutlined, CarOutlined } from '@ant-design/icons';
@@ -141,6 +142,11 @@ export default function Trajectory() {
       raf = requestAnimationFrame(() => {
         raf = 0;
         if (!pending) return;
+        // 拖动、滚轮期间不拾取，也不挂悬停卡片
+        if (isNavigating(viewer)) {
+          setTip(undefined);
+          return;
+        }
         const k = layer.pickSample(pending);
         setTip(k === undefined ? undefined : { k, x: pending.x, y: pending.y });
         viewer.scene.canvas.style.cursor = k === undefined ? '' : 'pointer';

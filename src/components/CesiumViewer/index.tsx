@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { markMapRender, perfEnabled } from '../MapPerf/perfStore';
 import { SceneStatusBar } from './StatusBar';
 import './cesium.css';
+import { installNavigation, setHomePose } from './navigation';
 import { nightLightsAlpha } from './nightLights';
 import { renderPixelRatio } from './renderBudget';
 import { observeTileFailures } from './tileFailures';
@@ -347,6 +348,9 @@ export const useCesiumViewer = ({
         easingFunction: Cesium.EasingFunction.QUADRATIC_IN_OUT,
       });
     }
+    // 本页定妆镜头 + 统一镜头手感（缩放上下限、双击推近、主页按钮回本页初始视角）
+    setHomePose(instance, { destination, orientation });
+    const removeNavigation = installNavigation(instance);
     // 相机落位镜像（moveEnd）：入场飞行、页面级 zoomTo/进场镜头、用户拖动后都会刷新
     instance.camera.moveEnd.addEventListener(mirrorCamera);
     // 截图与验收用：地球瓦片全部到位时在舞台 DOM 上标记（CI 的软件渲染要十几秒才铺满）
@@ -487,6 +491,7 @@ export const useCesiumViewer = ({
       nightLightsDetachers.get(instance)?.();
       window.removeEventListener('unhandledrejection', onRejection);
       detachProviderErrors?.();
+      removeNavigation();
       cleanup?.();
       if (!instance.isDestroyed()) instance.destroy();
     };

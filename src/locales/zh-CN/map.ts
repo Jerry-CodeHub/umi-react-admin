@@ -436,4 +436,10 @@ export default {
   'drive.radio.lte': '4G · {mhz} MHz',
   'drive.radio.nr': '5G · {mhz} MHz',
   'tac.noKey.short': '底图：OpenStreetMap',
+  'mapNav.group': '地图导航',
+  'mapNav.zoomIn': '放大（+）',
+  'mapNav.zoomOut': '缩小（-）',
+  'mapNav.north': '指北：转回正北，再点一次正俯视（N）',
+  'mapNav.home': '回到初始视角（0）',
+  'mapNav.keys': '三维地图。键盘：+ 和 - 缩放，方向键平移，N 回正北，0 回到初始视角；双击推近，Shift + 双击拉远',
 };

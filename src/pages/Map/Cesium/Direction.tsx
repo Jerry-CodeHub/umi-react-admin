@@ -11,6 +11,7 @@
  * - 回放时间、选中的船、σ 都写进地址栏。
  */
 import { SCENE_THEME, useCesiumViewer } from '@/components/CesiumViewer';
+import { isNavigating } from '@/components/CesiumViewer/navigation';
 import { TimeDeck } from '@/components/CesiumViewer/TimeDeck';
 import DemoPage from '@/components/DemoPage';
 import { Alert, ConfigProvider } from 'antd';
@@ -136,6 +137,11 @@ export default function Direction() {
       raf = requestAnimationFrame(() => {
         raf = 0;
         if (!pending) return;
+        // 拖动、滚轮期间不拾取（逐帧 scene.pick 是拖动时最大的开销），也不挂悬停卡片
+        if (isNavigating(viewer)) {
+          setTip(undefined);
+          return;
+        }
         const index = ais.pick(pending);
         setHovered(index);
         setTip(index === undefined ? undefined : { index, x: pending.x, y: pending.y });

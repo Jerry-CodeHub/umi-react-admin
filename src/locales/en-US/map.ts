@@ -450,4 +450,11 @@ export default {
   'drive.radio.lte': '4G · {mhz} MHz',
   'drive.radio.nr': '5G · {mhz} MHz',
   'tac.noKey.short': 'Basemap: OpenStreetMap',
+  'mapNav.group': 'Map navigation',
+  'mapNav.zoomIn': 'Zoom in (+)',
+  'mapNav.zoomOut': 'Zoom out (-)',
+  'mapNav.north': 'Reset north; click again for a top-down view (N)',
+  'mapNav.home': 'Back to the starting view (0)',
+  'mapNav.keys':
+    '3D map. Keyboard: + and - to zoom, arrow keys to pan, N to face north, 0 for the starting view; double-click zooms in, Shift + double-click zooms out',
 };

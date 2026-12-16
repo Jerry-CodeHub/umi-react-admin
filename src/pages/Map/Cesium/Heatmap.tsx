@@ -143,12 +143,15 @@ export default function Heatmap() {
     if (!layer || !result) return;
     layer.probe(
       reading,
-      (reading?.servers ?? []).map((s) =>
-        t('coverage.lineLabel', {
-          dbm: fmt(s.rsrp),
-          km: fmt(s.km, 1),
-          node: nodeLabel(result.radio, result.sites[s.site].node),
-        }),
+      // 只给主服务站写全名，邻区只标序号：三个站常常挨得很近，全名会叠在一起（右栏已列出明细）
+      (reading?.servers ?? []).map((s, k) =>
+        k === 0
+          ? t('coverage.lineLabel', {
+              dbm: fmt(s.rsrp),
+              km: fmt(s.km, 1),
+              node: nodeLabel(result.radio, result.sites[s.site].node),
+            })
+          : t('coverage.neighbour', { n: k }),
       ),
     );
     // t、fmt 每次渲染都是新函数：只跟着读数走

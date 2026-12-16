@@ -117,11 +117,12 @@ export const createCoverageLayer = (viewer: Cesium.Viewer, labelFont: string): C
       if (current !== result) {
         current = result;
         sites.removeAll();
-        const fade = new Cesium.NearFarScalar(8_000, 1, 90_000, 0.25);
+        // 全盆地视角下三千多个站点会糊成一片：拉远时淡出，拉近到街区级才清楚显示
+        const fade = new Cesium.NearFarScalar(6_000, 1, 45_000, 0);
         result.sites.forEach((site) =>
           sites.add({
             position: Cesium.Cartesian3.fromDegrees(site.lon, site.lat, 3),
-            pixelSize: 4,
+            pixelSize: 3.5,
             color: Cesium.Color.WHITE,
             outlineColor: outline,
             outlineWidth: 1,
@@ -158,7 +159,7 @@ export const createCoverageLayer = (viewer: Cesium.Viewer, labelFont: string): C
               outlineWidth: 3,
               style: Cesium.LabelStyle.FILL_AND_OUTLINE,
               verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-              pixelOffset: new Cesium.Cartesian2(0, -6),
+              pixelOffset: new Cesium.Cartesian2(0, -6 - 16 * k),
               disableDepthTestDistance: Number.POSITIVE_INFINITY,
             },
           });

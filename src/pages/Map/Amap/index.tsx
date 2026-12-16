@@ -11,9 +11,9 @@
  */
 import DemoPage from '@/components/DemoPage';
 import { useChartTheme } from '@/hooks/useChartTheme';
-import { SearchOutlined } from '@ant-design/icons';
+import { InfoCircleOutlined, SearchOutlined } from '@ant-design/icons';
 import { history, useIntl } from '@umijs/max';
-import { Alert, Input, Result, Segmented, Spin } from 'antd';
+import { Input, Result, Segmented, Spin, Tooltip } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { radioName, useOperatorName } from '../OpenLayers/FilterPanel';
 import {
@@ -269,12 +269,15 @@ export default function AmapOverview() {
           ))}
         </div>
         {(!hasKey || mapError) && (
-          <Alert
-            className="tac-keynote"
-            type="info"
-            showIcon
+          <Tooltip
+            placement="bottomRight"
             title={mapError ? t('tac.amapFailed', { reason: mapError }) : t('tac.noKey')}
-          />
+          >
+            <span className="tac-keynote" data-error={mapError ? true : undefined} tabIndex={0}>
+              <InfoCircleOutlined aria-hidden />
+              {t('tac.noKey.short')}
+            </span>
+          </Tooltip>
         )}
         {loadError && (
           <div className="absolute inset-0 grid place-items-center bg-[var(--ant-color-bg-container)]">

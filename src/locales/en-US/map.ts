@@ -449,4 +449,5 @@ export default {
   'density.precision.4': 'About 39 km',
   'drive.radio.lte': '4G · {mhz} MHz',
   'drive.radio.nr': '5G · {mhz} MHz',
+  'tac.noKey.short': 'Basemap: OpenStreetMap',
 };

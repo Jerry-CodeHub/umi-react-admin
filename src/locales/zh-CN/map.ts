@@ -435,4 +435,5 @@ export default {
   'density.precision.4': '约 39 公里',
   'drive.radio.lte': '4G · {mhz} MHz',
   'drive.radio.nr': '5G · {mhz} MHz',
+  'tac.noKey.short': '底图：OpenStreetMap',
 };

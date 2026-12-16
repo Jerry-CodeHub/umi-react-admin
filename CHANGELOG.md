@@ -6,26 +6,16 @@ Maintained in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) forma
 
 ## [Unreleased]
 
-### Maps: real-geography demo data and redesigned interaction (2026-12-14)
+### Maps: all eight /map pages rebuilt on public US data (2026-12-16)
 
-- **Demo data from real geography**: device sites sit in real built-up areas and towns (GeoNames CC BY 4.0, Natural Earth public domain; `scripts/build-map-data.mjs`); the Cesium GeoHash network covers 4,619 stations in 1,304 urban areas with the Hu Line drawn and its south-east share shown; the patrol follows the Yangtze between Anqing and Tongling; sea and air targets use land-checked lanes, MMSI prefixes that match their flags and real airline ICAO codes. `STORE_VERSION` is now 5, so the browser demo data rebuilds once
-- **OpenLayers page**: desaturated light / neutral dark basemaps (OSM tiles with CSS filters, no key needed; CARTO was dropped because it now serves key-required watermark tiles), status donut clusters, an anomaly-first station list with two-way hover, J / K to step through stations with issues and Esc to close, a pulsing ring on faults (static with reduced motion), a coverage ring with nearby-station counts, an issue-density heatmap, scale / coordinates / full screen, and the view (zoom, centre, filter, basemap, heatmap, selected station) kept in the URL with a "Copy view link" button; with a station selected the link carries only the station ID, so the recipient opens it centred on the station position their own permissions allow (no centre or offset, which together could reveal the precise position); without a selection the shared centre is rounded to about 1 km
-- **Amap page**: the same station list, J / K stepping, scale and toolbar controls, and a low-saturation light style
-- **Cesium scenes look like a professional 3D GIS**: a status bar along the bottom of all six scenes (compass that resets to north around the screen centre, 1/2/5 scale bar, heading, pitch, altitude, pointer latitude/longitude with hemispheres, MGRS, WGS 84, graticule toggle) replaces `cesium-navigation-es6`, whose compass sat behind the right-hand panels and whose scale bar sat under the legend; the stage keeps a dark ops palette in both site themes (antd components inside switch to the dark algorithm); entity labels use the system UI font
-- **Cesium basemap**: the CARTO dark upgrade is gone (CARTO now serves "API KEY REQUIRED" watermark tiles), so without an ion token the scenes always use the graded OSM basemap with the Amap fallback; `*.basemaps.cartocdn.com` is removed from the CSP everywhere
-- **Cesium night-lights view from orbit**: above about 650 km the scenes show NASA's VIIRS Black Marble night lights (NASA GIBS, public domain, no key) over the dark basemap, so the overview reads as city lights and coastlines like a professional ops globe; between 650 km and 160 km it fades into the street basemap and is hidden below that, so close-ups request no extra tiles. If GIBS is unreachable the layer stays transparent and the basemap fallback chain is unchanged. `gibs.earthdata.nasa.gov` is added to the CSP image and connect sources (Umi config, `public/_headers`, `vercel.json`)
-- **Map pages no longer stutter**:
-  - OpenLayers: the fault pulse used to redraw the whole map (basemap, heatmap, 800+ clustered stations) every frame while any station was faulty; the rings are now DOM overlays animated by CSS
-  - Amap: hovering a station or a list row re-styled all 800+ markers; now only the old and new hovered marker change, and markers are added in one batch
-  - Station list: rows no longer all re-render on every hover (stable callbacks into the memoised rows)
-  - Cesium: the drawing buffer is capped at about 2.4 megapixels (1:1 on 1080p screens, about 1.3× on large Retina windows instead of 2×), and the tile cache is raised to 300
-  - Cesium Direction: the scan ring and the radar beam are GPU shader materials whose geometry is built once (the ring was re-triangulated every frame; the beam swapped a canvas texture and rebuilt its ground primitive ten times a second); the polar chart is a small SVG instead of G2, cutting the page's JavaScript by about 420 KB gzipped
-  - Cesium Heatmap: the field texture is double-buffered, so each update uploads a texture instead of rebuilding the ground rectangle
-  - Cesium Trajectory: the coverage corridor is rebuilt at most 2.5 times a second instead of every frame
-  - Cesium GeoHash: columns are built at their final height in one static batch; the 1.8 s grow animation rebuilt up to 800 primitives every frame and froze the page when switching precision
-  - Cesium Situation: 61 track trails resample every 90–270 s instead of every 60 s
-  - Cesium GeoHash and Heatmap render on demand (Cesium request-render mode): a frame is drawn only when the camera, an entity, a tile or the heat texture changes, with a one-frame-per-second safety net, instead of 60 frames a second of an unchanged picture
-- Research, the 100 ideas and why these 10 were picked: [docs/map-benchmark.md](docs/map-benchmark.md)
+The first version of this work (Chinese station networks, a Yangtze patrol, simulated sea and air tracks) was removed and the eight pages were rebuilt.
+
+- **Data**: Los Angeles cells from OpenCelliD (CC BY-SA 4.0), a US-wide cell density grid, three hours of real AIS tracks for the Ports of Los Angeles and Long Beach (NOAA, CC0), a 35.6 km drive route (OSRM / OpenStreetMap, ODbL) and Natural Earth places. A GitHub Actions workflow downloads the raw extracts to the `map-data-staging` branch and `scripts/map-data/build.mjs` turns them into `public/data/map/*.json`; sources, licences and cleaning rules are in `public/data/map/DATA_SOURCES.md`. No account or token is needed anywhere
+- **Layout**: one workbench for all eight pages (filters and legend on the left, details on the right, a data table on the T key where a page has one, a source badge on the map), modelled on Felt, Google Maps, Esri and Mapbox; narrow screens get a drawer for the left panel
+- **Pages**: Amap tracking-area overview (OSM basemap when no `AMAP_KEY`), OpenLayers cell workbench with hexbins, selection and CSV / GeoJSON export, GeoHash density columns, DF position check of real AIS positions, coverage prediction, drive-test replay, area statistics and measuring, and port vessel replay. Modelled values (signal strength, DF bearings, the hypothetical DF stations) are labelled on the page
+- **Measuring**: `?perf=1` shows first-canvas time, idle and drag frame rates and long tasks; the `Map shots` workflow screenshots and measures every page per commit to the `map-shots` branch
+- **Removed**: the old Cesium scene models and data (`fieldModel`, `capabilityModel`, `urbanStations`, `yangtzeReach`, `envelopes.json`, military symbols) and the `milsymbol` dependency
+- Data sources, references and what could not be verified: [docs/map-benchmark.md](docs/map-benchmark.md)
 
 ### UX review round 3: benchmarked against top-tier admin products (2026-12-14)
 

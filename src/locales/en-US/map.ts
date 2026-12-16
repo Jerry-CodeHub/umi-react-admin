@@ -460,4 +460,6 @@ export default {
   'ol.nav.north': 'Reset the map to north up',
   'ol.map.keys':
     '2D map. Click the map to use the keyboard: arrow keys to pan, + and - to zoom, 0 for the starting view; double-click zooms in, Shift + double-click zooms out, Shift + drag selects an area',
+  'tac.map.keys':
+    'Tracking-area map. Keyboard: + and - to zoom, arrow keys to pan, 0 for the starting view, J / K to step through tracking areas; double-click zooms in, Shift + double-click zooms out',
 };

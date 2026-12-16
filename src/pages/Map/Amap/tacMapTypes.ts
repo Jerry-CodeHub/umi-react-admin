@@ -1,9 +1,14 @@
+import { readBuildGlobal } from '@/utils/buildGlobals';
 import type { CellDataset } from '../Shared/cellData';
 import type { TrackingArea } from '../Shared/tacData';
 
 /** 高德版和开放底图版共用的地图接口：页面只管数据和状态，底图换谁都一样 */
+/** 高德 Key 放在这个轻量模块里：页面判断用哪张底图时不必加载高德版的代码 */
+export const hasAmapKey = () => Boolean(readBuildGlobal('AMAP_KEY'));
+
 export interface TacMapProps {
-  ds: CellDataset;
+  /** 小区数据还没到时为空：底图先建起来拉瓦片，数据到了再叠跟踪区 */
+  ds?: CellDataset;
   tacs: TrackingArea[];
   selected?: TrackingArea;
   hoveredKey?: string;

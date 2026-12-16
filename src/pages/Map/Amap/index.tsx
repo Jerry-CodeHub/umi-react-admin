@@ -8,13 +8,15 @@
  * - Linear / Gmail 的 J / K：键盘逐个过跟踪区，Esc 收起。
  * 三个部署环境都没有配置 AMAP_KEY：此时同一套界面改用 OpenStreetMap 底图（OpenLayers 绘制），并在地图上方说明；
  * 配置 Key 后自动换成高德底图。
+ * 速度：小区数据在页面模块加载时就开始下载（不等首次渲染），底图不等数据先建；跟踪区凸包按数据集缓存，
+ * 再进这一页不重算；悬停状态不进页面 state，鼠标扫过地图只重渲染受影响的列表行和地图。
  */
 import DemoPage from '@/components/DemoPage';
 import { useChartTheme } from '@/hooks/useChartTheme';
 import { InfoCircleOutlined, SearchOutlined } from '@ant-design/icons';
 import { history, useIntl } from '@umijs/max';
 import { Input, Result, Segmented, Spin, Tooltip } from 'antd';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { radioName, useOperatorName } from '../OpenLayers/FilterPanel';
 import {
   OPERATOR_COLOR,
@@ -28,13 +30,91 @@ import { DataBadge, MapWorkbench, PanelSection, isTypingTarget } from '../Shared
 import { buildTrackingAreas, type TrackingArea } from '../Shared/tacData';
 import { ALL_OPERATORS } from '../Shared/workbenchState';
 import './amap.css';
-import { TacMapAmap, hasAmapKey } from './TacMapAmap';
+import { createHoverStore, useHovered, useIsHovered, type HoverStore } from './hoverStore';
 import { TacMapOl } from './TacMapOl';
+import { hasAmapKey, type TacMapProps } from './tacMapTypes';
 import { TacPanel } from './TacPanel';
+
+// 高德版只在配置了 Key 时才下载（演示站没有 Key，走 OpenLayers 版，不必带上高德加载器）
+const TacMapAmap = lazy(() => import('./TacMapAmap').then((m) => ({ default: m.TacMapAmap })));
+
+// 页面模块一加载就开始拉小区数据，和首次渲染、底图瓦片并行；失败由组件里的 loadCells 重试并显示
+void loadCells().catch(() => undefined);
 
 /** 列表只列小区数达到这个数的跟踪区：更小的多是零星误测，进列表只会稀释 */
 const MIN_CELLS = 10;
+
+/** 跟踪区按数据集缓存：数据集整个会话只解码一次，再进这一页直接取结果 */
+const tacCache = new WeakMap<CellDataset, TrackingArea[]>();
+const trackingAreasOf = (ds: CellDataset) => {
+  let tacs = tacCache.get(ds);
+  if (!tacs) tacCache.set(ds, (tacs = buildTrackingAreas(ds, MIN_CELLS)));
+  return tacs;
+};
+
 type SortKey = 'cells' | 'nr' | 'area';
+
+interface TacRowProps {
+  tac: TrackingArea;
+  active: boolean;
+  hover: HoverStore;
+  onToggle: (key: string) => void;
+}
+
+/** 列表行：memo + 只订阅「自己是否被悬停」，鼠标扫过地图时其余行不重渲染 */
+const TacRow = memo(function TacRow({ tac, active, hover, onToggle }: TacRowProps) {
+  const intl = useIntl();
+  const opName = useOperatorName();
+  const hovered = useIsHovered(hover, tac.key);
+  const fmt = (n: number) => n.toLocaleString(intl.locale);
+  const nr = Math.round((tac.byRadio.NR / tac.cells.length) * 100);
+  return (
+    <li>
+      <button
+        type="button"
+        className="tac-row"
+        aria-current={active}
+        data-hover={hovered || undefined}
+        onClick={() => onToggle(tac.key)}
+        onMouseEnter={() => hover.set(tac.key)}
+        onMouseLeave={() => hover.set(undefined)}
+      >
+        <span className="tac-stripe" style={{ background: OPERATOR_COLOR[tac.operator] }} />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline justify-between gap-2">
+            <span className="font-semibold tabular-nums">TAC {tac.area}</span>
+            <span className="text-xs text-[var(--ant-color-text-secondary)]">{opName(tac.operator)}</span>
+          </span>
+          <span className="mt-0.5 block text-xs text-[var(--ant-color-text-secondary)] tabular-nums">
+            {intl.formatMessage(
+              { id: 'tac.row.meta' },
+              { cells: fmt(tac.cells.length), nr, km2: fmt(Math.round(tac.areaKm2)) },
+            )}
+          </span>
+          <span className="tac-bar" aria-hidden>
+            {(['NR', 'LTE', 'UMTS', 'GSM'] as const).map((r) =>
+              tac.byRadio[r] ? <span key={r} style={{ flexGrow: tac.byRadio[r], background: RADIO_COLOR[r] }} /> : null,
+            )}
+          </span>
+        </span>
+      </button>
+    </li>
+  );
+});
+
+/** 地图外壳：唯一订阅悬停的地方，悬停变化只重渲染它和（memo 的）地图组件 */
+function MapHost({
+  MapImpl,
+  hover,
+  ...props
+}: Omit<TacMapProps, 'hoveredKey' | 'onHover'> & { MapImpl: ComponentType<TacMapProps>; hover: HoverStore }) {
+  const hoveredKey = useHovered(hover);
+  return (
+    <Suspense fallback={null}>
+      <MapImpl {...props} hoveredKey={hoveredKey} onHover={hover.set} />
+    </Suspense>
+  );
+}
 
 const readQuery = () => {
   const p = new URLSearchParams(window.location.search);
@@ -69,14 +149,18 @@ export default function AmapOverview() {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortKey>('cells');
   const [selectedKey, setSelectedKey] = useState<string | undefined>(initial.tac);
-  const [hoveredKey, setHoveredKey] = useState<string>();
+  const [hover] = useState(createHoverStore);
   const listRef = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
     loadCells().then(setDs, (error: unknown) => setLoadError(String(error)));
   }, []);
 
-  const allTacs = useMemo(() => (ds ? buildTrackingAreas(ds, MIN_CELLS) : []), [ds]);
+  const allTacs = useMemo(() => (ds ? trackingAreasOf(ds) : []), [ds]);
+  const toggleSelected = useCallback(
+    (key: string) => setSelectedKey((current) => (current === key ? undefined : key)),
+    [],
+  );
   const kpis = useMemo(
     () =>
       ALL_OPERATORS.filter((op) => op !== 'other')
@@ -142,10 +226,10 @@ export default function AmapOverview() {
     return () => window.removeEventListener('keydown', onKey);
   }, [list, selectedKey]);
 
+  const MapImpl = hasKey && !mapError ? TacMapAmap : TacMapOl;
+
   const openInWorkbench = (tac: TrackingArea) =>
     history.push(`/map/openlayers?op=${tac.operator}&z=12&c=${tac.center[0].toFixed(2)},${tac.center[1].toFixed(2)}`);
-
-  const MapImpl = hasKey && !mapError ? TacMapAmap : TacMapOl;
 
   return (
     <DemoPage descriptionId="page.amap.desc" source="src/pages/Map/Amap/index.tsx">
@@ -181,42 +265,15 @@ export default function AmapOverview() {
               </div>
             ) : (
               <ul ref={listRef} className="tac-list" aria-label={t('tac.list.title')}>
-                {list.map((tac) => {
-                  const nr = Math.round((tac.byRadio.NR / tac.cells.length) * 100);
-                  return (
-                    <li key={tac.key}>
-                      <button
-                        type="button"
-                        className="tac-row"
-                        aria-current={tac.key === selectedKey}
-                        data-hover={tac.key === hoveredKey || undefined}
-                        onClick={() => setSelectedKey(tac.key === selectedKey ? undefined : tac.key)}
-                        onMouseEnter={() => setHoveredKey(tac.key)}
-                        onMouseLeave={() => setHoveredKey(undefined)}
-                      >
-                        <span className="tac-stripe" style={{ background: OPERATOR_COLOR[tac.operator] }} />
-                        <span className="min-w-0 flex-1">
-                          <span className="flex items-baseline justify-between gap-2">
-                            <span className="font-semibold tabular-nums">TAC {tac.area}</span>
-                            <span className="text-xs text-[var(--ant-color-text-secondary)]">
-                              {opName(tac.operator)}
-                            </span>
-                          </span>
-                          <span className="mt-0.5 block text-xs text-[var(--ant-color-text-secondary)] tabular-nums">
-                            {t('tac.row.meta', { cells: fmt(tac.cells.length), nr, km2: fmt(Math.round(tac.areaKm2)) })}
-                          </span>
-                          <span className="tac-bar" aria-hidden>
-                            {(['NR', 'LTE', 'UMTS', 'GSM'] as const).map((r) =>
-                              tac.byRadio[r] ? (
-                                <span key={r} style={{ flexGrow: tac.byRadio[r], background: RADIO_COLOR[r] }} />
-                              ) : null,
-                            )}
-                          </span>
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
+                {list.map((tac) => (
+                  <TacRow
+                    key={tac.key}
+                    tac={tac}
+                    active={tac.key === selectedKey}
+                    hover={hover}
+                    onToggle={toggleSelected}
+                  />
+                ))}
               </ul>
             )}
           </>
@@ -233,18 +290,16 @@ export default function AmapOverview() {
         }
       >
         <div className="absolute inset-0" data-basemap={dark ? 'dark' : 'light'}>
-          {ds && (
-            <MapImpl
-              ds={ds}
-              tacs={list}
-              selected={selected}
-              hoveredKey={hoveredKey}
-              dark={dark}
-              onSelect={setSelectedKey}
-              onHover={setHoveredKey}
-              onError={setMapError}
-            />
-          )}
+          <MapHost
+            MapImpl={MapImpl}
+            hover={hover}
+            ds={ds}
+            tacs={list}
+            selected={selected}
+            dark={dark}
+            onSelect={setSelectedKey}
+            onError={setMapError}
+          />
         </div>
         <div className="tac-kpis" role="group" aria-label={t('tac.kpi.label')}>
           {kpis.map((k) => (

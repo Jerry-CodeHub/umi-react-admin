@@ -2,6 +2,7 @@
  * 工作台的要素样式。样式对象按「颜色 × 状态」缓存复用：两万多个点每帧都 new Style 是 OpenLayers 拖动卡顿的常见原因。
  */
 import { Circle, Fill, Stroke, Style } from 'ol/style';
+import { pointRadius } from './pick';
 
 /** 六档顺序色（kepler.gl 的做法：密度用单色相由浅到深，不和运营商品牌色混用） */
 export const HEX_PALETTE = {
@@ -30,7 +31,7 @@ export const hexStyle = (fill: string, dark: boolean) =>
   );
 
 export const pointStyle = (color: string, dark: boolean, dimmed: boolean, zoom: number) => {
-  const radius = zoom >= 15 ? 5 : zoom >= 13.5 ? 4 : 3;
+  const radius = pointRadius(zoom);
   return cached(`pt:${color}:${dark}:${dimmed}:${radius}`, () =>
     dimmed
       ? new Style({

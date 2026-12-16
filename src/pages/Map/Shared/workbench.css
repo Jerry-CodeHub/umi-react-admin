@@ -544,3 +544,27 @@
   margin: 0 6px;
   background: rgb(255 255 255 / 14%);
 }
+
+/* OpenLayers 页：导航控件放在右下（复用三维页 .map-nav 的深色玻璃外观），悬停环，地图焦点框 */
+.ol-wb-nav {
+  top: auto;
+  bottom: 40px;
+}
+
+.ol-wb-hover-ring {
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
+  border: 2.5px solid var(--ant-color-primary);
+  border-radius: 50%;
+}
+
+.ol-wb-map:focus {
+  outline: none;
+}
+
+.ol-wb-map:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: -2px;
+}

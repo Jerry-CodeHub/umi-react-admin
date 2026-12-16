@@ -457,4 +457,7 @@ export default {
   'mapNav.home': 'Back to the starting view (0)',
   'mapNav.keys':
     '3D map. Keyboard: + and - to zoom, arrow keys to pan, N to face north, 0 for the starting view; double-click zooms in, Shift + double-click zooms out',
+  'ol.nav.north': 'Reset the map to north up',
+  'ol.map.keys':
+    '2D map. Click the map to use the keyboard: arrow keys to pan, + and - to zoom, 0 for the starting view; double-click zooms in, Shift + double-click zooms out, Shift + drag selects an area',
 };

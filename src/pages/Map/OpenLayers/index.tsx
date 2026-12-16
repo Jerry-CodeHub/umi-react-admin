@@ -22,13 +22,13 @@ import {
 } from '@ant-design/icons';
 import { useIntl } from '@umijs/max';
 import { App, Button, Result, Spin, Tooltip, theme } from 'antd';
-import { ScaleLine, Zoom } from 'ol/control';
+import { ScaleLine } from 'ol/control';
 import { shiftKeyOnly } from 'ol/events/condition';
 import type { Extent } from 'ol/extent';
 import Feature, { type FeatureLike } from 'ol/Feature';
 import Point from 'ol/geom/Point';
 import Polygon, { circular } from 'ol/geom/Polygon';
-import { DragBox, Draw, defaults as defaultInteractions } from 'ol/interaction';
+import { DragBox, Draw, KeyboardPan, defaults as defaultInteractions } from 'ol/interaction';
 import TileLayer from 'ol/layer/Tile';
 import VectorLayer from 'ol/layer/Vector';
 import Map from 'ol/Map';
@@ -69,6 +69,7 @@ import {
   hexSizeForZoom,
   mercatorX,
   mercatorY,
+  pointToHex,
   quantileBreaks,
   type HexBin,
 } from '../Shared/hexbin';
@@ -84,6 +85,8 @@ import {
 import { CellPanel } from './CellPanel';
 import { CellTable } from './CellTable';
 import { FilterPanel, radioName, useOperatorName } from './FilterPanel';
+import { OlNav, zoomMapBy } from './OlNav';
+import { buildPointGrid, nearestInGrid, pointRadius } from './pick';
 import { HEX_PALETTE, coverageStyle, hexStyle, pointStyle, ringStyle, shapeStyle } from './styles';
 
 /** 洛杉矶市中心偏南：盆地主体、长滩港、圣费尔南多谷都在首屏里 */
@@ -92,6 +95,16 @@ const START_ZOOM = 9.4;
 const FOCUS_ZOOM = 14;
 
 type Tool = 'pan' | 'box' | 'polygon';
+
+/** moveend 之后安静这么久才刷新表格和地址栏：连续滚轮缩放时不每一格都重渲染整页 */
+const SETTLE_MS = 160;
+
+/** 一种格子边长下的六边形：要素建一次，缩放来回切换时直接换上，不重新分箱 */
+interface HexLayerData {
+  features: Feature[];
+  breaks: number[];
+  byKey: globalThis.Map<string, HexBin>;
+}
 
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
@@ -129,21 +142,22 @@ export default function OpenLayersWorkbench() {
   const [freshness, setFreshness] = useState<Freshness>(initial.freshness ?? 'all');
   const [colorBy, setColorBy] = useState<ColorBy>(initial.colorBy ?? 'operator');
   const [selected, setSelected] = useState<number>();
-  const [hovered, setHovered] = useState<number>();
   const [selection, setSelection] = useState<{ indices: number[]; shape: Polygon }>();
   const [tableOpen, setTableOpen] = useState(initial.table ?? true);
   const [tool, setTool] = useState<Tool>('pan');
   const [viewRows, setViewRows] = useState<number[]>([]);
-  const [zoom, setZoom] = useState(initial.zoom ?? START_ZOOM);
-  const [tip, setTip] = useState<string>();
-  const [legend, setLegend] = useState<{ colors: string[]; breaks: number[] }>();
+  // 只记「是否已切到单个小区」，不记具体级别：缩放时不因小数级别变化重渲染整页
+  const [pointMode, setPointMode] = useState((initial.zoom ?? START_ZOOM) > POINT_ZOOM);
+  const [hexBreaks, setHexBreaks] = useState<number[]>();
+  const [olMap, setOlMap] = useState<Map>();
   const [fullscreen, setFullscreen] = useState(false);
 
   const frameRef = useRef<HTMLDivElement>(null);
   const mapElRef = useRef<HTMLDivElement>(null);
-  const tipElRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<Map | undefined>(undefined);
-  const tipOverlayRef = useRef<Overlay | undefined>(undefined);
+  /** 悬停提示和悬停环都是 OL Overlay + 直接改 DOM：悬停时既不触发 React 渲染，也不重画地图 */
+  const tipRef = useRef<{ overlay: Overlay; el: HTMLDivElement } | undefined>(undefined);
+  const ringRef = useRef<{ overlay: Overlay; el: HTMLDivElement; index: number | undefined } | undefined>(undefined);
   const hexSourceRef = useRef(new VectorSource());
   const pointSourceRef = useRef(new VectorSource());
   const highlightSourceRef = useRef(new VectorSource());
@@ -155,10 +169,12 @@ export default function OpenLayersWorkbench() {
     ds: undefined as CellDataset | undefined,
     colorBy,
     dark,
-    zoom,
     selection: undefined as Set<number> | undefined,
     bins: [] as number[],
   });
+  /** 六边形缓存（按格子边长），筛选变了才清空；hexSizeRef 是当前图层上的边长 */
+  const hexCacheRef = useRef(new globalThis.Map<number, HexLayerData>());
+  const hexSizeRef = useRef(0);
 
   useEffect(() => {
     loadCells().then(setDs, (error: unknown) => setLoadError(String(error)));
@@ -192,12 +208,29 @@ export default function OpenLayersWorkbench() {
   const shown = useMemo(() => (ds ? cellStats(ds, filtered) : undefined), [ds, filtered]);
   const selectionSet = useMemo(() => (selection ? new Set(selection.indices) : undefined), [selection]);
 
-  styleRef.current = { ...styleRef.current, ds, colorBy, dark, zoom, selection: selectionSet };
+  styleRef.current = { ...styleRef.current, ds, colorBy, dark, selection: selectionSet };
+
+  // 拾取用的网格索引：只含当前筛选出的小区（与点图层一致）
+  const pointGrid = useMemo(
+    () => (projected ? buildPointGrid(projected.xs, projected.ys, filtered) : undefined),
+    [projected, filtered],
+  );
 
   /* ---------------- 建图（只建一次） ---------------- */
+  const homeRef = useRef<() => void>(() => undefined);
   useEffect(() => {
-    if (!mapElRef.current || !tipElRef.current) return undefined;
+    const target = mapElRef.current;
+    if (!target) return undefined;
     const base = new TileLayer({ source: new OSM({ attributions: [] }), className: 'basemap-tiles' });
+
+    const bbox = transformExtent([-119.4, 33.2, -117.0, 34.8], 'EPSG:4326', 'EPSG:3857');
+    const view = new View({
+      center: fromLonLat(initial.center ?? LA_CENTER),
+      zoom: initial.zoom ?? START_ZOOM,
+      minZoom: 8,
+      maxZoom: 18,
+      extent: bbox,
+    });
 
     const hexLayer = new VectorLayer({
       source: hexSourceRef.current,
@@ -209,21 +242,22 @@ export default function OpenLayersWorkbench() {
         return hexStyle(palette[Math.min(palette.length - 1, classOf(bin.count, s.bins))], s.dark);
       },
     });
+    // 点的半径按样式函数拿到的分辨率算：缩放结束后图层本来就要按新分辨率重建，不必再额外 changed() 一次
+    let styleRes = Number.NaN;
+    let styleZoom = START_ZOOM;
     const pointLayer = new VectorLayer({
       source: pointSourceRef.current,
       minZoom: POINT_ZOOM,
-      // 选中集合之外的点画在下面，避免灰点盖住彩色点
-      renderOrder: (a, b) => {
-        const sel = styleRef.current.selection;
-        if (!sel) return 0;
-        return Number(sel.has(a.getId() as number)) - Number(sel.has(b.getId() as number));
-      },
-      style: (feature: FeatureLike) => {
+      style: (feature: FeatureLike, resolution: number) => {
         const s = styleRef.current;
         if (!s.ds) return undefined;
+        if (resolution !== styleRes) {
+          styleRes = resolution;
+          styleZoom = view.getZoomForResolution(resolution) ?? START_ZOOM;
+        }
         const i = feature.getId() as number;
         const color = s.colorBy === 'operator' ? OPERATOR_COLOR[operatorOf(s.ds, i)] : RADIO_COLOR[radioOf(s.ds, i)];
-        return pointStyle(color, s.dark, s.selection ? !s.selection.has(i) : false, s.zoom);
+        return pointStyle(color, s.dark, s.selection ? !s.selection.has(i) : false, styleZoom);
       },
     });
     const shapeLayer = new VectorLayer({ source: shapeSourceRef.current });
@@ -231,32 +265,51 @@ export default function OpenLayersWorkbench() {
     hexLayerRef.current = hexLayer;
     pointLayerRef.current = pointLayer;
 
-    const tipOverlay = new Overlay({
-      element: tipElRef.current,
-      offset: [12, 12],
-      positioning: 'top-left',
-      stopEvent: false,
-    });
-    tipOverlayRef.current = tipOverlay;
+    // 悬停提示、悬停环：元素自己建，不归 React 管
+    const tipEl = document.createElement('div');
+    tipEl.className = 'map-wb-tip';
+    const tipOverlay = new Overlay({ element: tipEl, offset: [12, 12], positioning: 'top-left', stopEvent: false });
+    tipRef.current = { overlay: tipOverlay, el: tipEl };
+    const ringEl = document.createElement('div');
+    ringEl.className = 'ol-wb-hover-ring';
+    const ringOverlay = new Overlay({ element: ringEl, positioning: 'center-center', stopEvent: false });
+    ringRef.current = { overlay: ringOverlay, el: ringEl, index: undefined };
 
-    const bbox = transformExtent([-119.4, 33.2, -117.0, 34.8], 'EPSG:4326', 'EPSG:3857');
     const map = new Map({
-      target: mapElRef.current,
+      target,
       layers: [base, hexLayer, shapeLayer, pointLayer, highlightLayer],
-      overlays: [tipOverlay],
-      controls: [new Zoom(), new ScaleLine({ units: 'us' })],
-      interactions: defaultInteractions({ shiftDragZoom: false }),
-      view: new View({
-        center: fromLonLat(initial.center ?? LA_CENTER),
-        zoom: initial.zoom ?? START_ZOOM,
-        minZoom: 8,
-        maxZoom: 18,
-        extent: bbox,
-      }),
+      overlays: [tipOverlay, ringOverlay],
+      controls: [new ScaleLine({ units: 'us' })],
+      // 键盘：方向键平移交给 KeyboardPan，+ / - / = / 0 自己处理（和导航按钮同一套动画）
+      interactions: defaultInteractions({ shiftDragZoom: false, keyboard: false }).extend([
+        new KeyboardPan({ duration: 150 }),
+      ]),
+      view,
     });
     if (perfEnabled()) map.on('postrender', () => markMapRender('openlayers', performance.now()));
+
+    // 地图可获得焦点：点一下地图后键盘就作用在地图上
+    const onPointerDown = () => {
+      if (document.activeElement !== target) target.focus({ preventScroll: true });
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.target !== target) return;
+      if (event.key === '+' || event.key === '=') zoomMapBy(map, 1);
+      else if (event.key === '-' || event.key === '_') zoomMapBy(map, -1);
+      else if (event.key === '0' || event.key === 'Home') homeRef.current();
+      else return;
+      event.preventDefault();
+    };
+    target.addEventListener('pointerdown', onPointerDown);
+    target.addEventListener('keydown', onKeyDown);
+
     mapRef.current = map;
-    return () => map.dispose();
+    setOlMap(map);
+    return () => {
+      target.removeEventListener('pointerdown', onPointerDown);
+      target.removeEventListener('keydown', onKeyDown);
+      map.dispose();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -273,33 +326,74 @@ export default function OpenLayersWorkbench() {
     source.addFeatures(features);
   }, [filtered, projected]);
 
-  /* ---------------- 六边形：随筛选和缩放档位重建 ---------------- */
-  const hexSize = hexSizeForZoom(zoom);
+  /* ---------------- 六边形：按格子边长缓存，筛选变了才重新分箱 ---------------- */
+  const applyHexSize = useCallback(
+    (force = false) => {
+      const map = mapRef.current;
+      if (!map) return;
+      const source = hexSourceRef.current;
+      if (!projected || !ds) {
+        source.clear(true);
+        hexSizeRef.current = 0;
+        return;
+      }
+      const size = hexSizeForZoom(map.getView().getZoom() ?? START_ZOOM);
+      if (!force && size === hexSizeRef.current) return;
+      let data = hexCacheRef.current.get(size);
+      if (!data) {
+        const bins = binHexagons(projected.xs, projected.ys, filtered, ds.op, ds.operators.length, size);
+        const byKey = new globalThis.Map<string, HexBin>();
+        const features = bins.map((bin) => {
+          byKey.set(`${bin.q},${bin.r}`, bin);
+          const f = new Feature({ geometry: new Polygon([hexRing(bin.q, bin.r, size)]) });
+          f.set('bin', bin);
+          return f;
+        });
+        const breaks = quantileBreaks(
+          bins.map((b) => b.count),
+          HEX_PALETTE.light.length,
+        );
+        data = { features, breaks, byKey };
+        hexCacheRef.current.set(size, data);
+      }
+      hexSizeRef.current = size;
+      source.clear(true);
+      source.addFeatures(data.features);
+      styleRef.current.bins = data.breaks;
+      setHexBreaks(data.breaks);
+    },
+    [ds, projected, filtered],
+  );
+  const applyHexRef = useRef(applyHexSize);
+  applyHexRef.current = applyHexSize;
+
   useEffect(() => {
-    const source = hexSourceRef.current;
-    source.clear(true);
-    if (!projected || !ds) return;
-    const bins = binHexagons(projected.xs, projected.ys, filtered, ds.op, ds.operators.length, hexSize);
-    const breaks = quantileBreaks(
-      bins.map((b) => b.count),
-      HEX_PALETTE.light.length,
-    );
-    styleRef.current.bins = breaks;
-    source.addFeatures(
-      bins.map((bin) => {
-        const f = new Feature({ geometry: new Polygon([hexRing(bin.q, bin.r, hexSize)]) });
-        f.set('bin', bin);
-        return f;
-      }),
-    );
-    setLegend({ colors: HEX_PALETTE[dark ? 'dark' : 'light'].slice(0, breaks.length + 1), breaks });
-  }, [filtered, projected, ds, hexSize, dark]);
+    hexCacheRef.current.clear();
+    applyHexSize(true);
+  }, [applyHexSize, olMap]);
 
   // 着色、主题、选择变化：只让图层重画
   useEffect(() => {
     pointLayerRef.current?.changed();
     hexLayerRef.current?.changed();
-  }, [colorBy, dark, selectionSet, zoom]);
+  }, [colorBy, dark, selectionSet]);
+
+  // 选中集合之外的点画在下面，避免灰点盖住彩色点；没有选择时不排序（两万个点每次重建都要排一遍）
+  useEffect(() => {
+    pointLayerRef.current?.setRenderOrder(
+      selectionSet
+        ? (a, b) => Number(selectionSet.has(a.getId() as number)) - Number(selectionSet.has(b.getId() as number))
+        : null,
+    );
+  }, [selectionSet]);
+
+  const legend = useMemo(
+    () =>
+      hexBreaks
+        ? { colors: HEX_PALETTE[dark ? 'dark' : 'light'].slice(0, hexBreaks.length + 1), breaks: hexBreaks }
+        : undefined,
+    [hexBreaks, dark],
+  );
 
   /* ---------------- 视野内小区（表格数据）与地址栏 ---------------- */
   const refreshView = useCallback(() => {
@@ -307,17 +401,15 @@ export default function OpenLayersWorkbench() {
     if (!map || !ds) return;
     const extent = map.getView().calculateExtent(map.getSize());
     const [w, s, e, n] = transformExtent(extent, 'EPSG:3857', 'EPSG:4326');
-    setViewRows(filtered.filter((i) => ds.lon[i] >= w && ds.lon[i] <= e && ds.lat[i] >= s && ds.lat[i] <= n));
-    setZoom(map.getView().getZoom() ?? START_ZOOM);
+    const rows = filtered.filter((i) => ds.lon[i] >= w && ds.lon[i] <= e && ds.lat[i] >= s && ds.lat[i] <= n);
+    // 视野里的小区没变（小幅平移常见）就不换数组，表格不必重算
+    setViewRows((prev) => (prev.length === rows.length && prev.every((v, k) => v === rows[k]) ? prev : rows));
+    setPointMode((map.getView().getZoom() ?? START_ZOOM) > POINT_ZOOM);
   }, [ds, filtered]);
 
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return undefined;
     refreshView();
-    map.on('moveend', refreshView);
-    return () => map.un('moveend', refreshView);
-  }, [refreshView]);
+  }, [refreshView, olMap]);
 
   const writeUrl = useCallback(() => {
     const map = mapRef.current;
@@ -345,13 +437,34 @@ export default function OpenLayersWorkbench() {
   }, [ds, selected, operators, radios, freshness, colorBy, basemapPick, tableOpen, defaultBasemap]);
 
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return undefined;
     writeUrl();
-    const onMoveEnd = () => void writeUrl();
+  }, [writeUrl, olMap]);
+
+  // moveend：六边形边长立刻换（只是换一批缓存的要素）；表格、地址栏等地图停稳一会儿再刷新，
+  // 连续滚轮缩放、键盘连按时不每一步都重渲染整页
+  const settleRef = useRef(() => undefined as void);
+  settleRef.current = () => {
+    refreshView();
+    writeUrl();
+  };
+  useEffect(() => {
+    const map = olMap;
+    if (!map) return undefined;
+    let timer = 0;
+    const onMoveStart = () => window.clearTimeout(timer);
+    const onMoveEnd = () => {
+      applyHexRef.current();
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => settleRef.current(), SETTLE_MS);
+    };
+    map.on('movestart', onMoveStart);
     map.on('moveend', onMoveEnd);
-    return () => map.un('moveend', onMoveEnd);
-  }, [writeUrl]);
+    return () => {
+      window.clearTimeout(timer);
+      map.un('movestart', onMoveStart);
+      map.un('moveend', onMoveEnd);
+    };
+  }, [olMap]);
 
   /* ---------------- 选中 / 飞行 ---------------- */
   const flyTo = useCallback(
@@ -388,29 +501,39 @@ export default function OpenLayersWorkbench() {
     if (!initial.center) flyTo(i);
   }, [ds, initial, flyTo]);
 
-  /* ---------------- 高亮层：选中小区的覆盖圈与环、悬停环 ---------------- */
+  /* ---------------- 高亮层：选中小区的覆盖圈与环 ---------------- */
   useEffect(() => {
     const source = highlightSourceRef.current;
     source.clear(true);
-    if (!ds || !projected) return;
-    const features: Feature[] = [];
-    if (selected !== undefined) {
-      const color = OPERATOR_COLOR[operatorOf(ds, selected)];
-      const cov = new Feature(
-        circular([ds.lon[selected], ds.lat[selected]], ds.range[selected], 96).transform('EPSG:4326', 'EPSG:3857'),
-      );
-      cov.setStyle(coverageStyle(color));
-      const mark = new Feature(new Point([projected.xs[selected], projected.ys[selected]]));
-      mark.setStyle([pointStyle(color, dark, false, 18), ringStyle(dark ? '#ffffff' : '#141414', 10, 2.5)]);
-      features.push(cov, mark);
-    }
-    if (hovered !== undefined && hovered !== selected) {
-      const halo = new Feature(new Point([projected.xs[hovered], projected.ys[hovered]]));
-      halo.setStyle(ringStyle(token.colorPrimary, 9, 2.5));
-      features.push(halo);
-    }
-    source.addFeatures(features);
-  }, [ds, projected, selected, hovered, dark, token.colorPrimary]);
+    if (!ds || !projected || selected === undefined) return;
+    const color = OPERATOR_COLOR[operatorOf(ds, selected)];
+    const cov = new Feature(
+      circular([ds.lon[selected], ds.lat[selected]], ds.range[selected], 96).transform('EPSG:4326', 'EPSG:3857'),
+    );
+    cov.setStyle(coverageStyle(color));
+    const mark = new Feature(new Point([projected.xs[selected], projected.ys[selected]]));
+    mark.setStyle([pointStyle(color, dark, false, 18), ringStyle(dark ? '#ffffff' : '#141414', 10, 2.5)]);
+    source.addFeatures([cov, mark]);
+  }, [ds, projected, selected, dark]);
+
+  /* ---------------- 悬停环（地图、表格行、详情里的同址小区共用） ---------------- */
+  const projectedRef = useRef(projected);
+  projectedRef.current = projected;
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const hover = useCallback((i: number | undefined) => {
+    const ring = ringRef.current;
+    const p = projectedRef.current;
+    if (!ring) return;
+    const show = p && i !== undefined && i !== selectedRef.current ? i : undefined;
+    if (show === ring.index) return;
+    ring.index = show;
+    ring.overlay.setPosition(p && show !== undefined ? [p.xs[show], p.ys[show]] : undefined);
+  }, []);
+  // 悬停着的小区被选中了：悬停环让给选中标记
+  useEffect(() => {
+    if (selected !== undefined && ringRef.current?.index === selected) hover(undefined);
+  }, [selected, hover]);
 
   /* ---------------- 悬停提示与单击 ---------------- */
   const hexTip = useCallback(
@@ -428,41 +551,99 @@ export default function OpenLayersWorkbench() {
     [ds, t],
   );
 
+  /** 屏幕拾取：单个小区用网格索引找最近点，六边形用坐标反算格子（与图层上画的一致） */
+  const pick = useCallback(
+    (coordinate: number[]): { cell: number } | { bin: HexBin } | undefined => {
+      const map = mapRef.current;
+      if (!map || !projected) return undefined;
+      const view = map.getView();
+      const zoom = view.getZoom() ?? START_ZOOM;
+      if (zoom > POINT_ZOOM) {
+        if (!pointGrid) return undefined;
+        const tol = (pointRadius(zoom) + 3) * (view.getResolution() ?? 1);
+        const sel = selectionSet;
+        const i = nearestInGrid(
+          pointGrid,
+          projected.xs,
+          projected.ys,
+          coordinate[0],
+          coordinate[1],
+          tol,
+          sel ? (k) => sel.has(k) : undefined,
+        );
+        return i >= 0 ? { cell: i } : undefined;
+      }
+      const size = hexSizeRef.current;
+      const data = hexCacheRef.current.get(size);
+      if (!data) return undefined;
+      const [q, r] = pointToHex(coordinate[0], coordinate[1], size);
+      const bin = data.byKey.get(`${q},${r}`);
+      return bin ? { bin } : undefined;
+    },
+    [projected, pointGrid, selectionSet],
+  );
+
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !ds) return undefined;
-    const pick = (pixel: number[]) =>
-      map.forEachFeatureAtPixel(pixel, (f, layer) => ({ f, layer }), {
-        hitTolerance: 3,
-        layerFilter: (l) => l === pointLayerRef.current || l === hexLayerRef.current,
-      });
-    // pointermove 一帧能来好几次：合并到每帧最多拾取一次（悬停时的主线程开销主要在这）
+    const map = olMap;
+    const tip = tipRef.current;
+    if (!map || !ds || !tip) return undefined;
+    const target = map.getTargetElement() as HTMLElement | null;
+    let cursor = '';
+    let tipKey = '';
+    const setCursor = (value: string) => {
+      if (value === cursor) return;
+      cursor = value;
+      target?.style.setProperty('cursor', value);
+    };
+    const hideTip = () => {
+      if (!tipKey) return;
+      tipKey = '';
+      tip.overlay.setPosition(undefined);
+    };
+    // 同一个目标只拼一次文字、只写一次 DOM；之后每帧只挪位置
+    const showTip = (key: string, text: () => string, coordinate: number[]) => {
+      if (key !== tipKey) {
+        tipKey = key;
+        tip.el.textContent = text();
+      }
+      tip.overlay.setPosition(coordinate);
+    };
+    const clear = () => {
+      setCursor('');
+      hideTip();
+      hover(undefined);
+    };
+    if (tool !== 'pan') clear();
+
+    // pointermove 一帧能来好几次：合并到每帧最多拾取一次；动画、拖动、滚轮缩放中不拾取
     let raf = 0;
     let latest: MapBrowserEvent | undefined;
     const onFrame = () => {
       raf = 0;
       const event = latest;
       if (!event) return;
-      const hit = pick(event.pixel);
-      (map.getTargetElement() as HTMLElement | null)?.style.setProperty('cursor', hit ? 'pointer' : '');
-      if (!hit) {
-        setHovered(undefined);
-        setTip(undefined);
-        tipOverlayRef.current?.setPosition(undefined);
-        return;
-      }
-      if (hit.layer === pointLayerRef.current) {
-        const i = hit.f.getId() as number;
-        const p = cellParts(ds, i);
-        setHovered(i);
-        setTip(
-          `${opName(operatorOf(ds, i))} · ${radioName(radioOf(ds, i))} · ${p.node !== undefined ? `${p.node}/${p.local}` : ds.cell[i]} · ${dayToIso(ds.updated[i])}`,
+      const view = map.getView();
+      if (view.getAnimating() || view.getInteracting()) return;
+      const hit = pick(event.coordinate);
+      if (!hit) return clear();
+      setCursor('pointer');
+      if ('cell' in hit) {
+        const i = hit.cell;
+        hover(i);
+        showTip(
+          `c${i}`,
+          () => {
+            const p = cellParts(ds, i);
+            return `${opName(operatorOf(ds, i))} · ${radioName(radioOf(ds, i))} · ${p.node !== undefined ? `${p.node}/${p.local}` : ds.cell[i]} · ${dayToIso(ds.updated[i])}`;
+          },
+          event.coordinate,
         );
       } else {
-        setHovered(undefined);
-        setTip(hexTip(hit.f.get('bin') as HexBin));
+        const { bin } = hit;
+        hover(undefined);
+        showTip(`h${bin.q},${bin.r},${bin.count}`, () => hexTip(bin), event.coordinate);
       }
-      tipOverlayRef.current?.setPosition(event.coordinate);
+      return undefined;
     };
     const onMove = (event: MapBrowserEvent) => {
       if (event.dragging || tool !== 'pan') return;
@@ -471,13 +652,13 @@ export default function OpenLayersWorkbench() {
     };
     const onClick = (event: MapBrowserEvent) => {
       if (tool !== 'pan') return;
-      const hit = pick(event.pixel);
+      const hit = pick(event.coordinate);
       if (!hit) return select(undefined);
-      if (hit.layer === pointLayerRef.current) return select(hit.f.getId() as number);
-      const bin = hit.f.get('bin') as HexBin;
+      if ('cell' in hit) return select(hit.cell);
+      const { bin } = hit;
       const view = map.getView();
       view.animate({
-        center: hexCenter(bin.q, bin.r, hexSizeForZoom(view.getZoom() ?? START_ZOOM)),
+        center: hexCenter(bin.q, bin.r, hexSizeRef.current),
         zoom: Math.min(POINT_ZOOM + 0.5, (view.getZoom() ?? START_ZOOM) + 1.5),
         duration: reducedMotion() ? 0 : 450,
       });
@@ -485,22 +666,26 @@ export default function OpenLayersWorkbench() {
     };
     const onLeave = () => {
       latest = undefined;
-      setHovered(undefined);
-      setTip(undefined);
-      tipOverlayRef.current?.setPosition(undefined);
+      clear();
+    };
+    // 地图一动（拖动、缩放），旧的提示就不对了
+    const onMoveStart = () => {
+      hideTip();
+      setCursor('');
     };
     map.on('pointermove', onMove);
     map.on('singleclick', onClick);
+    map.on('movestart', onMoveStart);
     const viewport = map.getViewport();
     viewport?.addEventListener('mouseleave', onLeave);
     return () => {
       cancelAnimationFrame(raf);
       map.un('pointermove', onMove);
       map.un('singleclick', onClick);
+      map.un('movestart', onMoveStart);
       viewport?.removeEventListener('mouseleave', onLeave);
     };
-  }, [ds, tool, select, hexTip, opName]);
-
+  }, [olMap, ds, tool, select, hexTip, opName, pick, hover]);
   /* ---------------- 框选 / 圈选（Shift 拖动随时可框选） ---------------- */
   const applySelection = useCallback(
     (shape: Polygon) => {
@@ -617,8 +802,16 @@ export default function OpenLayersWorkbench() {
   const resetView = () => {
     const map = mapRef.current;
     if (!map) return;
-    map.getView().animate({ center: fromLonLat(LA_CENTER), zoom: START_ZOOM, duration: reducedMotion() ? 0 : 600 });
+    const view = map.getView();
+    if (view.getAnimating()) view.cancelAnimations();
+    view.animate({
+      center: fromLonLat(LA_CENTER),
+      zoom: START_ZOOM,
+      rotation: 0,
+      duration: reducedMotion() ? 0 : 600,
+    });
   };
+  homeRef.current = resetView;
 
   const toggleFullscreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen();
@@ -691,7 +884,7 @@ export default function OpenLayersWorkbench() {
                 basemap={basemap}
                 onBasemap={setBasemap}
                 onSearch={search}
-                legend={zoom <= POINT_ZOOM ? legend : undefined}
+                legend={pointMode ? undefined : legend}
               />
             ) : (
               <div className="p-4">
@@ -705,7 +898,7 @@ export default function OpenLayersWorkbench() {
                 ds={ds}
                 index={selected}
                 onSelect={(i) => select(i)}
-                onHover={setHovered}
+                onHover={hover}
                 onFly={() => flyTo(selected)}
                 onCopyLink={copyLink}
                 onClose={() => select(undefined)}
@@ -721,7 +914,7 @@ export default function OpenLayersWorkbench() {
                 rows={tableRows}
                 mode={selection ? 'selection' : 'view'}
                 selected={selected}
-                onHover={setHovered}
+                onHover={hover}
                 onSelect={(i) => select(i, true)}
                 onExport={exportRows}
                 onClearSelection={clearSelection}
@@ -732,11 +925,18 @@ export default function OpenLayersWorkbench() {
         >
           <div
             ref={mapElRef}
-            className="absolute inset-0"
+            className="ol-wb-map absolute inset-0"
             data-basemap={basemap}
             aria-label={t('wb.map.label')}
+            aria-describedby="ol-wb-map-keys"
             role="region"
+            // 可获得焦点：方向键平移、+ / - 缩放、0 回到初始视角
+            tabIndex={0}
           />
+          <span id="ol-wb-map-keys" className="sr-only">
+            {t('ol.map.keys')}
+          </span>
+          <OlNav map={olMap} onHome={resetView} />
           <div className="map-wb-toolbar">
             <Button.Group>
               {toolButton('pan', <DragOutlined />, t('wb.tool.pan'))}
@@ -765,7 +965,6 @@ export default function OpenLayersWorkbench() {
             </Tooltip>
             {tool !== 'pan' && <span className="map-wb-tip">{t(`wb.tool.${tool}Hint`)}</span>}
           </div>
-          <div ref={tipElRef}>{tip ? <div className="map-wb-tip">{tip}</div> : null}</div>
           {!ds && !loadError && (
             <div className="absolute inset-0 grid place-items-center">
               <Spin tip={t('wb.loading')}>
@@ -784,7 +983,7 @@ export default function OpenLayersWorkbench() {
               OpenStreetMap
             </a>
           </DataBadge>
-          {shown && zoom > POINT_ZOOM && selection === undefined && (
+          {shown && pointMode && selection === undefined && (
             <div className="sr-only" aria-live="polite">
               {t('wb.cells.summary', { cells: fmt(viewRows.length), sites: '', total: fmt(shown.total) })}
             </div>

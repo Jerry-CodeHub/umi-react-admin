@@ -8,7 +8,7 @@ Maintained in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) forma
 
 ### Redesign phase 0: three bug fixes (2026-12-17)
 
-- **Fix: switching dark → light left parts of a page dark**: table rows, the search box and checkboxes stayed dark while the header row and cards turned light, until the next route change. Light and dark now each get their own antd CSS variable scope (`themeCssVarKey`), so the second switch no longer reuses a stale style tag
+- **Fix: switching dark → light left parts of a page dark**: table rows, the search box and checkboxes stayed dark while the header row and cards turned light, until the next route change. The antd algorithm used to switch one render before the layout's dark flag, so components wrote dark tokens into the style tag the light theme reuses. The toggle now updates the layout first and the antd algorithm right after (`useThemeMode`)
 - **Fix: duplicate field ids in the user dialog**: the New / Edit user dialog reused the ids of the search form above it (`#department` and three more), so its "Department" label pointed at the search box and screen readers read "部门 : * 部门". The dialog form is now named `userForm`, giving its fields their own ids
 - **Fix: top bar shifted sideways when a dialog opened**: on systems with classic scrollbars, opening a dialog hid the page scrollbar and the fixed header jumped right by its width (about 14 px). The page now reserves the scrollbar gutter (`scrollbar-gutter: stable`)
 - `e2e/phase0-regressions.spec.ts` covers all three

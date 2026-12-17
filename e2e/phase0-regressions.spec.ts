@@ -15,17 +15,26 @@ const toggleTheme = async (page: Page) => {
   await page.locator('button[data-tour="theme"]').click();
 };
 
-/** 表格首行单元格、查询表单关键字输入框、表头全选框三处的计算底色 */
+/**
+ * 表格首行、查询表单关键字输入框、表头全选框三处「看到的」底色：单元格本身透明时向上找第一个不透明的祖先
+ * （表格行的底色实际画在 .ant-table 容器上）
+ */
 const surfaces = (page: Page) =>
   page.evaluate(() => {
-    const bg = (selector: string) => {
-      const node = document.querySelector(selector);
-      return node ? getComputedStyle(node).backgroundColor : 'missing';
+    const effective = (selector: string) => {
+      let node = document.querySelector(selector);
+      if (!node) return 'missing';
+      while (node) {
+        const color = getComputedStyle(node).backgroundColor;
+        if (color !== 'rgba(0, 0, 0, 0)' && color !== 'transparent') return color;
+        node = node.parentElement;
+      }
+      return 'transparent';
     };
     return {
-      row: bg('.ant-table-tbody > tr.ant-table-row > td'),
-      keyword: bg('.ant-pro-query-filter .ant-input-affix-wrapper, .ant-pro-query-filter input.ant-input'),
-      checkAll: bg('.ant-table-thead .ant-checkbox-inner'),
+      row: effective('.ant-table-tbody > tr.ant-table-row > td'),
+      keyword: effective('.ant-pro-query-filter .ant-input-affix-wrapper, .ant-pro-query-filter input.ant-input'),
+      checkAll: effective('.ant-table-thead .ant-checkbox'),
     };
   });
 

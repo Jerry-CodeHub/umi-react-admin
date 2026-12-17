@@ -131,9 +131,9 @@ test('重置演示数据清除改动', async ({ page }) => {
   await navigate(page, '/system/users');
   await page.getByRole('button', { name: /新建用户/ }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.locator('#name').fill('E2E 测试');
-  await dialog.locator('#username').fill('e2e.user');
-  await dialog.locator('#email').fill('e2e@example.com');
+  await dialog.locator('#userForm_name').fill('E2E 测试');
+  await dialog.locator('#userForm_username').fill('e2e.user');
+  await dialog.locator('#userForm_email').fill('e2e@example.com');
   await dialog.getByRole('button', { name: /确\s*定/ }).click();
   await expect(page.getByText('e2e@example.com')).toBeVisible();
 

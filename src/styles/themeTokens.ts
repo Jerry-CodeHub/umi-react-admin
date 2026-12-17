@@ -72,3 +72,16 @@ export const a11yThemeTokens = (mode: 'light' | 'realDark'): A11yThemeTokens =>
         colorTextTertiary: '#5f5f5f', // 说明文字：#fff 6.39:1、#e6f4ff 5.70:1（#6f6f6f 在浅蓝卡上只有 4.48:1）
         colorTextPlaceholder: '#6f6f6f', // Select 占位符：#fff 5.02:1、#f5f5f5 4.68:1（默认 #bfbfbf 1.83:1）
       };
+
+/**
+ * 明暗两套主题各用一个固定的 CSS 变量作用域 key。
+ *
+ * 为什么需要：antd 6 把全局 token 写成 `--ant-*` 变量，挂在 `.<cssVar.key>` 作用域下，
+ * 同一个 key 只有一个 style 标签（@ant-design/cssinjs useCacheToken 按 key 生成标签 id）。
+ * 明暗共用一个 key 时，深 → 浅切回去的那次，浅色 token 命中缓存不再重新注入，
+ * 标签里留着深色变量：表格行、搜索框、复选框这类直接读全局变量的控件停在深色，
+ * 表头、下拉框（读组件级变量）却已变浅（第 0 期复现：e2e/phase0-regressions.spec.ts）。
+ * 两套各占一个 key 后，两个 style 标签并存，切换只是换根节点上的作用域类名。
+ * 嵌套的 ProConfigProvider 会继承父级 cssVar.key，不用逐个设置。
+ */
+export const themeCssVarKey = (mode: 'light' | 'realDark') => (mode === 'realDark' ? 'css-var-dark' : 'css-var-light');

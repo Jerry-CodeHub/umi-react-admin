@@ -15,7 +15,7 @@ import { REPO_URL as REPO } from '@/constants/repo';
 import { syncColorScheme } from '@/hooks/useThemeMode';
 import RightContent from '@/layouts/RightContent';
 import Forbidden from '@/pages/Exception/403';
-import { a11yThemeTokens } from '@/styles/themeTokens';
+import { a11yThemeTokens, themeCssVarKey } from '@/styles/themeTokens';
 import { registerMessage } from '@/utils/antdMessage';
 import {
   AntDesignOutlined,
@@ -227,6 +227,11 @@ export const antd: RuntimeAntdConfig = (memo) => {
   memo.theme.token = {
     ...memo.theme.token,
     ...a11yThemeTokens(readTheme()),
+  };
+  // 明暗各一个 CSS 变量作用域，切换时不会互相覆盖（原因见 themeCssVarKey 的注释）
+  memo.theme.cssVar = {
+    ...(typeof memo.theme.cssVar === 'object' ? memo.theme.cssVar : {}),
+    key: themeCssVarKey(readTheme()),
   };
   // antd 6 默认注入 CSS 变量：--ant-* 变量挂在 antd 组件根的 .css-var-* 作用域（不在 :root），
   // tailwind 侧 token 类经 var() 桥接随算法联动，只在 antd 组件树内生效（见 tailwind.css 的 @theme inline）

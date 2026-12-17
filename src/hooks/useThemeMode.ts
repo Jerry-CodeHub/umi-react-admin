@@ -1,4 +1,4 @@
-import { a11yThemeTokens } from '@/styles/themeTokens';
+import { a11yThemeTokens, themeCssVarKey } from '@/styles/themeTokens';
 import { THEME_STORAGE_KEY, type AppInitialState, type ThemeMode } from '@/utils/Auth/initialState';
 import { useAntdConfigSetter, useModel } from '@umijs/max';
 import { theme as antdTheme } from 'antd';
@@ -34,6 +34,8 @@ export const useThemeMode = () => {
         // 与 app.tsx 启动时的对比度覆盖同源（单一来源见 src/styles/themeTokens.ts）：
         // umi 的 setAntdConfig 是深合并，热切换若不带 token 会停留在启动主题那一套
         token: a11yThemeTokens(mode),
+        // 明暗各用自己的 CSS 变量作用域：共用一个时切回浅色会残留深色变量（见 themeCssVarKey）
+        cssVar: { key: themeCssVarKey(mode) },
       },
     });
     setInitialState((prev: AppInitialState | undefined) => ({

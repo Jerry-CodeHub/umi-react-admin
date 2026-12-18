@@ -75,7 +75,7 @@ export default function Logs() {
       dataIndex: 'actorName',
       search: false,
       width: 160,
-      render: (_, log) => <UserAvatar name={log.actorName} size={24} />,
+      render: (_, log) => <UserAvatar name={log.actorName} size={20} />,
     },
     {
       title: t('logs.column.action'),

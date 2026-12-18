@@ -204,6 +204,8 @@ export const layout: RunTimeLayoutConfig = (initialState) => {
     // 和 B 方案的平铺中性灰不一致；改成平铺 Slate 底 + 实色顶栏 + 一条分隔线（Linear / Vercel 做法）
     token: {
       bgLayout: neutral.colorBgLayout,
+      // 内容区上下留白 32 → 16：列表页把空间让给数据行（重构方案第 2 期，1440×900 一屏 13 行）
+      pageContainer: { paddingBlockPageContainerContent: 16 },
       header: {
         colorBgHeader: neutral.colorBgContainer,
         colorHeaderTitle: neutral.colorTextHeading,

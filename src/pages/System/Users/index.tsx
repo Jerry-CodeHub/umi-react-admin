@@ -88,7 +88,7 @@ export default function Users() {
       title: t('users.column.user'),
       dataIndex: 'name',
       search: false,
-      width: 220,
+      width: 280,
       // 点姓名/邮箱看字段摘要（详情抽屉）：与设备页一致的链接样式，手机上这是主要入口
       render: (_, user) => (
         <Typography.Link
@@ -101,7 +101,7 @@ export default function Users() {
             setViewing(user);
           }}
         >
-          <UserAvatar name={user.name} description={user.email} />
+          <UserAvatar name={user.name} description={user.email} size={20} inline />
         </Typography.Link>
       ),
     },

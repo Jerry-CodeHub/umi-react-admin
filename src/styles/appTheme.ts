@@ -142,7 +142,15 @@ export const buildAntdTheme = (mode: ThemeMode, prefs: Preferences): ThemeConfig
     },
     // 弹层圆角 12（卡片、菜单用 borderRadiusLG 10）
     Modal: { borderRadiusLG: 12 },
-    // 表格正文 13px（页面正文 14px）：数据密集的列表一行放得下更多字，和 Linear / Stripe 的表格一致
-    Table: { cellFontSize: 13, cellFontSizeMD: 13, cellFontSizeSM: 13 },
+    // 表格正文 13px（页面正文 14px）：数据密集的列表一行放得下更多字，和 Linear / Stripe 的表格一致。
+    // 行高：标准（middle）约 39px、紧凑（small）约 31px（antd 默认 47 / 39）。Linear 列表行 36px、GitHub 40px，
+    // 1440×900 下标准一屏 13 行、紧凑 17 行（重构方案第 2 期的目标；此前 8 行）
+    Table: {
+      cellFontSize: 13,
+      cellFontSizeMD: 13,
+      cellFontSizeSM: 13,
+      cellPaddingBlockMD: 9,
+      cellPaddingBlockSM: 5,
+    },
   },
 });

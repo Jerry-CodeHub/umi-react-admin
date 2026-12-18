@@ -164,14 +164,15 @@ export default function Alarms() {
       title: t('alarms.column.device'),
       dataIndex: 'deviceName',
       search: false,
-      width: 190,
+      width: 260,
       render: (_, alarm) => (
-        <div>
-          {/* 设备名直达设备台账的详情抽屉：看站点型号、在线率和同站其他告警，不用复制名字再去搜 */}
-          <Link to={`/ops/devices?focus=${encodeURIComponent(alarm.deviceId)}`} className="block">
+        <div className="flex min-w-0 items-baseline gap-2">
+          {/* 设备名直达设备台账的详情抽屉：看站点型号、在线率和同站其他告警，不用复制名字再去搜。
+              设备名与告警编号同一行（重构方案第 2 期），一行不再被两行文字撑高 */}
+          <Link to={`/ops/devices?focus=${encodeURIComponent(alarm.deviceId)}`} className="truncate">
             {alarm.deviceName}
           </Link>
-          <CopyableId id={alarm.id} className="text-xs" />
+          <CopyableId id={alarm.id} className="shrink-0 text-xs" />
         </div>
       ),
     },
@@ -220,13 +221,14 @@ export default function Alarms() {
     {
       title: t('alarms.column.status'),
       dataIndex: 'status',
-      width: 130,
+      // 状态与工单号同一行显示，加宽到 210
+      width: 210,
       valueEnum: enums.valueEnum('alarmStatus', ALARM_STATUS_KEYS, (key) => ({
         status: { active: 'Error', recovered: 'Success', ticketed: 'Processing', falsePositive: 'Default' }[key],
       })),
       render: (dom, alarm) =>
         alarm.ticketId ? (
-          <div>
+          <div className="flex items-baseline gap-2 whitespace-nowrap">
             {/* 已随工单恢复的转单告警按恢复语义展示，未恢复的仍算「未恢复」池的一部分（F08）。
                 与同列 valueEnum 渲染的「已恢复」同一形态（状态点 + 文字），不再一列里混用点与标签两种样式 */}
             {alarmRecovered(alarm) && alarm.status === 'ticketed' ? (
@@ -235,7 +237,7 @@ export default function Alarms() {
               dom
             )}
             {/* 工单深链接：携带 ID 直接打开对应工单（F03），含超出看板窗口的历史工单 */}
-            <Link to={`/ops/tickets?focus=${encodeURIComponent(alarm.ticketId)}`} className="block text-xs">
+            <Link to={`/ops/tickets?focus=${encodeURIComponent(alarm.ticketId)}`} className="text-xs">
               {alarm.ticketId}
             </Link>
           </div>

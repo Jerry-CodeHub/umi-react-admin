@@ -190,13 +190,14 @@ export default function Devices() {
       title: t('devices.column.device'),
       dataIndex: 'name',
       search: false,
-      width: 180,
+      width: 240,
+      // 名称与编号同一行（重构方案第 2 期）：两行单元格把标准行撑到 60px，一屏只剩 9 行
       render: (_, device) => (
-        <div>
-          <Link className="block" to={deviceTo(device.id)}>
+        <div className="flex min-w-0 items-baseline gap-2">
+          <Link className="truncate" to={deviceTo(device.id)}>
             {device.name}
           </Link>
-          <CopyableId id={device.id} className="text-xs" />
+          <CopyableId id={device.id} className="shrink-0 text-xs" />
         </div>
       ),
     },

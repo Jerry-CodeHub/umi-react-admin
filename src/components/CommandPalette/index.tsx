@@ -325,7 +325,8 @@ export default function CommandPalette() {
       footer={null}
       closable={false}
       width={600}
-      centered
+      // 固定在视口上部：结果条数变化时输入框不跟着上下跳（居中弹窗会随高度重新居中）
+      style={{ top: '12vh' }}
       styles={{ body: { padding: 0, overflow: 'hidden' } }}
     >
       <div className="flex items-center" style={{ borderBottom: `1px solid ${token.colorSplit}` }}>

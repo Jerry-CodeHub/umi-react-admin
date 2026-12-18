@@ -161,10 +161,10 @@ const prepare = async (page: import('@playwright/test').Page, route: string, the
   if (theme === 'realDark' && path === 'boot') {
     await page.evaluate(() => localStorage.setItem('umi_theme', 'realDark'));
     await page.reload();
-    await expect(page.locator('.ant-pro-page-container, .ant-result').first()).toBeVisible();
+    await expect(page.locator('.ant-pro-page-container, [data-exception]').first()).toBeVisible();
   }
   await navigate(page, route);
-  await expect(page.locator('.ant-pro-page-container, .ant-result').first()).toBeVisible();
+  await expect(page.locator('.ant-pro-page-container, [data-exception]').first()).toBeVisible();
   if (path === 'toggle') {
     await page.locator('button[data-tour="theme"]').click();
     // 断言切换真的落到 token 上：localStorage 只是「意图」，--ant-color-primary 才是渲染用的值。

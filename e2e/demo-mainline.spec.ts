@@ -246,7 +246,7 @@ for (const round of [1, 2]) {
     expect(await onlineKpi(page)).toBe(onlineBefore + 1);
     // 直接进入受限 URL：403；业务可读但处置按钮不渲染（接口层拒绝另有单测覆盖）
     await navigate(page, '/system/users');
-    await expect(page.locator('.ant-result-403')).toBeVisible();
+    await expect(page.locator('[data-exception="403"]')).toBeVisible();
     await navigate(page, '/ops/alarms');
     await expect(page.locator('.ant-table-row').first()).toBeVisible();
     await expect(page.locator('.ant-table-row').getByRole('button', { name: /处置/ })).toHaveCount(0);

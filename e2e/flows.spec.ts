@@ -30,7 +30,7 @@ test('组内导航条切换二级页面（顶栏一级 + 内容区页签二级�
 test('访客访问系统管理得到 403，权限演示页显示服务端粗化后的坐标', async ({ page }) => {
   await signIn(page, { user: 'guest' });
   await navigate(page, '/system/users');
-  await expect(page.locator('.ant-result-403')).toBeVisible();
+  await expect(page.locator('[data-exception="403"]')).toBeVisible();
   await navigate(page, '/system/access');
   /**
    * F12 改变了契约：脱敏不再由 UI 打星号，而是服务端在序列化时把坐标粗化到 0.1° 格网

@@ -123,7 +123,11 @@ export default function TicketList({
       width: 120,
       render: (status: TicketStatus, ticket) => (
         <span className="whitespace-nowrap">
-          <Badge color={chart.color(TICKET_STATUS_COLOR[status])} className="mr-1.5" />
+          {/* 与看板列头同色：已完成拆成待验收（金）/ 已验收（绿） */}
+          <Badge
+            color={chart.color(status === 'done' && !ticket.acceptance ? 'gold' : TICKET_STATUS_COLOR[status])}
+            className="mr-1.5"
+          />
           {status === 'done'
             ? t(ticket.acceptance ? 'tickets.column.accepted' : 'tickets.column.review')
             : t(`ticketStatus.${status}`)}

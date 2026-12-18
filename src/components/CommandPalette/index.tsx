@@ -74,6 +74,8 @@ export default function CommandPalette() {
   const [devices, setDevices] = useState<Device[]>();
   const [alarms, setAlarms] = useState<Alarm[]>([]);
   const [tickets, setTickets] = useState<Ticket[]>([]);
+  // 告警/工单请求在途（含 200ms 防抖）：此时不显示"没有匹配的结果"，避免先闪空态再出结果
+  const [entityPending, setEntityPending] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   // combobox 语义：焦点始终留在输入框，活动项经 aria-activedescendant 告诉读屏器（listbox 本身不获焦）
   const baseId = useId();
@@ -135,19 +137,27 @@ export default function CommandPalette() {
     if (!open || mode !== 'root' || trimmed.length < ENTITY_MIN_QUERY) {
       setAlarms([]);
       setTickets([]);
+      setEntityPending(false);
       return undefined;
     }
     let stale = false;
+    setEntityPending(canAlarms || canTickets);
     const timer = setTimeout(() => {
       const page = { current: 1, pageSize: ENTITY_LIMIT, keyword: trimmed };
+      const requests: Promise<unknown>[] = [];
       if (canAlarms)
-        listAlarms(page)
-          .then((result) => !stale && setAlarms(result.list))
-          .catch(() => !stale && setAlarms([]));
+        requests.push(
+          listAlarms(page)
+            .then((result) => !stale && setAlarms(result.list))
+            .catch(() => !stale && setAlarms([])),
+        );
       if (canTickets)
-        listTickets(page)
-          .then((result) => !stale && setTickets(result.list))
-          .catch(() => !stale && setTickets([]));
+        requests.push(
+          listTickets(page)
+            .then((result) => !stale && setTickets(result.list))
+            .catch(() => !stale && setTickets([])),
+        );
+      void Promise.all(requests).then(() => !stale && setEntityPending(false));
     }, 200);
     return () => {
       stale = true;
@@ -437,7 +447,11 @@ export default function CommandPalette() {
       {/* 空态放在 listbox 之外（listbox 只能含 option / group），以 status 播报给读屏器 */}
       {flat.length === 0 && (
         <div role="status" style={{ padding: 24, textAlign: 'center', color: token.colorTextTertiary, fontSize: 13 }}>
-          {t(mode === 'devices' && !devices ? 'palette.loading' : 'palette.empty')}
+          {t(
+            (searchingEntities && canDevices && !devices) || (mode === 'root' && entityPending)
+              ? 'palette.loading'
+              : 'palette.empty',
+          )}
         </div>
       )}
       <div

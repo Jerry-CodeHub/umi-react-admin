@@ -286,3 +286,11 @@ span.copyable-id .ant-typography-copy-success {
 .ant-pro-table .ant-pro-table-search.ant-pro-table-search {
   margin-block-end: 12px;
 }
+
+/*
+ * 表格里的 Tag（角色、类型等）：antd 默认按基线对齐，22px 高的行内块会把行盒撑到约 25px，
+ * 标准密度一行变成 43px。改成垂直居中后行盒只取 Tag 自身高度，一行回到约 39px（重构方案第 2 期）
+ */
+.ant-table-cell .ant-tag {
+  vertical-align: middle;
+}

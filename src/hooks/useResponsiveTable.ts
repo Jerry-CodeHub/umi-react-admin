@@ -1,3 +1,4 @@
+import { readPreferences } from '@/styles/appTheme';
 import { Grid } from 'antd';
 import { useState } from 'react';
 
@@ -43,7 +44,13 @@ export const writeDensity = (persistKey: string, size: string | undefined) => {
 export const useResponsiveTable = (persistKey?: string) => {
   const { md } = Grid.useBreakpoint();
   // 密度（工具栏「密度」按钮）也一并记住：值班长习惯紧凑看更多行，不该每次进来都重选
-  const [defaultSize] = useState(() => (persistKey ? readDensity(persistKey) : undefined));
+  // 没单独选过时跟随全局偏好：标准 = middle（行高约 47px，antd 默认 large 约 55px），紧凑 = small（约 39px）。
+  // 重构方案第 2 期的目标是 1440×900 下一屏看到更多行，large 只够约 10 行
+  const [defaultSize] = useState<Density>(
+    () =>
+      (persistKey ? readDensity(persistKey) : undefined) ??
+      (readPreferences().density === 'compact' ? 'small' : 'middle'),
+  );
   return {
     md: !!md,
     scroll: { x: 'max-content' as const },
@@ -55,6 +62,6 @@ export const useResponsiveTable = (persistKey?: string) => {
       : undefined,
     density: persistKey
       ? { defaultSize, onSizeChange: (size: string | undefined) => writeDensity(persistKey, size) }
-      : {},
+      : { defaultSize },
   };
 };

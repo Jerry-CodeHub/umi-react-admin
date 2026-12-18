@@ -1,6 +1,7 @@
 import DemoPage from '@/components/DemoPage';
 import SavedViews from '@/components/SavedViews';
 import SemanticTag from '@/components/SemanticTag';
+import StatusTabs from '@/components/StatusTabs';
 import UserAvatar from '@/components/UserAvatar';
 import { LOG_ACTION_KEYS } from '@/constants/enums';
 import type { PresetColor } from '@/constants/semantic';
@@ -114,6 +115,18 @@ export default function Logs() {
         sticky={table.sticky}
         columnsState={table.columnsState}
         {...table.density}
+        headerTitle={
+          <StatusTabs
+            value={filters.applied.result}
+            options={(['success', 'failure'] as const).map((key) => ({
+              value: key,
+              label: enums.label('logResult', key),
+              status: key === 'success' ? ('success' as const) : ('error' as const),
+            }))}
+            count={async (result) => (await listLogs({ current: 1, pageSize: 1, result })).total}
+            onChange={(result) => filters.apply({ result })}
+          />
+        }
         toolBarRender={() => [<SavedViews key="views" pageKey="logs" />]}
         pagination={table.pagination}
         request={async (params) => {

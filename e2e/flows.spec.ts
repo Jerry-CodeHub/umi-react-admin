@@ -217,3 +217,19 @@ test('从带筛选的链接进入列表后，「重置」能清空筛选与地�
   await expect(level).not.toContainText('严重');
   await expect(page.locator('.ant-table-row').filter({ hasNotText: '严重' }).first()).toBeVisible();
 });
+
+test('状态计数行：一步筛出离线设备，数字与列表总数一致，地址可分享', async ({ page }) => {
+  await signIn(page);
+  await navigate(page, '/ops/devices');
+  const tabs = page.getByTestId('status-tabs');
+  const offline = tabs.locator('.ant-segmented-item').filter({ hasText: /离线|Offline/ });
+  // 计数是异步统计的，等数字出现
+  await expect(offline).toContainText(/\d/);
+  const count = Number((await offline.innerText()).match(/\d+/)![0]);
+  await offline.click();
+  await expect(page).toHaveURL(/status=offline/);
+  await expect(page.locator('.ant-pagination-total-text')).toContainText(String(count));
+  // 回到「全部」清掉这个条件
+  await tabs.locator('.ant-segmented-item').first().click();
+  await expect(page).not.toHaveURL(/status=/);
+});

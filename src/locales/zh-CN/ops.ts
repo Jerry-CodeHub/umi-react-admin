@@ -11,6 +11,7 @@ export default {
   'devices.column.firmware': '固件',
   'devices.column.installedAt': '安装日期',
   'devices.keywordPlaceholder': '设备名 / 编号 / 城市',
+  'devices.viewAlarms': '查看告警',
   'devices.detail': '设备详情',
   'devices.uptimeLegend': '绿色：99% 及以上；蓝色：95%–99%；橙色：低于 95%，需要关注',
   'devices.recentAlarms': '最近告警',

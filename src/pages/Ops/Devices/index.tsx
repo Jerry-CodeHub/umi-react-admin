@@ -3,6 +3,7 @@ import DemoPage from '@/components/DemoPage';
 import RelativeTime from '@/components/RelativeTime';
 import SavedViews from '@/components/SavedViews';
 import SemanticTag from '@/components/SemanticTag';
+import StatusTabs from '@/components/StatusTabs';
 import { DEVICE_STATUS_KEYS, REGION_KEYS } from '@/constants/enums';
 import { LEVEL_COLOR } from '@/constants/semantic';
 import { useApi } from '@/hooks/useApi';
@@ -47,7 +48,31 @@ const DeviceDrawer = ({ id, onClose }: { id?: string; onClose: () => void }) => 
   const enums = useEnums();
   const { data, loading, error, reload } = useApi(() => (id ? getDevice(id) : Promise.resolve(undefined)), [id]);
   return (
-    <Drawer open={!!id} onClose={onClose} size={520} title={t('devices.detail')} destroyOnHidden>
+    <Drawer
+      open={!!id}
+      onClose={onClose}
+      size={520}
+      // 标题是对象本身（名称 + 状态），不是通用的「设备详情」（重构方案第 2 期，对标 Linear Peek）
+      title={
+        data ? (
+          <span className="flex min-w-0 items-center gap-3">
+            <span className="truncate">{data.name}</span>
+            <Badge
+              status={data.status === 'online' ? 'success' : data.status === 'fault' ? 'error' : 'default'}
+              text={<span className="text-sm font-normal">{enums.label('deviceStatus', data.status)}</span>}
+            />
+          </span>
+        ) : (
+          t('devices.detail')
+        )
+      }
+      extra={
+        data ? (
+          <Link to={`/ops/alarms?keyword=${encodeURIComponent(data.name)}`}>{t('devices.viewAlarms')}</Link>
+        ) : undefined
+      }
+      destroyOnHidden
+    >
       {error ? (
         // 拉取失败不再伪装成永久骨架：给出失败态与重试（请求层已 toast 过原因）
         <Result
@@ -264,6 +289,18 @@ export default function Devices() {
         sticky={table.sticky}
         columnsState={table.columnsState}
         {...table.density}
+        headerTitle={
+          <StatusTabs
+            value={filters.applied.status}
+            options={DEVICE_STATUS_KEYS.map((key) => ({
+              value: key,
+              label: enums.label('deviceStatus', key),
+              status: ({ online: 'success', offline: 'default', fault: 'error' } as const)[key],
+            }))}
+            count={async (status) => (await listDevices({ current: 1, pageSize: 1, status })).total}
+            onChange={(status) => filters.apply({ status })}
+          />
+        }
         toolBarRender={() => [<SavedViews key="views" pageKey="devices" />]}
         pagination={table.pagination}
         request={async (params, sort) => {

@@ -4,6 +4,7 @@ import MeasureRowSafeTitle from '@/components/MeasureRowSafeTitle';
 import RelativeTime from '@/components/RelativeTime';
 import SavedViews from '@/components/SavedViews';
 import SemanticTag from '@/components/SemanticTag';
+import StatusTabs from '@/components/StatusTabs';
 import { ALARM_LEVEL_KEYS, ALARM_STATUS_KEYS, ALARM_TYPE_KEYS, REGION_KEYS } from '@/constants/enums';
 import { LEVEL_COLOR } from '@/constants/semantic';
 import { useEnums } from '@/hooks/useEnums';
@@ -336,6 +337,21 @@ export default function Alarms() {
             </Space>
           );
         }}
+        headerTitle={
+          <StatusTabs
+            value={filters.applied.level}
+            options={ALARM_LEVEL_KEYS.map((key) => ({
+              value: key,
+              label: enums.label('alarmLevel', key),
+              color: LEVEL_COLOR[key],
+            }))}
+            count={async (level) =>
+              (await listAlarms({ current: 1, pageSize: 1, level, unrecovered: activeOnly ? true : undefined })).total
+            }
+            onChange={(level) => filters.apply({ level })}
+            refreshKey={activeOnly}
+          />
+        }
         toolBarRender={() => [
           <SavedViews key="views" pageKey="alarms" />,
           <label key="active" className="flex items-center gap-2">

@@ -142,5 +142,7 @@ export const buildAntdTheme = (mode: ThemeMode, prefs: Preferences): ThemeConfig
     },
     // 弹层圆角 12（卡片、菜单用 borderRadiusLG 10）
     Modal: { borderRadiusLG: 12 },
+    // 表格正文 13px（页面正文 14px）：数据密集的列表一行放得下更多字，和 Linear / Stripe 的表格一致
+    Table: { cellFontSize: 13, cellFontSizeMD: 13, cellFontSizeSM: 13 },
   },
 });

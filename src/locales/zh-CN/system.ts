@@ -18,6 +18,7 @@ export default {
   'users.edit': '编辑用户',
   'users.importExport': '导入 / 导出',
   'users.deleteConfirm': '删除用户「{name}」？此操作不可撤销。',
+  'users.disabledToast': '已停用 {name}',
   'users.disableConfirm': '停用后「{name}」将无法登录，已登录的会话立即失效。',
   'users.batchEnable': '批量启用',
   'users.batchDisable': '批量停用',

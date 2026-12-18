@@ -133,7 +133,6 @@ export default {
   'exception.403.requestCopied': 'Request copied. Send it to your administrator.',
   'exception.403.permissionKey': 'Required permission',
   'exception.403.switchRole': 'Demo: switch to a role that has it',
-  'exception.403.switched': 'Switched to {role}',
   'exception.404.title': 'Page not found',
   'exception.500.title': 'Something went wrong',
   'exception.500.reload': 'Reload',

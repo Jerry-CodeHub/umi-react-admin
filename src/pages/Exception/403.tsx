@@ -2,8 +2,6 @@ import ExceptionPage from '@/components/ExceptionPage';
 import { DEMO_MODE } from '@/demo/mode';
 import { login } from '@/services/auth';
 import type { RoleKey } from '@/services/types';
-import { readTheme } from '@/utils/Auth/initialState';
-import { UserInfo } from '@/utils/Auth/userInfo';
 import { LockOutlined } from '@ant-design/icons';
 import { history, useAppData, useIntl, useLocation, useModel } from '@umijs/max';
 import { App, Button, Space, theme } from 'antd';
@@ -21,7 +19,7 @@ export default function Forbidden() {
   const { message } = App.useApp();
   const location = useLocation();
   const { clientRoutes } = useAppData();
-  const { initialState, setInitialState } = useModel('@@initialState');
+  const { initialState } = useModel('@@initialState');
   const [switching, setSwitching] = useState<RoleKey>();
 
   const permission = missingPermissionOf(clientRoutes, location.pathname);
@@ -49,13 +47,12 @@ export default function Forbidden() {
     if (switching) return;
     setSwitching(role);
     try {
-      const { user } = await login({ name: DEMO_ACCOUNT[role], password: 'demo' });
-      // 与登录页同一流程：写入全局状态后 access 立即按新角色重新判定，当前页随之放行
-      await setInitialState({ ...new UserInfo(user), theme: readTheme(), prefs: initialState?.prefs });
-      message.success(t('exception.403.switched', { role: t(`role.${role}`) }));
+      await login({ name: DEMO_ACCOUNT[role], password: 'demo' });
+      // 新会话已写入本标签页；整页重载让布局按新角色重新判定路由权限。
+      // 只 setInitialState 不够：plugin-layout 的 matchedRoute 只随 pathname 重算，同一路径会一直停在 403
+      window.location.reload();
     } catch {
       message.error(t('login.failed'));
-    } finally {
       setSwitching(undefined);
     }
   };

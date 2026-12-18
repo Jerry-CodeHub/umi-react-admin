@@ -129,7 +129,6 @@ export default {
   'exception.403.requestCopied': '申请说明已复制，发给管理员即可',
   'exception.403.permissionKey': '所需权限',
   'exception.403.switchRole': '演示站：切换到有此权限的角色',
-  'exception.403.switched': '已切换为{role}',
   'exception.404.title': '页面不存在',
   'exception.500.title': '页面加载出错',
   'exception.500.reload': '重新加载',

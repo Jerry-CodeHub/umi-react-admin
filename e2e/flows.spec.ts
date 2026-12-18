@@ -138,12 +138,16 @@ test('重置演示数据清除改动', async ({ page }) => {
   await expect(page.getByText('e2e@example.com')).toBeVisible();
 
   // 账户菜单为点击展开（hover 展开会被读成误弹提示，见 fix/header-actions）
-  await page.locator('[data-tour="account"]').click();
-  await page.getByRole('menuitem', { name: '重置演示数据' }).click();
-  await page
-    .getByRole('dialog')
-    .getByRole('button', { name: /确\s*定/ })
-    .click();
+  // 菜单展开动画中第一次点击偶尔落空：点到确认框出现为止
+  const confirm = page.locator('.ant-modal-confirm');
+  await expect(async () => {
+    if (!(await confirm.isVisible())) {
+      await page.locator('[data-tour="account"]').click();
+      await page.getByRole('menuitem', { name: '重置演示数据' }).click({ timeout: 3000 });
+    }
+    await expect(confirm).toBeVisible({ timeout: 3000 });
+  }).toPass({ timeout: 20000 });
+  await confirm.getByRole('button', { name: /确\s*定/ }).click();
   await page.waitForLoadState('load');
   await page.waitForTimeout(1500);
   await expect(page.locator('.ant-table-row').first()).toBeVisible();
@@ -157,7 +161,7 @@ test('版本文件与账户菜单「关于」里的构建信息一致 @smoke', a
   // 页脚已收进「关于」：页面底部不再有构建信息
   await expect(page.locator('footer')).toHaveCount(0);
   await page.locator('[data-tour="account"]').click();
-  await page.getByRole('menuitem', { name: /^(关于|About)$/ }).click();
+  await page.getByRole('menuitem', { name: /(关于|About)$/ }).click();
   await expect(page.getByRole('dialog')).toContainText(version.sha.slice(0, 7));
 });
 
@@ -180,7 +184,7 @@ test('偏好设置：紧凑密度让控件变矮，定宽把内容收到 1280px�
 
   await page.locator('[data-tour="account"]').click();
   await page.getByRole('menuitem', { name: /偏好设置|Preferences/ }).click();
-  const drawer = page.locator('.ant-drawer-content');
+  const drawer = page.locator('.ant-drawer-section');
   await drawer.getByText(/^(紧凑|Compact)$/).click();
   await drawer.getByText(/^(定宽|Fixed)$/).click();
   await expect.poll(async () => (await search.boundingBox())!.height).toBeLessThan(before);

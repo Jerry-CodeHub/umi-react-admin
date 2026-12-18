@@ -281,13 +281,73 @@ export default function Alarms() {
     },
   ];
 
+  /**
+   * 768px 以下改为卡片行（重构方案第 4 期）：原来手机上是「级别 / 设备 / 状态 / 操作」四列挤在一起，
+   * 位置和发生时间看不到。卡片一格放下：级别 + 设备名 + 状态，编号 · 位置 · 发生时间；处置列仍固定在右侧。
+   * 状态与表格列同一口径：随工单恢复的转单告警显示「已恢复」，带工单深链接。
+   */
+  const actionColumn = columns.find((column) => column.valueType === 'option');
+  const cardColumns: ProColumns<Alarm>[] = [
+    ...columns.filter((column) => column !== actionColumn).map((column) => ({ ...column, hideInTable: true })),
+    {
+      title: t('alarms.column.device'),
+      dataIndex: 'deviceName',
+      search: false,
+      render: (_, alarm) => (
+        <div className="flex min-w-0 flex-col gap-1.5 py-0.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <SemanticTag tone={LEVEL_COLOR[alarm.level]}>{enums.label('alarmLevel', alarm.level)}</SemanticTag>
+            <Link to={`/ops/devices?focus=${encodeURIComponent(alarm.deviceId)}`} className="truncate font-medium">
+              {alarm.deviceName}
+            </Link>
+          </div>
+          <div className="text-xs text-text-secondary">
+            {enums.label('alarmType', alarm.type)} ·{' '}
+            <Badge
+              status={
+                alarmRecovered(alarm) && alarm.status === 'ticketed'
+                  ? 'success'
+                  : (
+                      {
+                        active: 'error',
+                        recovered: 'success',
+                        ticketed: 'processing',
+                        falsePositive: 'default',
+                      } as const
+                    )[alarm.status]
+              }
+              text={enums.label(
+                'alarmStatus',
+                alarmRecovered(alarm) && alarm.status === 'ticketed' ? 'recovered' : alarm.status,
+              )}
+            />
+            {alarm.ticketId && (
+              <Link to={`/ops/tickets?focus=${encodeURIComponent(alarm.ticketId)}`} className="ml-2">
+                {alarm.ticketId}
+              </Link>
+            )}
+          </div>
+          <div className="flex min-w-0 items-center gap-2 text-xs text-text-tertiary">
+            <CopyableId id={alarm.id} className="shrink-0" />
+            <span className="truncate">
+              {enums.label('region', alarm.region)} · {alarm.city}
+            </span>
+            <RelativeTime className="shrink-0" value={alarm.occurredAt} />
+          </div>
+        </div>
+      ),
+    },
+    ...(actionColumn ? [actionColumn] : []),
+  ];
+
   return (
     <DemoPage descriptionId="page.alarms.desc" source="src/pages/Ops/Alarms/index.tsx">
       <ProTable<Alarm>
         rowKey="id"
         actionRef={actionRef}
         {...filters.tableProps}
-        columns={columns}
+        columns={table.md ? columns : cardColumns}
+        showHeader={table.md}
         scroll={table.scroll}
         sticky={table.sticky}
         columnsState={table.columnsState}

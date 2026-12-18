@@ -4,7 +4,7 @@ import { formatNumber, formatPercent } from '@/utils/format';
 import { InfoCircleOutlined } from '@ant-design/icons';
 import { Tiny } from '@ant-design/plots';
 import { Link, useIntl } from '@umijs/max';
-import { Card, Col, Progress, Row, Skeleton, Tooltip, Typography } from 'antd';
+import { Card, Col, Grid, Progress, Row, Skeleton, Tooltip, Typography } from 'antd';
 import type { ReactNode } from 'react';
 import Delta from './Delta';
 
@@ -17,12 +17,14 @@ type KpiCardProps = {
   loading: boolean;
   /** 点击进入对应明细页（E02：从概览直接进入对象，指标与列表数量一致） */
   to?: string;
+  /** 手机宽度（< 576px）两列排布：收紧内边距、去掉迷你趋势，数字和说明留给卡片宽度 */
+  compact?: boolean;
 };
 
-const KpiCard = ({ title, hint, value, footer, chart, loading, to }: KpiCardProps) => (
+const KpiCard = ({ title, hint, value, footer, chart, loading, to, compact }: KpiCardProps) => (
   <Card
     className={to ? 'h-full transition-shadow hover:shadow-md' : 'h-full'}
-    styles={{ body: { padding: '20px 24px 16px' } }}
+    styles={{ body: { padding: compact ? '14px 14px 12px' : '20px 24px 16px' } }}
   >
     <Skeleton active loading={loading} paragraph={{ rows: 2 }}>
       <Link to={to ?? '#'} className="block text-inherit" aria-label={title}>
@@ -38,9 +40,9 @@ const KpiCard = ({ title, hint, value, footer, chart, loading, to }: KpiCardProp
             </Typography.Text>
             <div className="mt-1">{value}</div>
           </div>
-          {chart && <div className="w-28 shrink-0 pt-2">{chart}</div>}
+          {chart && !compact && <div className="w-28 shrink-0 pt-2">{chart}</div>}
         </div>
-        <div className="mt-3 text-sm">{footer}</div>
+        <div className={compact ? 'mt-2 text-xs' : 'mt-3 text-sm'}>{footer}</div>
       </Link>
     </Skeleton>
   </Card>
@@ -55,6 +57,9 @@ export default function KpiCards({ kpi, loading }: { kpi?: DashboardOverview['kp
   const chart = useChartTheme();
   const t = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const locale = intl.locale;
+  // 手机上四张卡原来一行一张、叠出约 600px 高；改成 2×2（对标 Stripe / Linear 移动端概览）
+  const { sm } = Grid.useBreakpoint();
+  const compact = sm === false;
   // 百分点：中文界面写「个百分点」，英文写 pp（此前中文界面也显示英文缩写 pp）
   const pp = (diff: number) =>
     t('common.percentPoints', { value: formatNumber(Math.abs(diff) * 100, locale, { maximumFractionDigits: 1 }) });
@@ -63,7 +68,7 @@ export default function KpiCards({ kpi, loading }: { kpi?: DashboardOverview['kp
   const alarmDiff = kpi ? kpi.alarmsToday - kpi.alarmsYesterdaySamePeriod : 0;
   const alarmDiffRatio = kpi && kpi.alarmsYesterdaySamePeriod ? alarmDiff / kpi.alarmsYesterdaySamePeriod : 0;
   const bigNumber = (text: string, suffix?: string) => (
-    <span className="text-3xl font-semibold tabular-nums">
+    <span className={`${compact ? 'text-2xl' : 'text-3xl'} font-semibold tabular-nums`}>
       {text}
       {/* opacity-60 把这行压到 4.41:1（白底 16px）：改用说明文字 token（浅色 6.39:1 / 暗色 7.57:1） */}
       {suffix && <span className="ml-1 text-base font-normal text-text-tertiary">{suffix}</span>}
@@ -177,10 +182,10 @@ export default function KpiCards({ kpi, loading }: { kpi?: DashboardOverview['kp
   ];
 
   return (
-    <Row gutter={[16, 16]}>
+    <Row gutter={compact ? [10, 10] : [16, 16]}>
       {cards.map((card) => (
-        <Col key={card.title} xs={24} sm={12} xl={6}>
-          <KpiCard {...card} />
+        <Col key={card.title} xs={12} xl={6}>
+          <KpiCard {...card} compact={compact} />
         </Col>
       ))}
     </Row>

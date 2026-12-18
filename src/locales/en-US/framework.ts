@@ -79,7 +79,7 @@ export default {
   'palette.group.tickets': 'Tickets',
   'palette.action.themeDark': 'Switch to dark theme',
   'palette.action.themeLight': 'Switch to light theme',
-  'palette.action.locale': 'Change language to 简体中文',
+  'palette.action.locale': 'Change language to Chinese',
   'palette.action.jumpDevice': 'Go to device…',
   'palette.action.newUser': 'Create user',
   'palette.action.tour': 'Restart the guided tour',

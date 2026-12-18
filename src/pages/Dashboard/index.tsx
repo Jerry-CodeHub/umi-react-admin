@@ -1,4 +1,5 @@
 import ChartCard from '@/components/ChartCard';
+import ConsoleZone from '@/components/ConsoleZone';
 import DemoPage from '@/components/DemoPage';
 import { useApi } from '@/hooks/useApi';
 import { getDashboardOverview } from '@/services/ops';
@@ -15,6 +16,7 @@ import DeviceHealth from './components/DeviceHealth';
 import Disposition from './components/Disposition';
 import KpiCards from './components/KpiCards';
 import RegionOnline from './components/RegionOnline';
+import TodoPanel from './components/TodoPanel';
 
 /** 每分钟自动刷新一次：今日告警、看板状态都随时间推进 */
 const REFRESH_MS = 60_000;
@@ -62,59 +64,52 @@ export default function Dashboard() {
       }
     >
       <div className="flex flex-col gap-4">
-        <KpiCards kpi={data?.kpi} loading={initialLoading} />
+        {/*
+          顶部是固定深色的「控制台」：KPI、告警趋势、待我处理——值班时盯着看的部分（重构方案 C）。
+          下面的分析类图表跟随全站主题
+        */}
+        <ConsoleZone>
+          <div className="flex flex-col gap-4">
+            <KpiCards kpi={data?.kpi} loading={initialLoading} />
+            <Row gutter={[16, 16]}>
+              <Col xs={24} xl={16}>
+                {card(
+                  t('dashboard.trend.title'),
+                  300,
+                  () => (
+                    <AlarmTrend data={data!.alarmTrend} days={days} height={300} />
+                  ),
+                  <Segmented
+                    size="small"
+                    value={days}
+                    onChange={(value) => setDays(value as number)}
+                    options={[30, 90].map((value) => ({ value, label: t('dashboard.trend.days', { days: value }) }))}
+                  />,
+                )}
+              </Col>
+              <Col xs={24} xl={8}>
+                {card(t('dashboard.todo.title'), 300, () => (
+                  <TodoPanel todo={data!.todo} />
+                ))}
+              </Col>
+            </Row>
+          </div>
+        </ConsoleZone>
         <Row gutter={[16, 16]}>
-          <Col xs={24} xl={16}>
-            {card(
-              t('dashboard.trend.title'),
-              320,
-              () => (
-                <AlarmTrend data={data!.alarmTrend} days={days} height={320} />
-              ),
-              <Segmented
-                size="small"
-                value={days}
-                onChange={(value) => setDays(value as number)}
-                options={[30, 90].map((value) => ({ value, label: t('dashboard.trend.days', { days: value }) }))}
-              />,
-            )}
-          </Col>
           <Col xs={24} md={12} xl={8}>
-            {card(t('dashboard.types.title'), 320, () => (
-              <AlarmTypes data={data!.alarmTypes} height={320} />
+            {card(t('dashboard.types.title'), 300, () => (
+              <AlarmTypes data={data!.alarmTypes} height={300} />
             ))}
           </Col>
           <Col xs={24} md={12} xl={8}>
-            {card(t('dashboard.regions.title'), 320, () => (
-              <RegionOnline data={data!.regionOnline} height={320} />
+            {card(t('dashboard.regions.title'), 300, () => (
+              <RegionOnline data={data!.regionOnline} height={300} />
             ))}
           </Col>
-          <Col xs={24} xl={16}>
-            {card(t('dashboard.disposition.title'), 320, () => (
-              <Disposition data={data!.disposition} height={320} />
-            ))}
-          </Col>
-          <Col xs={24} xl={12}>
-            {card(
-              t('dashboard.health.title'),
-              340,
-              () => (
-                <DeviceHealth data={data!.deviceHealth} height={340} />
-              ),
-              <Tooltip title={t('dashboard.health.hint')}>
-                <QuestionCircleOutlined className="cursor-help opacity-60" aria-label={t('dashboard.health.hint')} />
-              </Tooltip>,
-            )}
-          </Col>
-          <Col xs={24} md={12} xl={6}>
-            {card(t('dashboard.distribution.title'), 340, () => (
-              <DeviceDistribution data={data!.regionTree} height={340} />
-            ))}
-          </Col>
-          <Col xs={24} md={12} xl={6}>
+          <Col xs={24} xl={8}>
             <ChartCard
               title={t('dashboard.activity.title')}
-              height={340}
+              height={300}
               loading={initialLoading}
               error={!data && error}
               onRetry={reload}
@@ -125,6 +120,28 @@ export default function Dashboard() {
                 </div>
               )}
             </ChartCard>
+          </Col>
+          <Col xs={24} xl={16}>
+            {card(t('dashboard.disposition.title'), 320, () => (
+              <Disposition data={data!.disposition} height={320} />
+            ))}
+          </Col>
+          <Col xs={24} xl={8}>
+            {card(t('dashboard.distribution.title'), 320, () => (
+              <DeviceDistribution data={data!.regionTree} height={320} />
+            ))}
+          </Col>
+          <Col xs={24}>
+            {card(
+              t('dashboard.health.title'),
+              320,
+              () => (
+                <DeviceHealth data={data!.deviceHealth} height={320} />
+              ),
+              <Tooltip title={t('dashboard.health.hint')}>
+                <QuestionCircleOutlined className="cursor-help opacity-60" aria-label={t('dashboard.health.hint')} />
+              </Tooltip>,
+            )}
           </Col>
         </Row>
       </div>

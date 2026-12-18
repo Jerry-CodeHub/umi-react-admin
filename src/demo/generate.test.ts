@@ -278,6 +278,24 @@ describe('工作台口径', () => {
     expect(overview.kpi.avgResponseMinutes).toBeLessThan(180);
   });
 
+  it('KPI 迷你趋势：近 8 周逐周，达成率在 0~1，平均响应为正', () => {
+    expect(overview.kpi.slaRate8w).toHaveLength(8);
+    expect(overview.kpi.avgResponse8w).toHaveLength(8);
+    expect(overview.kpi.slaRate8w.every((v) => v >= 0 && v <= 1)).toBe(true);
+    expect(overview.kpi.avgResponse8w.every((v) => v > 0)).toBe(true);
+  });
+
+  it('待我处理：计数与明细一致，即将超时的工单按截止时间升序、都在 4 小时内', () => {
+    const active = (level: string) =>
+      data.alarms.filter((a) => a.status === 'active' && a.level === level && t(a.occurredAt) <= NOW.getTime()).length;
+    expect(overview.todo.criticalAlarms).toBe(active('critical'));
+    expect(overview.todo.majorAlarms).toBe(active('major'));
+    const deadlines = overview.todo.slaAtRisk.map((r) => t(r.deadline));
+    expect(deadlines).toEqual([...deadlines].sort((a, b) => a - b));
+    expect(deadlines.every((d) => d - NOW.getTime() <= 4 * 3_600_000)).toBe(true);
+    expect(overview.todo.slaAtRisk.length).toBeLessThanOrEqual(Math.min(5, overview.todo.slaAtRiskCount));
+  });
+
   it('趋势覆盖 90 天 × 4 个级别，总量与窗口内告警一致', () => {
     expect(overview.alarmTrend).toHaveLength(ALARM_WINDOW_DAYS * 4);
     const total = overview.alarmTrend.reduce((s, r) => s + r.count, 0);

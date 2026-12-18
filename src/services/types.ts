@@ -322,6 +322,17 @@ export interface DashboardOverview {
     /** 近 30 天平均响应时长（分钟） */
     avgResponseMinutes: number;
     avgResponseMinutesPrev: number;
+    /** 近 8 周逐周的时限达成率（0~1）与平均响应（分钟），最右一点为最近 7 天 */
+    slaRate8w: number[];
+    avgResponse8w: number[];
+  };
+  /** 待我处理：未恢复的严重 / 重要告警数、待验收工单数、4 小时内将超时或已超时的未完成故障工单 */
+  todo: {
+    criticalAlarms: number;
+    majorAlarms: number;
+    awaitingSignOff: number;
+    slaAtRiskCount: number;
+    slaAtRisk: { id: string; title: string; priority: TicketPriority; assigneeName: string; deadline: string }[];
   };
   /** 近 90 天每日按级别的告警数 */
   alarmTrend: { date: string; level: AlarmLevel; count: number }[];

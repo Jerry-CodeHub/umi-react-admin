@@ -5,7 +5,10 @@
   min-height: 420px;
   overflow: hidden;
   border-radius: 12px;
-  background-image: linear-gradient(135deg, #1f2a44 0%, #2d1f3d 55%, #111827 100%);
+
+  /* 重构方案第 4 期：去掉偏紫的渐变，改用与暗色控制台同一套中性深色（大盘、地图、频谱同色系） */
+  background-color: #0d1117;
+  background-image: radial-gradient(120% 90% at 15% 0%, #1b2536 0%, rgb(13 17 23 / 0%) 65%);
 }
 
 .audio-player-demo .stage-left {
@@ -108,7 +111,7 @@
 
 .audio-player-demo .xgplayer-lyric-item-active {
   font-size: 17px !important;
-  color: rgb(49 194 124) !important;
+  color: #4096ff !important;
 }
 
 /* 窄屏：左右两栏会让歌词压在唱片与标题上，改为上方「唱片 + 标题」一行、下方歌词 */

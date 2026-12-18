@@ -5,9 +5,9 @@ import DemoPage from '@/components/DemoPage';
 import { useApi } from '@/hooks/useApi';
 import { getDashboardOverview } from '@/services/ops';
 import { formatDateTime } from '@/utils/format';
-import { DownloadOutlined, FileSyncOutlined, FolderOpenOutlined } from '@ant-design/icons';
+import { DownloadOutlined, FilePdfOutlined, FileSyncOutlined, FolderOpenOutlined } from '@ant-design/icons';
 import { useIntl } from '@umijs/max';
-import { Alert, Button, Card, Space, Spin, Typography, Upload } from 'antd';
+import { Alert, Button, Card, Space, Typography, Upload } from 'antd';
 import html2canvas from 'html2canvas';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -316,6 +316,9 @@ export default function Pdf() {
     setPageIndex((index) => Math.max(0, index + delta));
   };
 
+  const reportFileName = `monitoring-report-${formatDateTime(overview?.generatedAt ?? Date.now(), 'YYYY-MM-DD')}.pdf`;
+  const fileName = file instanceof File ? file.name : reportFileName;
+
   const download = () => {
     if (!report) return;
     const url = URL.createObjectURL(report);
@@ -324,7 +327,7 @@ export default function Pdf() {
     link.href = url;
     // 文件名带生成日期：多次下载的月报在下载目录里能区分开，不再是一串 monthly-report (1).pdf。
     // 取报表自己的生成时间（与封面一致），而不是点下载的那一刻：跨零点下载时两者会差一天
-    link.download = `monitoring-report-${formatDateTime(overview?.generatedAt ?? Date.now(), 'YYYY-MM-DD')}.pdf`;
+    link.download = reportFileName;
     link.click();
     setTimeout(() => {
       URL.revokeObjectURL(url);
@@ -357,13 +360,70 @@ export default function Pdf() {
           <Alert showIcon type="warning" className="mb-4" title={t('pdf.loadFailed')} description={loadError} />
         )}
         {!file && !loadError ? (
-          // 嵌套式 Spin 的说明文字被限在很窄的一栏里，「月报 PDF…」会折成两行；改成转圈 + 下方一行说明
-          <div className="flex min-h-[480px] flex-col items-center justify-center gap-3" role="status">
-            <Spin size="large" />
+          // 重构方案第 4 期：转圈换成纸面骨架（对标 Google Docs / Notion 的文档加载）：
+          // 生成要 1~2 秒，骨架先把页面的宽度和版式占住，生成完成时不再从一个小圈跳成整页
+          <div className="flex flex-col items-center gap-3 py-2" role="status">
+            <div
+              aria-hidden
+              className="flex animate-pulse flex-col gap-4 rounded-sm bg-white p-10 shadow-lg"
+              style={{ width: displayWidth, aspectRatio: '210 / 297', maxHeight: 640 }}
+            >
+              <div className="h-6 w-1/2 rounded bg-black/10" />
+              <div className="h-3 w-1/3 rounded bg-black/5" />
+              <div className="mt-4 grid grid-cols-4 gap-3">
+                {[0, 1, 2, 3].map((key) => (
+                  <div key={key} className="h-14 rounded bg-black/5" />
+                ))}
+              </div>
+              <div className="h-40 rounded bg-black/5" />
+              {[0, 1, 2, 3, 4].map((key) => (
+                <div key={key} className="h-3 rounded bg-black/5" style={{ width: `${92 - key * 9}%` }} />
+              ))}
+            </div>
             <Typography.Text type="secondary">{t('pdf.generating')}</Typography.Text>
           </div>
         ) : (
           <>
+            {/* 文档工具栏（对标 Acrobat / Chrome PDF 查看器）：文件名、页数、翻页放在纸面上方并吸顶，
+                不用滚到最底下才能翻到下一组 */}
+            <div
+              className="sticky top-24 z-10 -mx-6 -mt-6 mb-4 flex flex-wrap items-center justify-between gap-3 px-6 py-2"
+              style={{
+                background: 'var(--ant-color-bg-container)',
+                borderBottom: '1px solid var(--ant-color-border-secondary)',
+              }}
+            >
+              <span className="flex min-w-0 items-center gap-2 text-sm">
+                <FilePdfOutlined aria-hidden style={{ color: 'var(--ant-color-error)' }} />
+                <span className="truncate font-medium">{fileName}</span>
+                {numPages ? (
+                  <Typography.Text type="secondary" className="shrink-0">
+                    {t('pdf.pageCount', { total: numPages })}
+                  </Typography.Text>
+                ) : null}
+              </span>
+              {numPages && numPages > PAGE_WINDOW ? (
+                <span className="flex items-center gap-2 text-sm">
+                  <Button size="small" disabled={pageIndex === 0} onClick={() => moveWindow(-PAGE_WINDOW)}>
+                    {t('pdf.prev')}
+                  </Button>
+                  <span className="tabular-nums">
+                    {t('pdf.pages', {
+                      from: pageIndex + 1,
+                      to: Math.min(pageIndex + PAGE_WINDOW, numPages),
+                      total: numPages,
+                    })}
+                  </span>
+                  <Button
+                    size="small"
+                    disabled={pageIndex + PAGE_WINDOW >= numPages}
+                    onClick={() => moveWindow(PAGE_WINDOW)}
+                  >
+                    {t('pdf.next')}
+                  </Button>
+                </span>
+              ) : null}
+            </div>
             {/* react-pdf 11 默认走 Suspense + Error Boundary；本页沿用 onLoadError 驱动的告警，关闭 suspense */}
             <Document
               key={selection?.version}
@@ -413,23 +473,6 @@ export default function Pdf() {
                   />
                 ))}
             </Document>
-            {numPages && numPages > PAGE_WINDOW ? (
-              <div className="mt-4 flex items-center justify-center gap-3">
-                <Button disabled={pageIndex === 0} onClick={() => moveWindow(-PAGE_WINDOW)}>
-                  {t('pdf.prev')}
-                </Button>
-                <span>
-                  {t('pdf.pages', {
-                    from: pageIndex + 1,
-                    to: Math.min(pageIndex + PAGE_WINDOW, numPages),
-                    total: numPages,
-                  })}
-                </span>
-                <Button disabled={pageIndex + PAGE_WINDOW >= numPages} onClick={() => moveWindow(PAGE_WINDOW)}>
-                  {t('pdf.next')}
-                </Button>
-              </div>
-            ) : null}
           </>
         )}
       </Card>

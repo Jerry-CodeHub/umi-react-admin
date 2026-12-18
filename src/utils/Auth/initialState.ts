@@ -1,12 +1,13 @@
 import { DEMO_MODE } from '@/demo/mode';
 import { fetchCurrentUser } from '@/services/auth';
+import { readPreferences, type Preferences } from '@/styles/appTheme';
 import { clearDemoToken, readDemoToken, removeLegacyToken } from './session';
 import { UserInfo } from './userInfo';
 
 export type ThemeMode = 'light' | 'realDark';
 
-/** 全局初始状态：用户信息 + 主题（主题随 localStorage 持久化，与 app.tsx 的 antd 初始算法同源） */
-export type AppInitialState = UserInfo & { theme?: ThemeMode };
+/** 全局初始状态：用户信息 + 主题 + 偏好设置（都随 localStorage 持久化，与 app.tsx 的 antd 启动主题同源） */
+export type AppInitialState = UserInfo & { theme?: ThemeMode; prefs?: Preferences };
 
 export const THEME_STORAGE_KEY = 'umi_theme';
 
@@ -38,7 +39,7 @@ export async function getInitialState(): Promise<AppInitialState | undefined> {
 
   try {
     const user = await fetchCurrentUser();
-    return { ...new UserInfo(user), theme };
+    return { ...new UserInfo(user), theme, prefs: readPreferences() };
   } catch (error) {
     // 会话失效（401 / success:false 业务失败）与网络故障分流：后者不清演示 token——
     // 网络抖动把有效会话误判成「过期」并销毁 token，恢复后还得重新登录。

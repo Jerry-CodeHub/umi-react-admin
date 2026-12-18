@@ -1,7 +1,6 @@
-import { a11yThemeTokens } from '@/styles/themeTokens';
+import { buildAntdTheme, readPreferences } from '@/styles/appTheme';
 import { THEME_STORAGE_KEY, type AppInitialState, type ThemeMode } from '@/utils/Auth/initialState';
 import { useAntdConfigSetter, useModel } from '@umijs/max';
-import { theme as antdTheme } from 'antd';
 import { useEffect, useRef } from 'react';
 
 /**
@@ -37,14 +36,9 @@ export const useThemeMode = () => {
     const mode = pending.current;
     if (!mode || current !== mode) return;
     pending.current = null;
-    setAntdConfig({
-      theme: {
-        algorithm: mode === 'realDark' ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
-        // 与 app.tsx 启动时的对比度覆盖同源（单一来源见 src/styles/themeTokens.ts）：
-        // umi 的 setAntdConfig 是深合并，热切换若不带 token 会停留在启动主题那一套
-        token: a11yThemeTokens(mode),
-      },
-    });
+    // 与 app.tsx 启动配置同源（单一来源见 src/styles/appTheme.ts）：umi 的 setAntdConfig 是深合并，
+    // 热切换若不带全套 token 会停留在启动主题那一套；密度、动效沿用当前偏好
+    setAntdConfig({ theme: buildAntdTheme(mode, readPreferences()) });
   }, [current, setAntdConfig]);
 
   const apply = (mode: ThemeMode) => {
@@ -67,5 +61,5 @@ export const useThemeMode = () => {
     }));
   };
 
-  return { dark, toggle: () => apply(dark ? 'light' : 'realDark') };
+  return { dark, setMode: apply, toggle: () => apply(dark ? 'light' : 'realDark') };
 };

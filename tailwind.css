@@ -142,6 +142,12 @@ div.ant-spin-description {
   }
 }
 
+/* 偏好设置里关掉「动效」：antd 组件由 token.motion 关闭，这里关掉项目自己的 CSS 动画 */
+html[data-motion='off'] .page-fade,
+html[data-motion='off'] .live-dot {
+  animation: none;
+}
+
 /*
  * 组内导航条要全出血（贴顶栏、左右 1280 全宽）。ProLayout 的内容区 main.ant-pro-layout-content
  * 默认带 padding: 32px 40px，PageContainer 挂载后才加 has-page-container 类把它归零——首次访问

@@ -267,7 +267,7 @@ export default function Trajectory() {
   const toggleChart = useCallback(() => setChartOpen((open) => !open), []);
 
   return (
-    <DemoPage descriptionId="page.cesium.trajectory.desc" source="src/pages/Map/Cesium/Trajectory.tsx">
+    <DemoPage dense descriptionId="page.cesium.trajectory.desc" source="src/pages/Map/Cesium/Trajectory.tsx">
       <MapWorkbench
         left={
           route ? (

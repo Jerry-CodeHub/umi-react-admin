@@ -359,7 +359,7 @@ export default function Situation() {
   }, []);
 
   return (
-    <DemoPage descriptionId="page.cesium.situation.desc" source="src/pages/Map/Cesium/Situation.tsx">
+    <DemoPage dense descriptionId="page.cesium.situation.desc" source="src/pages/Map/Cesium/Situation.tsx">
       <MapWorkbench
         left={
           ds ? (

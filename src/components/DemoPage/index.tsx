@@ -12,6 +12,8 @@ type DemoPageProps = Omit<PageContainerProps, 'content'> & {
   descriptionId?: string;
   /** 本页核心源码的仓库相对路径，渲染「查看源码」按钮 */
   source?: string;
+  /** 紧凑页头：标题和说明排一行（说明过长省略、悬停看全文），给整屏地图这类页面让出高度 */
+  dense?: boolean;
 };
 
 /**
@@ -21,7 +23,15 @@ type DemoPageProps = Omit<PageContainerProps, 'content'> & {
  * 原先组内页省掉了标题（只靠上方页签表明页名），读屏和截图里看不出页名，也没有 H1 地标。
  * 标题由路由链自算（menu.<父级>.<名>，与 document.title 同源）；面包屑关闭（组内页签已表达分组语境）。
  */
-export default function DemoPage({ descriptionId, source, extra, children, title: titleProp, ...rest }: DemoPageProps) {
+export default function DemoPage({
+  descriptionId,
+  source,
+  dense,
+  extra,
+  children,
+  title: titleProp,
+  ...rest
+}: DemoPageProps) {
   const intl = useIntl();
   const { token } = theme.useToken();
   const chain = useNamedChain();
@@ -53,7 +63,26 @@ export default function DemoPage({ descriptionId, source, extra, children, title
 
   return (
     <PageContainer title={false} breadcrumbRender={false} {...rest}>
-      {title || description || actions ? (
+      {dense && (title || description || actions) ? (
+        <header className="mb-3 flex items-center justify-between gap-4">
+          <div className="flex min-w-0 items-baseline gap-3">
+            {title ? (
+              <h1
+                className="m-0 shrink-0"
+                style={{ fontSize: 18, lineHeight: '28px', fontWeight: 600, color: token.colorTextHeading }}
+              >
+                {title}
+              </h1>
+            ) : null}
+            {description ? (
+              <Typography.Text type="secondary" className="min-w-0 text-sm" ellipsis={{ tooltip: description }}>
+                {description}
+              </Typography.Text>
+            ) : null}
+          </div>
+          {actions}
+        </header>
+      ) : title || description || actions ? (
         <header className="mb-4 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <div className="min-w-0">
             {title ? (

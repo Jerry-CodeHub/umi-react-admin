@@ -232,7 +232,7 @@ export default function AmapOverview() {
     history.push(`/map/openlayers?op=${tac.operator}&z=12&c=${tac.center[0].toFixed(2)},${tac.center[1].toFixed(2)}`);
 
   return (
-    <DemoPage descriptionId="page.amap.desc" source="src/pages/Map/Amap/index.tsx">
+    <DemoPage dense descriptionId="page.amap.desc" source="src/pages/Map/Amap/index.tsx">
       <MapWorkbench
         className="amap-overview"
         left={

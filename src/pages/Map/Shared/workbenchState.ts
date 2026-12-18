@@ -52,7 +52,9 @@ export const parseWorkbenchState = (search: string): WorkbenchState => {
   if (basemap && (BASEMAPS as readonly string[]).includes(basemap)) state.basemap = basemap as Basemap;
   const cell = p.get('cell')?.trim();
   if (cell && /^\d{3}-\d{3}-\d+-\d+$/.test(cell)) state.cell = cell;
-  if (p.get('table') === '0') state.table = false;
+  // 属性表默认收起：table=1 记住「展开」；旧链接里的 table=0 仍按收起读
+  if (p.get('table') === '1') state.table = true;
+  else if (p.get('table') === '0') state.table = false;
   if (!state.operators) delete state.operators;
   if (!state.radios) delete state.radios;
   return state;
@@ -73,7 +75,7 @@ export const serializeWorkbenchState = (state: WorkbenchState, defaultBasemap: B
   if (state.freshness && state.freshness !== 'all') p.set('fresh', state.freshness);
   if (state.colorBy === 'radio') p.set('color', 'radio');
   if (state.basemap && state.basemap !== defaultBasemap) p.set('basemap', state.basemap);
-  if (state.table === false) p.set('table', '0');
+  if (state.table) p.set('table', '1');
   const query = p.toString().replace(/%2C/g, ',');
   return query ? `?${query}` : '';
 };

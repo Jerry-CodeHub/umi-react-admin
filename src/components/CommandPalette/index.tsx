@@ -141,6 +141,9 @@ export default function CommandPalette() {
       return undefined;
     }
     let stale = false;
+    // 换了关键字就先清掉上一次的告警/工单，避免旧结果挂在新关键字下面
+    setAlarms([]);
+    setTickets([]);
     setEntityPending(canAlarms || canTickets);
     const timer = setTimeout(() => {
       const page = { current: 1, pageSize: ENTITY_LIMIT, keyword: trimmed };

@@ -78,7 +78,10 @@ export default function Signature() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const padRef = useRef<SignaturePad | null>(null);
   const [tool, setTool] = useState<'pen' | 'eraser'>('pen');
-  const [ticketId, setTicketId] = useState<string>();
+  // 看板「待验收」列的「去签字验收」带 ?ticket=：进入页面直接选中那张；无效 ID 由下方 effect 换成第一张候选
+  const [ticketId, setTicketId] = useState<string | undefined>(
+    () => new URLSearchParams(window.location.search).get('ticket') ?? undefined,
+  );
   const [signed, setSigned] = useState<Ticket>();
   /** 本轮会话里已签过的工单：全部候选签完后展示「已完成」空态（而不是退回普通空态） */
   const [signedCount, setSignedCount] = useState(0);

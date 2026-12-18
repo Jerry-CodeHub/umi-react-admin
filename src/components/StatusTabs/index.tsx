@@ -57,7 +57,7 @@ export default function StatusTabs<T extends string>({ value, options, count, on
     <span className="inline-flex items-center gap-1.5 px-1">
       {option?.status || option?.color ? <Badge status={option.status} color={option.color} /> : null}
       {text}
-      <span className="tabular-nums opacity-60">{counts[key] ?? '–'}</span>
+      <span className="text-(--ant-color-text-secondary) tabular-nums">{counts[key] ?? '–'}</span>
     </span>
   );
 

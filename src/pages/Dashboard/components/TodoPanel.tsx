@@ -18,7 +18,8 @@ export default function TodoPanel({ todo }: { todo: Todo }) {
   const { token } = theme.useToken();
   const t = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
   const locale = intl.locale;
-  const priorityColor = { P1: token.colorErrorText, P2: token.colorWarningText, P3: token.colorPrimaryText };
+  // P3 不用 colorPrimaryText：暗色下是 #1668dc，压在卡片底上对比度只有约 3.3:1（axe 要求小字 4.5:1）
+  const priorityColor = { P1: token.colorErrorText, P2: token.colorWarningText, P3: token.colorTextSecondary };
 
   const rows: { key: string; count: number; label: string; to: string; tone?: string }[] = [
     {

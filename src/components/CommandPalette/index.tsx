@@ -420,7 +420,10 @@ export default function CommandPalette() {
                     {item.label}
                   </span>
                   {item.detail && (
-                    <span style={{ fontSize: 12, color: token.colorTextTertiary }} className="max-w-[45%] truncate">
+                    <span
+                      style={{ fontSize: 12, color: token.colorTextTertiary, maxWidth: '45%' }}
+                      className="truncate"
+                    >
                       {item.detail}
                     </span>
                   )}

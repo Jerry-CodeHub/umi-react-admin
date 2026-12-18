@@ -9,7 +9,7 @@ import { expect, navigate, signIn, test } from './fixtures';
  */
 
 const LIGHT_BG = 'rgb(255, 255, 255)';
-const DARK_BG = 'rgb(20, 20, 20)'; // antd 暗色算法的 colorBgContainer #141414
+const DARK_BG = 'rgb(24, 25, 27)'; // 第 1 期中性色：appTheme neutralTokens 的深色 colorBgContainer #18191b
 
 const toggleTheme = async (page: Page) => {
   await page.locator('button[data-tour="theme"]').click();

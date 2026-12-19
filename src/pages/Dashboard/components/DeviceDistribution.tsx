@@ -52,7 +52,7 @@ export default function DeviceDistribution({
           breadCrumb: {
             rootText: intl.formatMessage({ id: 'dashboard.distribution.root' }),
             style: { fontSize: 12, fill: chart.textSecondary },
-            active: { fill: chart.color('blue') },
+            active: { fill: chart.series('blue') },
           },
         },
       }}

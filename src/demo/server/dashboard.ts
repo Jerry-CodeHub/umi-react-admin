@@ -6,6 +6,11 @@ import { ALARM_WINDOW_DAYS, DAY, addDays, startOfDay, type Dataset } from '../ge
 const LEVELS: AlarmLevel[] = ['critical', 'major', 'minor', 'info'];
 const TYPES: AlarmType[] = ['interference', 'signal', 'link', 'offline', 'power', 'temperature'];
 
+/** 剩余时限不足这么多小时的未完成工单算「即将超时」 */
+const SLA_RISK_HOURS = 4;
+/** 待验收只算近几天完成的（与签字验收页、看板的 3 天窗口一致） */
+const SIGN_OFF_DAYS = 3;
+
 const time = (value: string) => new Date(value).getTime();
 const localDate = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -51,6 +56,49 @@ export const buildOverview = (data: Dataset, now: Date): DashboardOverview => {
       : 0;
   const recent = faultDone(0, 30);
   const previous = faultDone(30, 60);
+  // 近 8 周逐周的时限达成率与平均响应（最右一点是最近 7 天），给 KPI 卡画迷你趋势；某周没有完成的工单时沿用上一周
+  const weekly = Array.from({ length: 8 }, (_, i) => faultDone((7 - i) * 7, (8 - i) * 7));
+  const carry = (values: (number | undefined)[]) => {
+    let last = values.find((value) => value !== undefined) ?? 0;
+    return values.map((value) => (last = value ?? last));
+  };
+  const slaRate8w = carry(weekly.map((list) => (list.length ? slaRateOf(list) : undefined)));
+  const avgResponse8w = carry(weekly.map((list) => (list.length ? Math.round(avgResponseOf(list)) : undefined)));
+
+  // ---- 待我处理：未恢复的严重 / 重要告警、待验收工单、即将超时（4 小时内）或已超时的未完成故障工单 ----
+  const activeAlarms = (level: AlarmLevel) =>
+    alarms.filter((a) => a.status === 'active' && a.level === level && time(a.occurredAt) <= nowMs).length;
+  const deadlineOf = (t: Ticket) => time(t.createdAt) + t.slaHours * 3_600_000;
+  const slaAtRisk = tickets
+    .filter(
+      (t) =>
+        t.kind === 'fault' &&
+        t.status !== 'done' &&
+        time(t.createdAt) <= nowMs &&
+        deadlineOf(t) - nowMs <= SLA_RISK_HOURS * 3_600_000,
+    )
+    .sort((a, b) => deadlineOf(a) - deadlineOf(b));
+  const todo: DashboardOverview['todo'] = {
+    criticalAlarms: activeAlarms('critical'),
+    majorAlarms: activeAlarms('major'),
+    // 与签字验收页、看板「待验收」列同一口径：近 3 天完成、还没签字的
+    awaitingSignOff: tickets.filter(
+      (t) =>
+        t.status === 'done' &&
+        !t.acceptance &&
+        !!t.resolvedAt &&
+        time(t.resolvedAt) <= nowMs &&
+        time(t.resolvedAt) >= nowMs - SIGN_OFF_DAYS * DAY,
+    ).length,
+    slaAtRiskCount: slaAtRisk.length,
+    slaAtRisk: slaAtRisk.slice(0, 5).map((t) => ({
+      id: t.id,
+      title: t.title,
+      priority: t.priority,
+      assigneeName: t.assigneeName,
+      deadline: new Date(deadlineOf(t)).toISOString(),
+    })),
+  };
 
   // ---- 近 90 天趋势（按级别） ----
   const trendStart = addDays(today, -(ALARM_WINDOW_DAYS - 1)).getTime();
@@ -164,7 +212,10 @@ export const buildOverview = (data: Dataset, now: Date): DashboardOverview => {
       slaRatePrev: slaRateOf(previous),
       avgResponseMinutes: Math.round(avgResponseOf(recent)),
       avgResponseMinutesPrev: Math.round(avgResponseOf(previous)),
+      slaRate8w,
+      avgResponse8w,
     },
+    todo,
     alarmTrend,
     alarmTypes,
     regionOnline,

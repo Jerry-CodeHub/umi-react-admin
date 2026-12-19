@@ -24,13 +24,13 @@ export default function Disposition({ data, height }: { data: DashboardOverview[
     'level:major': chart.levelColor('major'),
     'level:minor': chart.levelColor('minor'),
     'level:info': chart.levelColor('info'),
-    'disposition:recovered': chart.color('green'),
-    'disposition:ticketed': chart.color('purple'),
-    'disposition:falsePositive': chart.color('grey'),
-    'disposition:pending': chart.color('volcano'),
-    'result:inSla': chart.color('green'),
-    'result:overdue': chart.color('red'),
-    'result:inProgress': chart.color('blue'),
+    'disposition:recovered': chart.series('green'),
+    'disposition:ticketed': chart.series('purple'),
+    'disposition:falsePositive': chart.series('grey'),
+    'disposition:pending': chart.series('volcano'),
+    'result:inSla': chart.series('green'),
+    'result:overdue': chart.series('red'),
+    'result:inProgress': chart.series('blue'),
   };
   const colorByName = new Map(Object.entries(nodeColor).map(([key, color]) => [name(key), color]));
   const links = data.map((link) => ({ source: name(link.source), target: name(link.target), value: link.value }));

@@ -332,7 +332,7 @@ export default function GeoHashPage() {
   const selCell = selected === undefined ? undefined : cells[selected];
 
   return (
-    <DemoPage descriptionId="page.cesium.geohash.desc" source="src/pages/Map/Cesium/GeoHash.tsx">
+    <DemoPage dense descriptionId="page.cesium.geohash.desc" source="src/pages/Map/Cesium/GeoHash.tsx">
       <MapWorkbench
         left={
           data ? (

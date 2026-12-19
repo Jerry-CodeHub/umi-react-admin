@@ -9,7 +9,7 @@ import { listUsers } from '@/services/users';
 import { humanizeDuration } from '@/utils/duration';
 import { formatDateTime } from '@/utils/format';
 import { safeSignature } from '@/utils/signature';
-import { Link, useAccess, useIntl } from '@umijs/max';
+import { history, Link, useAccess, useIntl } from '@umijs/max';
 import { App, Button, Descriptions, Drawer, Segmented, Select, Space, Steps, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { useSla } from './TicketCard';
@@ -100,6 +100,16 @@ const MoveBar = ({
             onChange={(status) => onMove(ticket, status)}
             options={options}
           />
+        )}
+        {/* 已完成未签字：直接去签字页验收这一张（带 ?ticket= 预选） */}
+        {ticket.status === 'done' && !ticket.acceptance && (
+          <Button
+            size="small"
+            type="primary"
+            onClick={() => history.push(`/components/signature?ticket=${encodeURIComponent(ticket.id)}`)}
+          >
+            {t('tickets.goSign')}
+          </Button>
         )}
         {/* 已完成的工单提供显式返工入口（F06）：旧验收归档失效，工单回到处理中 */}
         {ticket.status === 'done' && canAssign && (

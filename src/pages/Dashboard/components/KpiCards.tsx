@@ -70,6 +70,30 @@ export default function KpiCards({ kpi, loading }: { kpi?: DashboardOverview['kp
     </span>
   );
 
+  /**
+   * 迷你趋势（对标 Stripe / Vercel Overview 的 KPI 卡）：只看形状不看刻度，所以不画坐标轴、不弹提示。
+   * 颜色用降饱和的系列色；面积在暗色卡片底上要更不透明一些才看得见
+   */
+  const spark = (values: number[], color: 'blue' | 'volcano' | 'green', label?: string) => (
+    <div title={label} aria-hidden>
+      <Tiny.Area
+        data={values.map((value, index) => ({ index, value }))}
+        xField="index"
+        yField="value"
+        height={44}
+        shapeField="smooth"
+        theme={chart.g2Theme}
+        style={{
+          fill: chart.series(color),
+          fillOpacity: chart.dark ? 0.4 : 0.22,
+          stroke: chart.series(color),
+          lineWidth: 1.5,
+        }}
+        tooltip={false}
+      />
+    </div>
+  );
+
   const cards: KpiCardProps[] = [
     {
       title: t('dashboard.kpi.devices'),
@@ -101,19 +125,7 @@ export default function KpiCards({ kpi, loading }: { kpi?: DashboardOverview['kp
       to: '/ops/alarms',
       title: t('dashboard.kpi.alarmsToday'),
       value: kpi && bigNumber(formatNumber(kpi.alarmsToday, locale)),
-      chart: kpi && (
-        <Tiny.Area
-          data={kpi.alarms7d.map((count, index) => ({ index, count }))}
-          xField="index"
-          yField="count"
-          height={44}
-          shapeField="smooth"
-          theme={chart.g2Theme}
-          // 暗色卡片底上 25% 的蓝几乎看不见，提到 45%
-          style={{ fill: chart.color('blue'), fillOpacity: chart.dark ? 0.45 : 0.25, stroke: chart.color('blue') }}
-          tooltip={false}
-        />
-      ),
+      chart: kpi && spark(kpi.alarms7d, 'volcano'),
       footer: kpi && (
         <Delta
           value={alarmDiff}
@@ -135,6 +147,7 @@ export default function KpiCards({ kpi, loading }: { kpi?: DashboardOverview['kp
       title: t('dashboard.kpi.sla'),
       hint: t('dashboard.kpi.slaHint'),
       value: kpi && bigNumber(formatPercent(kpi.slaRate, locale)),
+      chart: kpi && spark(kpi.slaRate8w, 'green', t('dashboard.kpi.trend8w')),
       footer: kpi && (
         <Delta
           value={kpi.slaRate - kpi.slaRatePrev}
@@ -150,6 +163,7 @@ export default function KpiCards({ kpi, loading }: { kpi?: DashboardOverview['kp
       title: t('dashboard.kpi.response'),
       hint: t('dashboard.kpi.responseHint'),
       value: kpi && bigNumber(formatNumber(kpi.avgResponseMinutes, locale), t('dashboard.kpi.minutes')),
+      chart: kpi && spark(kpi.avgResponse8w, 'blue', t('dashboard.kpi.trend8w')),
       footer: kpi && (
         <Delta
           value={kpi.avgResponseMinutes - kpi.avgResponseMinutesPrev}

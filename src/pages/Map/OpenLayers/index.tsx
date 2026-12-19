@@ -143,7 +143,8 @@ export default function OpenLayersWorkbench() {
   const [colorBy, setColorBy] = useState<ColorBy>(initial.colorBy ?? 'operator');
   const [selected, setSelected] = useState<number>();
   const [selection, setSelection] = useState<{ indices: number[]; shape: Polygon }>();
-  const [tableOpen, setTableOpen] = useState(initial.table ?? true);
+  // 地图默认铺满：属性表收起，框选 / 圈选或按 T 再展开
+  const [tableOpen, setTableOpen] = useState(initial.table ?? false);
   const [tool, setTool] = useState<Tool>('pan');
   const [viewRows, setViewRows] = useState<number[]>([]);
   // 只记「是否已切到单个小区」，不记具体级别：缩放时不因小数级别变化重渲染整页
@@ -863,10 +864,12 @@ export default function OpenLayersWorkbench() {
   );
 
   return (
-    <DemoPage descriptionId="page.openlayers.desc" source="src/pages/Map/OpenLayers/index.tsx">
+    <DemoPage dense descriptionId="page.openlayers.desc" source="src/pages/Map/OpenLayers/index.tsx">
       <div ref={frameRef} className="h-full">
         <MapWorkbench
-          className={dark ? 'map-wb-dark' : undefined}
+          className={
+            [dark ? 'map-wb-dark' : '', legend && !pointMode ? 'map-wb-has-legend' : ''].join(' ').trim() || undefined
+          }
           left={
             ds && totals && shown ? (
               <FilterPanel
@@ -884,7 +887,6 @@ export default function OpenLayersWorkbench() {
                 basemap={basemap}
                 onBasemap={setBasemap}
                 onSearch={search}
-                legend={pointMode ? undefined : legend}
               />
             ) : (
               <div className="p-4">
@@ -975,6 +977,22 @@ export default function OpenLayersWorkbench() {
           {loadError && (
             <div className="absolute inset-0 grid place-items-center bg-[var(--ant-color-bg-container)]">
               <Result status="warning" title={t('wb.loadFailed')} subTitle={loadError} />
+            </div>
+          )}
+          {legend && !pointMode && legend.colors.length > 0 && (
+            <div className="map-wb-legend" title={t('wb.legend.hexHint')}>
+              <div className="map-wb-legend-title">{t('wb.legend.hex')}</div>
+              <div className="flex h-2.5 overflow-hidden rounded-sm">
+                {legend.colors.map((color) => (
+                  <span key={color} className="flex-1" style={{ background: color }} />
+                ))}
+              </div>
+              <div className="mt-1 flex justify-between tabular-nums text-[var(--ant-color-text-secondary)]">
+                <span>1</span>
+                {legend.breaks.map((b) => (
+                  <span key={b}>{fmt(b)}</span>
+                ))}
+              </div>
             </div>
           )}
           <DataBadge>

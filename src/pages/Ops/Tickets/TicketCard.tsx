@@ -47,7 +47,16 @@ export const useSla = (ticket: Ticket) => {
     : { text: t('tickets.sla.overdue', { duration: humanizeDuration(left, t) }), tone: 'danger' as const, deadline };
 };
 
-export default function TicketCard({ ticket, dragging }: { ticket: Ticket; dragging?: boolean }) {
+export default function TicketCard({
+  ticket,
+  dragging,
+  locked,
+}: {
+  ticket: Ticket;
+  dragging?: boolean;
+  /** 已验收、不可拖动：光标不显示「抓手」 */
+  locked?: boolean;
+}) {
   const intl = useIntl();
   const { token } = theme.useToken();
   const sla = useSla(ticket);
@@ -58,7 +67,7 @@ export default function TicketCard({ ticket, dragging }: { ticket: Ticket; dragg
       styles={{ body: { padding: 12 } }}
       style={{
         boxShadow: dragging ? token.boxShadowSecondary : undefined,
-        cursor: dragging ? 'grabbing' : 'grab',
+        cursor: dragging ? 'grabbing' : locked ? 'pointer' : 'grab',
       }}
     >
       <div className="mb-1 flex items-center justify-between gap-2">

@@ -445,6 +445,8 @@ export default {
   'df.badge':
     'Ships: NOAA AIS 2024-06-12 (public domain) · DF stations are hypothetical and bearing errors are simulated · Basemap © OpenStreetMap',
   'map.wb.toggleLeft': 'Show or hide layers and filters',
+  'map.wb.showRight': 'Show details panel',
+  'map.wb.hideRight': 'Hide details panel',
   'density.precision.3': 'About 156 km',
   'density.precision.4': 'About 39 km',
   'drive.radio.lte': '4G · {mhz} MHz',

@@ -1,10 +1,11 @@
 import DemoPage from '@/components/DemoPage';
-import { TICKET_STATUS_KEYS } from '@/constants/enums';
-import { TICKET_STATUS_COLOR } from '@/constants/semantic';
+import type { PresetColor } from '@/constants/semantic';
 import { useApi } from '@/hooks/useApi';
 import { useChartTheme } from '@/hooks/useChartTheme';
+import { useUndoToast } from '@/hooks/useUndoToast';
 import { getTicket, listTickets, moveTicket } from '@/services/ops';
-import type { Ticket, TicketPriority, TicketStatus } from '@/services/types';
+import type { Ticket, TicketStatus } from '@/services/types';
+import { QuestionCircleOutlined } from '@ant-design/icons';
 import {
   DndContext,
   DragOverlay,
@@ -18,41 +19,50 @@ import {
   type DragEndEvent,
   type KeyboardCoordinateGetter,
 } from '@dnd-kit/core';
-import { history, useIntl, useLocation } from '@umijs/max';
-import {
-  Alert,
-  App,
-  Badge,
-  Button,
-  Card,
-  DatePicker,
-  Empty,
-  Input,
-  Segmented,
-  Select,
-  Skeleton,
-  Space,
-  Typography,
-  theme,
-} from 'antd';
-import type { Dayjs } from 'dayjs';
+import { history, Link, useIntl, useLocation } from '@umijs/max';
+import { App, Badge, Button, Empty, Segmented, Skeleton, theme, Tooltip, Typography } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import TicketCard from './TicketCard';
 import TicketDrawer from './TicketDrawer';
+import TicketList from './TicketList';
 
 type KindFilter = 'all' | Ticket['kind'];
+type ViewMode = 'board' | 'list';
+/**
+ * 看板列（重构第 3 期）：原先只有 待处理 / 处理中 / 已完成 三列，「已完成」里混着已签字和没签字的，
+ * 要验收得逐张点开看。拆成四列（对标 Jira / Linear 的 In review）：已完成未签字 =「待验收」，签过字 =「已验收」。
+ * 列只是视图分组，工单状态仍是 todo / doing / done 三值，验收靠签字页落地。
+ */
+type BoardColumn = 'todo' | 'doing' | 'review' | 'accepted';
+const BOARD_COLUMNS: BoardColumn[] = ['todo', 'doing', 'review', 'accepted'];
+const COLUMN_STATUS: Record<BoardColumn, TicketStatus> = {
+  todo: 'todo',
+  doing: 'doing',
+  review: 'done',
+  accepted: 'done',
+};
+const COLUMN_COLOR: Record<BoardColumn, PresetColor> = {
+  todo: 'grey',
+  doing: 'blue',
+  review: 'gold',
+  accepted: 'green',
+};
+const columnOf = (ticket: Ticket): BoardColumn =>
+  ticket.status === 'done' ? (ticket.acceptance ? 'accepted' : 'review') : ticket.status;
+
 const PRIORITY_ORDER = { P1: 0, P2: 1, P3: 2 };
 
-/** 待处理 / 处理中：高优先级在前、等得久的在前；已完成：最近完成的在前 */
-const sortColumn = (status: TicketStatus, tickets: Ticket[]) =>
+/** 待处理 / 处理中：高优先级在前、等得久的在前；待验收 / 已验收：最近完成的在前 */
+const sortColumn = (column: BoardColumn, tickets: Ticket[]) =>
   [...tickets].sort((a, b) =>
-    status === 'done'
+    COLUMN_STATUS[column] === 'done'
       ? (b.resolvedAt ?? '').localeCompare(a.resolvedAt ?? '')
       : PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority] || a.createdAt.localeCompare(b.createdAt),
   );
 
 /**
  * 键盘拖拽：左右方向键直接跳到相邻列（默认实现每次只移动 25px，跨列要按很多次）。
+ * 只在可放置的列之间跳（「已验收」列不可放置，不在 droppableRects 里）。
  */
 const columnJumpCoordinates: KeyboardCoordinateGetter = (event, { context }) => {
   const { collisionRect, droppableRects } = context;
@@ -69,14 +79,22 @@ const columnJumpCoordinates: KeyboardCoordinateGetter = (event, { context }) => 
  *  记录最近一次 dragEnd 时刻，短窗口内忽略 click，避免拖动后放回原地的卡片弹出详情抽屉 */
 const lastDragEndAt = { current: 0 };
 
-/** 点击 / 回车打开详情；拖动（鼠标移动 6px 以上、触屏长按）才进入拖拽，二者不冲突 */
+/** 点击 / 回车打开详情；拖动（鼠标移动 6px 以上、触屏长按）才进入拖拽，二者不冲突。
+ *  已验收的卡片不能拖：拖出去会让签字失效（服务端归档验收），重开要走详情里有确认的「返工」 */
 const DraggableTicket = ({ ticket, onOpen }: { ticket: Ticket; onOpen: (ticket: Ticket) => void }) => {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: ticket.id, data: { ticket } });
+  const intl = useIntl();
+  const locked = Boolean(ticket.acceptance);
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: ticket.id,
+    data: { ticket },
+    disabled: locked,
+  });
   return (
     <div
       ref={setNodeRef}
       {...listeners}
       {...attributes}
+      title={locked ? intl.formatMessage({ id: 'tickets.acceptedLocked' }) : undefined}
       onClick={() => {
         if (Date.now() - lastDragEndAt.current < 150) return;
         onOpen(ticket);
@@ -88,47 +106,56 @@ const DraggableTicket = ({ ticket, onOpen }: { ticket: Ticket; onOpen: (ticket: 
       // 触屏上保留页面滚动手势；拖拽靠长按激活（TouchSensor 的 delay）
       style={{ opacity: isDragging ? 0.35 : 1, touchAction: 'manipulation' }}
     >
-      <TicketCard ticket={ticket} />
+      <TicketCard ticket={ticket} locked={locked} />
     </div>
   );
 };
 
 const Column = ({
-  status,
+  column,
   tickets,
   onOpen,
 }: {
-  status: TicketStatus;
+  column: BoardColumn;
   tickets: Ticket[];
   onOpen: (ticket: Ticket) => void;
 }) => {
   const intl = useIntl();
   const chart = useChartTheme();
   const { token } = theme.useToken();
-  const { setNodeRef, isOver } = useDroppable({ id: status });
+  const { setNodeRef, isOver } = useDroppable({ id: column, disabled: column === 'accepted' });
   return (
     <div
       ref={setNodeRef}
-      className="flex min-h-[420px] flex-col rounded-lg p-3 transition-colors"
+      className="flex min-h-[420px] min-w-0 flex-col rounded-lg p-3 transition-colors"
       style={{
         background: isOver ? token.controlItemBgActive : token.colorFillQuaternary,
         outline: isOver ? `2px dashed ${token.colorPrimaryBorder}` : undefined,
       }}
     >
-      <div className="mb-3 flex items-center justify-between px-1">
-        <span className="flex items-center gap-2 font-medium">
-          <Badge color={chart.color(TICKET_STATUS_COLOR[status])} />
-          {intl.formatMessage({ id: `ticketStatus.${status}` })}
-          <Typography.Text type="secondary">{tickets.length}</Typography.Text>
+      <div className="mb-3 flex min-h-6 items-center justify-between gap-2 px-1">
+        <span className="flex items-center gap-2 font-medium whitespace-nowrap">
+          <Badge color={chart.color(COLUMN_COLOR[column])} />
+          {column === 'todo' || column === 'doing'
+            ? intl.formatMessage({ id: `ticketStatus.${column}` })
+            : intl.formatMessage({ id: `tickets.column.${column}` })}
+          <Typography.Text type="secondary" className="tabular-nums">
+            {tickets.length}
+          </Typography.Text>
         </span>
-        {status === 'done' && (
-          <Typography.Text type="secondary" className="text-xs">
+        {column === 'review' && tickets.length > 0 && (
+          <Link to={`/components/signature?ticket=${encodeURIComponent(tickets[0].id)}`} className="text-xs">
+            {intl.formatMessage({ id: 'tickets.goSign' })}
+          </Link>
+        )}
+        {column === 'accepted' && (
+          <Typography.Text type="secondary" className="truncate text-xs">
             {intl.formatMessage({ id: 'tickets.doneHint' })}
           </Typography.Text>
         )}
       </div>
-      {/* 桌面三列并排时列内滚动、列高封顶在一屏内：「已完成」三天窗口常有 30+ 张卡，曾把整页拉到 4000px+，
-          另两列跟着拉伸成大片空底色。手机单列堆叠时保持自然流（不制造嵌套滚动） */}
+      {/* 桌面多列并排时列内滚动、列高封顶在一屏内：「已完成」三天窗口常有 30+ 张卡，曾把整页拉到 4000px+，
+          其余列跟着拉伸成大片空底色。手机单列堆叠时保持自然流（不制造嵌套滚动） */}
       <div
         className="thin-scrollbar -mr-1 flex flex-col gap-2 pr-1 md:max-h-[calc(100vh-200px)] md:overflow-y-auto"
         style={{ scrollbarWidth: 'thin' }}
@@ -143,106 +170,6 @@ const Column = ({
   );
 };
 
-/** 工单查询（F03）：按编号/关键字与状态、优先级、时间跨全量历史检索（不受看板三天窗口限制） */
-const TicketSearch = ({ onOpen }: { onOpen: (ticket: Ticket) => void }) => {
-  const intl = useIntl();
-  const t = (id: string, values?: Record<string, string | number>) => intl.formatMessage({ id }, values);
-  const { message } = App.useApp();
-  const [keyword, setKeyword] = useState('');
-  const [status, setStatus] = useState<TicketStatus | undefined>();
-  const [priority, setPriority] = useState<TicketPriority | undefined>();
-  const [range, setRange] = useState<[Dayjs, Dayjs] | undefined>();
-  const [results, setResults] = useState<Ticket[]>();
-  const [searching, setSearching] = useState(false);
-
-  const search = async () => {
-    const trimmed = keyword.trim();
-    if (!trimmed && !status && !priority && !range) {
-      message.info(t('tickets.search.hint'));
-      return;
-    }
-    setSearching(true);
-    try {
-      // 纯编号输入（如 WO-20261007-019 或 20261007-019）补全前缀后精确匹配
-      const normalized = /^(wo-)?(\d{8}-.+)$/i.test(trimmed) ? `WO-${trimmed.replace(/^wo-/i, '')}` : trimmed;
-      const page = await listTickets({
-        keyword: normalized || undefined,
-        status,
-        priority,
-        from: range?.[0]?.toISOString(),
-        to: range?.[1]?.toISOString(),
-        pageSize: 20,
-      });
-      setResults(page.list);
-      if (!page.list.length) message.info(t('tickets.search.empty'));
-    } finally {
-      setSearching(false);
-    }
-  };
-
-  return (
-    <Card size="small" className="mb-4" title={t('tickets.search.title')} data-tour="ticket-search">
-      <Space wrap size={[12, 8]}>
-        <Input.Search
-          className="w-full sm:w-72"
-          allowClear
-          value={keyword}
-          onChange={(event) => setKeyword(event.target.value)}
-          placeholder={t('tickets.search.placeholder')}
-          onSearch={() => void search().catch(() => undefined)}
-          loading={searching}
-          enterButton
-        />
-        <Select<TicketStatus>
-          allowClear
-          className="w-32"
-          /* 无可见 <label>，placeholder 不算可访问名（axe label，critical）：显式给 aria-label */
-          aria-label={t('tickets.search.status')}
-          placeholder={t('tickets.search.status')}
-          value={status}
-          onChange={setStatus}
-          options={TICKET_STATUS_KEYS.map((key) => ({ value: key, label: t(`ticketStatus.${key}`) }))}
-        />
-        <Select<TicketPriority>
-          allowClear
-          className="w-28"
-          aria-label={t('tickets.search.priority')}
-          placeholder={t('tickets.search.priority')}
-          value={priority}
-          onChange={setPriority}
-          options={(['P1', 'P2', 'P3'] as const).map((key) => ({ value: key, label: key }))}
-        />
-        <DatePicker.RangePicker
-          showTime={{ format: 'HH:mm' }}
-          value={range}
-          onChange={(value) => setRange(value?.[0] && value?.[1] ? [value[0], value[1]] : undefined)}
-          placeholder={[t('tickets.search.from'), t('tickets.search.to')]}
-        />
-        {/* antd 会丢弃 onClick 返回的 promise：失败必须就地 catch，否则成为 unhandled rejection */}
-        <Button onClick={() => void search().catch(() => undefined)} loading={searching}>
-          {t('tickets.search.button')}
-        </Button>
-      </Space>
-      {results && (
-        <div className="mt-3 flex flex-col gap-1">
-          {results.length ? (
-            results.map((ticket) => (
-              <Button key={ticket.id} type="link" size="small" className="!px-0" onClick={() => onOpen(ticket)}>
-                {`${ticket.id} · ${ticket.title} · ${t(`ticketStatus.${ticket.status}`)}`}
-              </Button>
-            ))
-          ) : (
-            <Typography.Text type="secondary">{t('tickets.search.empty')}</Typography.Text>
-          )}
-        </div>
-      )}
-    </Card>
-  );
-};
-
-/** 看板操作说明「已关闭」的记忆键 */
-const HINT_DISMISSED_KEY = 'umi-react-admin:tickets-hint-dismissed';
-
 export default function Tickets() {
   const intl = useIntl();
   // useCallback 包一层：下面的深链 effect 依赖它，行内函数每次渲染都是新引用会让 effect 反复执行
@@ -251,27 +178,15 @@ export default function Tickets() {
     [intl],
   );
   const { message } = App.useApp();
+  const showUndo = useUndoToast();
   const location = useLocation();
   const { data, loading } = useApi(() => listTickets({ board: true }));
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [kind, setKind] = useState<KindFilter>('all');
-  const [showHint, setShowHint] = useState(() => {
-    try {
-      return !localStorage.getItem(HINT_DISMISSED_KEY);
-    } catch {
-      return true;
-    }
-  });
-  const dismissHint = () => {
-    setShowHint(false);
-    try {
-      localStorage.setItem(HINT_DISMISSED_KEY, '1');
-    } catch {
-      // 存储不可用时只在本次关闭
-    }
-  };
   const [dragging, setDragging] = useState<Ticket>();
   const [viewingId, setViewingId] = useState<string>();
+  /** 看板 / 抽屉里改过工单后递增：列表视图据此重新拉取 */
+  const [version, setVersion] = useState(0);
   // 鼠标移动 6px 才算拖动（单击留给「查看详情」）；触屏长按 250ms 才拖动，否则是正常滚动页面
   // （此前用 PointerSensor：触屏上浏览器先接管滚动手势，卡片根本拖不动）；
   // 键盘只用空格拿起 / 放下，回车留给「查看详情」
@@ -284,7 +199,9 @@ export default function Tickets() {
     }),
   );
 
-  const focusId = useMemo(() => new URLSearchParams(location.search).get('focus') ?? undefined, [location.search]);
+  const params = useMemo(() => new URLSearchParams(location.search), [location.search]);
+  const focusId = params.get('focus') ?? undefined;
+  const view: ViewMode = params.get('view') === 'list' ? 'list' : 'board';
 
   useEffect(() => {
     // 看板数据刷新时保留看板窗口之外的工单（深链加载的历史工单），避免列表回写把它挤掉
@@ -324,21 +241,30 @@ export default function Tickets() {
   const columns = useMemo(() => {
     const visible = tickets.filter((ticket) => kind === 'all' || ticket.kind === kind);
     return Object.fromEntries(
-      TICKET_STATUS_KEYS.map((status) => [
-        status,
+      BOARD_COLUMNS.map((column) => [
+        column,
         sortColumn(
-          status,
-          visible.filter((ticket) => ticket.status === status),
+          column,
+          visible.filter((ticket) => columnOf(ticket) === column),
         ),
       ]),
-    ) as Record<TicketStatus, Ticket[]>;
+    ) as Record<BoardColumn, Ticket[]>;
   }, [tickets, kind]);
+
+  const upsert = (updated: Ticket) => {
+    setTickets((list) =>
+      list.some((item) => item.id === updated.id)
+        ? list.map((item) => (item.id === updated.id ? updated : item))
+        : [updated, ...list],
+    );
+    setVersion((value) => value + 1);
+  };
 
   /** 乐观更新：先移动卡片，接口失败再退回（错误提示由请求层统一弹出）。拖拽与详情抽屉共用 */
   // 同一张卡连续两次移动（拖拽 + 抽屉、快速连拖）时，早发起的请求可能晚返回或失败回滚：
   // 每次移动递增序号，过期响应与过期回滚都丢弃，避免旧状态覆盖新状态
   const moveSeqRef = useRef(new Map<string, number>());
-  const move = async (ticket: Ticket, status: TicketStatus) => {
+  const move = async (ticket: Ticket, status: TicketStatus, { undoable = true } = {}) => {
     if (status === ticket.status) return;
     // 只记录被移动那张卡的原状态：整表快照回滚会一并吞掉调用期间落地的其他变更
     // （看板刷新合并、第二张卡的移动、经办人变更）
@@ -349,32 +275,47 @@ export default function Tickets() {
     try {
       const updated = await moveTicket(ticket.id, status);
       if (moveSeqRef.current.get(ticket.id) !== seq) return;
-      setTickets((list) => list.map((item) => (item.id === ticket.id ? updated : item)));
-      message.success(t('tickets.moved', { id: ticket.id, status: t(`ticketStatus.${status}`) }));
+      upsert(updated);
+      const text = t('tickets.moved', { id: ticket.id, status: t(`ticketStatus.${status}`) });
+      // 撤销（对标 Linear / Trello）：拖错列是看板最常见的误操作，提示里直接给「撤销」并支持 Ctrl/⌘+Z。
+      // 离开「已完成」会让验收签字失效（服务端归档），撤回去也恢复不了签字，这种移动不提供撤销
+      if (undoable && !ticket.acceptance) {
+        showUndo(text, () => move(updated, previousStatus, { undoable: false }));
+      } else {
+        message.success(text);
+      }
     } catch {
       if (moveSeqRef.current.get(ticket.id) !== seq) return;
       setTickets((list) => list.map((item) => (item.id === ticket.id ? { ...item, status: previousStatus } : item)));
     }
   };
 
+  /** 地址栏只保留 view 与 focus 两个参数：都可复制、刷新后还原 */
+  const navigateTo = (next: { view?: ViewMode; focus?: string }) => {
+    const search = new URLSearchParams();
+    if (next.view === 'list') search.set('view', 'list');
+    if (next.focus) search.set('focus', next.focus);
+    const query = search.toString();
+    history.replace(`/ops/tickets${query ? `?${query}` : ''}`);
+  };
+
   /** 打开详情；带 focus 参数时同步地址栏（可复制/刷新的深链接），关闭时移除 */
   const open = (ticket: Ticket) => {
+    setTickets((list) => (list.some((item) => item.id === ticket.id) ? list : [ticket, ...list]));
     setViewingId(ticket.id);
-    if (focusId !== ticket.id) {
-      history.replace(`/ops/tickets?focus=${encodeURIComponent(ticket.id)}`);
-    }
+    if (focusId !== ticket.id) navigateTo({ view, focus: ticket.id });
   };
   const close = () => {
     setViewingId(undefined);
-    if (focusId) history.replace('/ops/tickets');
+    if (focusId) navigateTo({ view });
   };
 
   const handleDragEnd = ({ active, over }: DragEndEvent) => {
     setDragging(undefined);
     lastDragEndAt.current = Date.now();
     const ticket = tickets.find((item) => item.id === active.id);
-    const status = over?.id as TicketStatus | undefined;
-    if (ticket && status) void move(ticket, status);
+    const column = over?.id as BoardColumn | undefined;
+    if (ticket && column) void move(ticket, COLUMN_STATUS[column]);
   };
 
   return (
@@ -382,48 +323,47 @@ export default function Tickets() {
       descriptionId="page.tickets.desc"
       source="src/pages/Ops/Tickets/index.tsx"
       extra={
-        <Segmented<KindFilter>
-          value={kind}
-          onChange={setKind}
-          options={(['all', 'fault', 'maintenance'] as const).map((value) => ({
-            value,
-            label: t(`tickets.filter.${value}`),
-          }))}
-        />
+        <>
+          <Segmented<ViewMode>
+            value={view}
+            onChange={(next) => navigateTo({ view: next })}
+            options={(['board', 'list'] as const).map((value) => ({ value, label: t(`tickets.view.${value}`) }))}
+          />
+          <Segmented<KindFilter>
+            value={kind}
+            onChange={setKind}
+            options={(['all', 'fault', 'maintenance'] as const).map((value) => ({
+              value,
+              label: t(`tickets.filter.${value}`),
+            }))}
+          />
+          {/* 操作说明从常驻横幅收进问号气泡：首屏高度留给看板 */}
+          <Tooltip title={t('tickets.dragHint')} placement="bottomRight">
+            <Button type="text" icon={<QuestionCircleOutlined />} aria-label={t('tickets.help')} />
+          </Tooltip>
+        </>
       }
     >
-      {/* 操作说明看过一次就够：可关闭并记住（走查 L5），描述行仍保留一句话概括 */}
-      {showHint && (
-        <Alert
-          type="info"
-          showIcon
-          className="mb-4"
-          title={t('tickets.dragHint')}
-          closable={{ 'aria-label': t('common.close'), onClose: dismissHint }}
-        />
+      {view === 'list' ? (
+        <TicketList kind={kind === 'all' ? undefined : kind} onOpen={open} version={version} />
+      ) : (
+        <Skeleton active loading={loading && !data} paragraph={{ rows: 10 }}>
+          <DndContext
+            sensors={sensors}
+            onDragStart={({ active }) => setDragging(tickets.find((item) => item.id === active.id))}
+            onDragCancel={() => setDragging(undefined)}
+            onDragEnd={handleDragEnd}
+          >
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+              {BOARD_COLUMNS.map((column) => (
+                <Column key={column} column={column} tickets={columns[column]} onOpen={open} />
+              ))}
+            </div>
+            <DragOverlay>{dragging && <TicketCard ticket={dragging} dragging />}</DragOverlay>
+          </DndContext>
+        </Skeleton>
       )}
-      <TicketSearch onOpen={open} />
-      <Skeleton active loading={loading && !data} paragraph={{ rows: 10 }}>
-        <DndContext
-          sensors={sensors}
-          onDragStart={({ active }) => setDragging(tickets.find((item) => item.id === active.id))}
-          onDragCancel={() => setDragging(undefined)}
-          onDragEnd={handleDragEnd}
-        >
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            {TICKET_STATUS_KEYS.map((status) => (
-              <Column key={status} status={status} tickets={columns[status]} onOpen={open} />
-            ))}
-          </div>
-          <DragOverlay>{dragging && <TicketCard ticket={dragging} dragging />}</DragOverlay>
-        </DndContext>
-      </Skeleton>
-      <TicketDrawer
-        ticket={viewing}
-        onMove={move}
-        onClose={close}
-        onChanged={(updated) => setTickets((list) => list.map((item) => (item.id === updated.id ? updated : item)))}
-      />
+      <TicketDrawer ticket={viewing} onMove={move} onClose={close} onChanged={upsert} />
     </DemoPage>
   );
 }

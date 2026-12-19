@@ -264,7 +264,7 @@ export default function Heatmap() {
   }, [viewer, layer, moveTipTo]);
 
   return (
-    <DemoPage descriptionId="page.cesium.heatmap.desc" source="src/pages/Map/Cesium/Heatmap.tsx">
+    <DemoPage dense descriptionId="page.cesium.heatmap.desc" source="src/pages/Map/Cesium/Heatmap.tsx">
       <MapWorkbench
         left={
           <CoverageLeftPanel

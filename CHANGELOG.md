@@ -6,6 +6,14 @@ Maintained in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) forma
 
 ## [Unreleased]
 
+### Redesign phase 3: ops scenes (2026-12-18)
+
+- **Dashboard**: KPI cards, the alarm trend and a new "Needs me" panel sit in a dark console zone (`ConsoleZone`, the app's own dark theme nested inside the light page). The panel counts open critical and major alarms, tickets awaiting sign-off and tickets due within 4 hours, lists the five tickets closest to their deadline, and each number links to the filtered list. SLA rate and average response time get 8-week sparklines; charts use a lower-saturation series palette with the same colour names
+- **Tickets**: the board has four columns, with done split into "awaiting sign-off" and "signed off" (signed cards can't be dragged, and the sign-off link opens the signature page with that ticket picked). The header block shrinks from about 253 px to 86 px above the board (1440 × 900): the drag hint moves into a tooltip and the history search becomes a list view behind a board / list toggle (`?view=list`). Moving a card shows an Undo button (Ctrl / ⌘ + Z)
+- **Maps**: the layers and filters card floats over the map's top-left and the details panel collapses from the map edge, so the map fills the content area. On OpenLayers the attribute table starts closed (box or polygon select, or T, opens it; `table=1` keeps it open) and the hex legend floats bottom-left: the visible map goes from about 1032 × 451 to 1350 × 740 CSS px, about 2.2 times the area. On Amap the operator cards move right of the floating card instead of sitting under it
+- **Spectrum**: the coverage chart sits in the dark zone; bars are filled on a sequential viridis ramp by devices in service, with a legend; band labels go into up to three lanes with leader lines instead of overlapping; drag across the chart to zoom into a frequency range, double-click or "Reset zoom" to go back
+- **Fix**: the P3 badge in the dashboard list used the primary text colour, which has about 3.3:1 contrast on the dark zone; it now uses the secondary text colour
+
 ### Redesign phase 2: list pages (2026-12-18)
 
 - **Status counts above the table**: Users, Audit log, Devices and Alarms show a row such as "All 243 · Online 221 · Offline 12 · Fault 10"; one click filters the table (it used to take opening the search form, picking a status and pressing Search). The row and the form's status field are the same filter, so the URL stays in sync (`StatusTabs`, `useUrlFilters.apply`)

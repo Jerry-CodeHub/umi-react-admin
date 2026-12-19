@@ -1,11 +1,12 @@
 /*
- * 地图工作台布局。高度占满内容区：地图类产品（Google 地图、Felt、Esri）都是整屏地图，
- * 不是卡片里的一块。左栏 272px、右栏 336px，底部表格占主区 38%。
+ * 地图工作台布局。高度占满内容区：地图类产品（Google 地图、Felt、Grafana Geomap）都是整屏地图，
+ * 不是卡片里的一块。图层卡片 272px 浮在地图左上，右栏 336px 可收起，底部表格占主区 38%。
+ * --map-wb-top：工作台上沿到视口顶的距离（顶栏 + 分组页签 + 页头 + 下留白），三维页多一排场景条，由 Layout 加大。
  */
 .map-wb {
   position: relative;
   display: flex;
-  height: calc(100vh - 172px);
+  height: calc(100vh - var(--map-wb-top, 160px));
   min-height: 560px;
   overflow: hidden;
   background: var(--ant-color-bg-container);
@@ -27,9 +28,65 @@
   background: var(--ant-color-bg-container);
 }
 
+/* 图层与筛选：浮在地图左上的卡片。下边留出比例尺、署名和浮动图例的位置（--map-wb-left-gap） */
 .map-wb-left {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 3;
   width: 272px;
-  border-right: 1px solid var(--ant-color-split);
+  max-height: calc(100% - 24px - var(--map-wb-left-gap, 44px));
+  overscroll-behavior: contain;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+  box-shadow: var(--ant-box-shadow-secondary, 0 6px 16px rgb(0 0 0 / 8%));
+}
+
+.map-wb-left-closed .map-wb-left {
+  display: none;
+}
+
+.map-wb-left-toggle,
+.map-wb-right-toggle {
+  position: absolute;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ant-color-text);
+  cursor: pointer;
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border);
+}
+
+.map-wb-left-toggle {
+  top: 12px;
+  left: 12px;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+}
+
+.map-wb-left-open .map-wb-left-toggle {
+  left: 292px;
+}
+
+/* 右栏收起把手：贴在地图右缘竖直居中（右上角留给三维页的工具条和导航） */
+.map-wb-right-toggle {
+  top: 50%;
+  right: 0;
+  width: 16px;
+  height: 48px;
+  font-size: 10px;
+  border-right: 0;
+  border-radius: 6px 0 0 6px;
+  transform: translateY(-50%);
+}
+
+.map-wb-left-toggle:focus-visible,
+.map-wb-right-toggle:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 1px;
 }
 
 .map-wb-right {
@@ -151,11 +208,11 @@
   word-break: break-all;
 }
 
-/* 地图上的悬浮工具条（左上）与悬停提示 */
+/* 地图上的悬浮工具条（左上，排在图层卡片和开关按钮右边）与悬停提示 */
 .map-wb-toolbar {
   position: absolute;
   top: 12px;
-  left: 12px;
+  left: 52px;
   z-index: 2;
   display: flex;
   gap: 6px;
@@ -246,50 +303,53 @@
   flex-wrap: wrap;
 }
 
-.map-wb-left-toggle {
-  display: none;
+.map-wb-left-open .map-wb-toolbar {
+  left: 332px;
 }
 
-/* 窄屏：左栏收成抽屉盖在地图上，左上角按钮开关，筛选和图层仍然够得着 */
+/* 窄屏：图层卡片打开时盖住工具条（卡片在上层），工具条不再右移以免挤出地图 */
 @media (width <= 960px) {
+  .map-wb-left-open .map-wb-toolbar {
+    left: 52px;
+  }
+
   .map-wb-left {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 3;
-    display: none;
-    box-shadow: var(--ant-box-shadow-secondary);
-  }
-
-  .map-wb-left-open .map-wb-left {
-    display: flex;
-  }
-
-  .map-wb-left-toggle {
-    position: absolute;
-    top: 12px;
-    left: 12px;
-    z-index: 4;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    color: var(--ant-color-text);
-    cursor: pointer;
-    background: var(--ant-color-bg-container);
-    border: 1px solid var(--ant-color-border);
-    border-radius: 6px;
+    width: min(272px, calc(100% - 64px));
   }
 
   .map-wb-left-open .map-wb-left-toggle {
-    left: 284px;
+    left: min(292px, calc(100% - 44px));
   }
 
   .map-wb-right {
     width: 280px;
   }
+}
+
+/* 地图左下的浮动图例（比例尺上方） */
+.map-wb-legend {
+  position: absolute;
+  bottom: 36px;
+  left: 12px;
+  z-index: 2;
+  width: 220px;
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--ant-color-text);
+  background: color-mix(in srgb, var(--ant-color-bg-elevated) 92%, transparent);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 6px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+
+.map-wb-legend-title {
+  margin-bottom: 4px;
+  font-weight: 600;
+  color: var(--ant-color-text-secondary);
+}
+
+.map-wb-has-legend {
+  --map-wb-left-gap: 132px;
 }
 
 /* 三维地图：Cesium 自带的小部件（主页、二三维切换、全屏）挪到右上、去掉底部版权条以外的杂项 */

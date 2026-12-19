@@ -1,4 +1,4 @@
-import { ALARM_TYPE_COLOR, ALARM_TYPE_SHADE, DEVICE_STATUS_CSS } from '@/constants/semantic';
+import { ALARM_TYPE_COLOR } from '@/constants/semantic';
 import { useChartTheme } from '@/hooks/useChartTheme';
 import type { DashboardOverview } from '@/services/types';
 import { formatNumber } from '@/utils/format';
@@ -13,13 +13,8 @@ export default function AlarmTypes({ data, height }: { data: DashboardOverview['
     .sort((a, b) => b.count - a.count)
     .map((row) => ({ ...row, typeLabel: intl.formatMessage({ id: `alarmType.${row.type}` }) }));
   const total = rows.reduce((sum, row) => sum + row.count, 0);
-  // 灰色取实色（与地图上的离线点位同值）：图表的 grey 是 25% 透明的禁用文字色，做扇区太淡
-  const typeColor = (type: keyof typeof ALARM_TYPE_COLOR) => {
-    const name = ALARM_TYPE_COLOR[type];
-    if (name === 'grey') return DEVICE_STATUS_CSS.offline;
-    const shade = ALARM_TYPE_SHADE[type]?.[chart.dark ? 'dark' : 'light'];
-    return shade ? (chart.token[`${name}${shade}` as keyof typeof chart.token] as string) : chart.color(name);
-  };
+  // 降饱和的系列色：灰是实色（不是 25% 透明的禁用文字色），「温度过高」的 geekblue 本身就浅一档
+  const typeColor = (type: keyof typeof ALARM_TYPE_COLOR) => chart.series(ALARM_TYPE_COLOR[type]);
 
   return (
     <Pie

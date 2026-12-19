@@ -9,7 +9,7 @@ import {
 } from '@ant-design/icons';
 import { Outlet, history, useIntl, useLocation } from '@umijs/max';
 import { Segmented, theme } from 'antd';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import { preconnectSceneHosts, prefetchScene, prefetchSceneData, prefetchScenesWhenIdle } from './scenePrefetch';
 
 /** 场景图标：语义取义，避开顶栏已占用的 Compass（地图组）与 Global（Cesium 组） */
@@ -70,7 +70,8 @@ export default function CesiumLayout() {
   }, [value]);
 
   return (
-    <div>
+    // 场景条多占 40px：工作台上沿下移同样距离，舞台底边仍落在首屏内
+    <div style={{ '--map-wb-top': '200px' } as CSSProperties}>
       <div
         style={{
           position: 'sticky',
@@ -101,7 +102,7 @@ export default function CesiumLayout() {
       </div>
       {/* 不再额外包一层内边距：各场景页自己的 DemoPage（PageContainer）已提供与其它页一致的留白。
           曾包 40/16px，叠加后内容比场景条与其它页面多缩进 40px（手机上舞台只剩一半宽），
-          舞台底边也多出 16px 落到首屏之外（cesium.css 的 100vh - 216px 按无此层计算） */}
+          舞台底边也多出 16px 落到首屏之外 */}
       <Outlet />
     </div>
   );

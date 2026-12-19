@@ -22,6 +22,8 @@ export interface HomePose {
 }
 
 const homes = new WeakMap<Cesium.Viewer, HomePose>();
+/** 每个 Viewer 的镜头高度上限（区域场景按初始高度封顶） */
+const maxHeights = new WeakMap<Cesium.Viewer, number>();
 
 /** 每个 Viewer 的「正在操作镜头」状态：按住鼠标拖、滚轮刚滚过 */
 const navigating = new WeakMap<Cesium.Viewer, { pressed: boolean; wheelUntil: number }>();
@@ -94,7 +96,8 @@ export const zoomToward = (viewer: Cesium.Viewer, factor: number, windowPos?: Ce
   const distance = Cesium.Cartesian3.magnitude(toAnchor);
   if (!(distance > 0)) return;
   // 用高度换算上下限：推近后离地不低于 MIN_ZOOM_M，拉远后不高于 MAX_ZOOM_M
-  const ratio = Math.min(Math.max(factor, MIN_ZOOM_M / Math.max(height, 1)), MAX_ZOOM_M / Math.max(height, 1));
+  const maxHeight = maxHeights.get(viewer) ?? MAX_ZOOM_M;
+  const ratio = Math.min(Math.max(factor, MIN_ZOOM_M / Math.max(height, 1)), maxHeight / Math.max(height, 1));
   const move = distance * (1 - ratio);
   const destination = Cesium.Cartesian3.add(
     position,
@@ -232,12 +235,15 @@ export const handleNavKey = (viewer: Cesium.Viewer, event: KeyboardEvent | React
  * - 双击推近（Shift 拉远），替换 Cesium 默认的「双击跟踪实体」；
  * - 工具栏里的主页按钮改为飞回本页初始视角。
  */
-export const installNavigation = (viewer: Cesium.Viewer) => {
+export const installNavigation = (viewer: Cesium.Viewer, { maxHeight = MAX_ZOOM_M }: { maxHeight?: number } = {}) => {
   // 单测里的 Viewer 替身只有部分对象：缺什么就跳过什么
   const controller = viewer.scene?.screenSpaceCameraController as Cesium.ScreenSpaceCameraController | undefined;
+  maxHeights.set(viewer, maxHeight);
   if (controller) {
     controller.minimumZoomDistance = MIN_ZOOM_M;
-    controller.maximumZoomDistance = MAX_ZOOM_M;
+    // 区域场景（洛杉矶盆地、港区）按本页初始高度封顶：再往外拉只会把斜着的镜头拉到地平线以上，
+    // 画面里只剩星空，鼠标拖不住任何地面，看起来像地图坏了
+    controller.maximumZoomDistance = maxHeight;
     // 惯性略收：默认 0.8/0.9 松手后滑得太久，在小区域业务图上容易「飘」过目标
     controller.inertiaSpin = 0.85;
     controller.inertiaTranslate = 0.85;
@@ -310,6 +316,21 @@ export const installNavigation = (viewer: Cesium.Viewer) => {
   window.addEventListener('pointercancel', onUp, true);
   canvas?.addEventListener?.('wheel', onWheel, { capture: true, passive: true });
 
+  // 兜底：一次操作结束后屏幕中心对着太空（倾斜视角拉远、或拖过了地平线），把镜头扶正成俯视同一处，
+  // 而不是把用户留在一片星空里（Google Earth 拉远时也会自动减小倾角）
+  const onMoveEnd = () => {
+    if (viewer.isDestroyed() || isNavigating(viewer)) return;
+    if (groundAt(viewer, screenCenter(viewer))) return;
+    const carto = viewer.camera.positionCartographic;
+    viewer.camera.flyTo({
+      destination: Cesium.Cartesian3.fromRadians(carto.longitude, carto.latitude, Math.min(carto.height, maxHeight)),
+      orientation: { heading: viewer.camera.heading, pitch: -Cesium.Math.PI_OVER_TWO, roll: 0 },
+      duration: flightSec(0.6),
+      easingFunction: Cesium.EasingFunction.QUADRATIC_IN_OUT,
+    });
+  };
+  const removeMoveEnd = viewer.camera?.moveEnd?.addEventListener?.(onMoveEnd);
+
   const homeCommand = viewer.homeButton?.viewModel?.command as
     { beforeExecute?: Cesium.Event; afterExecute?: Cesium.Event } | undefined;
   const removeHome = homeCommand?.beforeExecute?.addEventListener((info: { cancel: boolean }) => {
@@ -319,6 +340,7 @@ export const installNavigation = (viewer: Cesium.Viewer) => {
 
   return () => {
     removeHome?.();
+    removeMoveEnd?.();
     window.clearTimeout(restoreTimer);
     canvas?.removeEventListener?.('pointerdown', onDown, true);
     window.removeEventListener('pointerup', onUp, true);

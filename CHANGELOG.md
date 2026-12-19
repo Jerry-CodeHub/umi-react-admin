@@ -318,7 +318,7 @@ Feature and demo fixes per the 2026-10-11 UI audit report (F01–F09 / D / E / R
 
 ## 历史版本
 
-见 [git log](https://github.com/Jerry-CodeHub/umi-react-admin/commits/master)。
+见 [git log](https://github.com/shuaistack/umi-react-admin/commits/master)。
 
 ### 依赖与安全加固（2026-10-07，PR #35/#36/#21）
 

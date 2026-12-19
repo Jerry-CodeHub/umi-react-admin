@@ -12,13 +12,13 @@
     "backend-management",
     "template"
   ],
-  "homepage": "https://jerry-codehub.github.io/umi-react-admin",
+  "homepage": "https://shuaistack.github.io/umi-react-admin",
   "bugs": {
-    "url": "https://github.com/Jerry-CodeHub/umi-react-admin/issues"
+    "url": "https://github.com/shuaistack/umi-react-admin/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Jerry-CodeHub/umi-react-admin.git"
+    "url": "git+https://github.com/shuaistack/umi-react-admin.git"
   },
   "license": "MIT",
   "author": "Jerry - li <lishuai4415@gmail.com>",

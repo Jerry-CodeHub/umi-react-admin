@@ -6,8 +6,8 @@ body:
     attributes:
       value: |
         Thanks for reporting! Please first confirm the issue reproduces both on the
-        [live demo](https://jerry-codehub.github.io/umi-react-admin/) and your local build,
-        and search the [existing issues](https://github.com/Jerry-CodeHub/umi-react-admin/issues) to avoid duplicates.
+        [live demo](https://shuaistack.github.io/umi-react-admin/) and your local build,
+        and search the [existing issues](https://github.com/shuaistack/umi-react-admin/issues) to avoid duplicates.
         中文也可直接填写。
   - type: textarea
     id: what-happened

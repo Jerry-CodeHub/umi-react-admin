@@ -8,11 +8,11 @@
 
 <!-- ALL-CONTRIBUTORS-BADGE:END -->
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE) [![Deploy](https://github.com/Jerry-CodeHub/umi-react-admin/actions/workflows/deploy.yml/badge.svg?branch=master)](https://github.com/Jerry-CodeHub/umi-react-admin/actions/workflows/deploy.yml) [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](./CONTRIBUTING.zh-CN.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE) [![Deploy](https://github.com/shuaistack/umi-react-admin/actions/workflows/deploy.yml/badge.svg?branch=master)](https://github.com/shuaistack/umi-react-admin/actions/workflows/deploy.yml) [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](./CONTRIBUTING.zh-CN.md)
 
 `umi-react-admin` 是基于 **Umi Max 4 + React 19 + Ant Design 6 + ProComponents** 的开源后台模板。和多数模板不同，它的演示内容讲的是**同一个故事**：一个虚构的「物联网监测运营平台」——243 台监测站、近 90 天告警、由告警派生的工单、86 名运维人员、角色权限与操作审计，工作台上的每个数字都由这些明细实时聚合，经得起推敲。
 
-**[在线演示](https://jerry-codehub.github.io/umi-react-admin/)** —— 登录页提供五种角色的一键体验（`admin` 管理员 / `lead` 值班长 / `operator` 运维工程师 / `analyst` 数据分析员 / `guest` 访客），共用同一份演示数据，可直接对比菜单、按钮与接口层的权限差异（见 `docs/demo/role-matrix.md`）。
+**[在线演示](https://shuaistack.github.io/umi-react-admin/)** —— 登录页提供五种角色的一键体验（`admin` 管理员 / `lead` 值班长 / `operator` 运维工程师 / `analyst` 数据分析员 / `guest` 访客），共用同一份演示数据，可直接对比菜单、按钮与接口层的权限差异（见 `docs/demo/role-matrix.md`）。
 
 | 分组 | 页面 |
 | --- | --- |
@@ -53,7 +53,7 @@
 ## 安装使用
 
 ```bash
-git clone https://github.com/Jerry-CodeHub/umi-react-admin.git
+git clone https://github.com/shuaistack/umi-react-admin.git
 
 cd umi-react-admin
 
@@ -163,7 +163,7 @@ Vercel、Docker 与 Cloudflare Pages 强制 CSP，并设置 `X-Content-Type-Opti
 
 Thanks goes to these wonderful people ([emoji key](https://allcontributors.org/docs/en/emoji-key)):
 
-<!-- npx all-contributors-cli add JerryHub-dev code -->
+<!-- npx all-contributors-cli add shuaistack code -->
 <!-- npx all-contributors-cli add kingling-abb code -->
 <!-- npx all-contributors-cli add cc9971 code  -->
 
@@ -173,9 +173,9 @@ Thanks goes to these wonderful people ([emoji key](https://allcontributors.org/d
 <table>
   <tbody>
     <tr>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/cc9971"><img src="https://avatars.githubusercontent.com/u/85613959?v=4?s=100" width="100px;" alt="chen"/><br /><sub><b>chen</b></sub></a><br /><a href="https://github.com/Jerry-CodeHub/umi-react-admin/commits?author=cc9971" title="Code">💻</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/kingling-abb"><img src="https://avatars.githubusercontent.com/u/153783999?v=4?s=100" width="100px;" alt="kingling-abb"/><br /><sub><b>kingling-abb</b></sub></a><br /><a href="https://github.com/Jerry-CodeHub/umi-react-admin/commits?author=kingling-abb" title="Code">💻</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/JerryHub-dev"><img src="https://avatars.githubusercontent.com/u/75985761?v=4?s=100" width="100px;" alt="LiShuai (阿木)"/><br /><sub><b>LiShuai (阿木)</b></sub></a><br /><a href="https://github.com/Jerry-CodeHub/umi-react-admin/commits?author=JerryHub-dev" title="Code">💻</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/cc9971"><img src="https://avatars.githubusercontent.com/u/85613959?v=4?s=100" width="100px;" alt="chen"/><br /><sub><b>chen</b></sub></a><br /><a href="https://github.com/shuaistack/umi-react-admin/commits?author=cc9971" title="Code">💻</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/kingling-abb"><img src="https://avatars.githubusercontent.com/u/153783999?v=4?s=100" width="100px;" alt="kingling-abb"/><br /><sub><b>kingling-abb</b></sub></a><br /><a href="https://github.com/shuaistack/umi-react-admin/commits?author=kingling-abb" title="Code">💻</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/shuaistack"><img src="https://avatars.githubusercontent.com/u/75985761?v=4?s=100" width="100px;" alt="LiShuai (阿木)"/><br /><sub><b>LiShuai (阿木)</b></sub></a><br /><a href="https://github.com/shuaistack/umi-react-admin/commits?author=shuaistack" title="Code">💻</a></td>
     </tr>
   </tbody>
   <tfoot>

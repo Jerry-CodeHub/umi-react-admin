@@ -166,7 +166,7 @@ jobs:
 
       - name: 部署后冒烟（等待线上 version.json 切到本次提交，再跑 @smoke 用例）
         env:
-          E2E_BASE_URL: https://jerry-codehub.github.io/umi-react-admin/
+          E2E_BASE_URL: https://shuaistack.github.io/umi-react-admin/
         run: |
           for i in $(seq 1 30); do
             sha=$(curl -fsSL "${E2E_BASE_URL}version.json?t=$(date +%s)" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(JSON.parse(s).sha)}catch{}})") || true

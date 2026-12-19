@@ -1,6 +1,6 @@
 {
   "projectName": "umi-react-admin",
-  "projectOwner": "Jerry-CodeHub",
+  "projectOwner": "shuaistack",
   "repoType": "github",
   "repoHost": "https://github.com",
   "files": ["README.md"],
@@ -23,10 +23,10 @@
       "contributions": ["code"]
     },
     {
-      "login": "JerryHub-dev",
+      "login": "shuaistack",
       "name": "LiShuai (阿木)",
       "avatar_url": "https://avatars.githubusercontent.com/u/75985761?v=4",
-      "profile": "https://github.com/JerryHub-dev",
+      "profile": "https://github.com/shuaistack",
       "contributions": ["code"]
     }
   ],

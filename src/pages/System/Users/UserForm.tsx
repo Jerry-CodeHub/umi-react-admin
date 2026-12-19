@@ -79,6 +79,9 @@ export default function UserForm({ user, onClose, onSubmit }: UserFormProps) {
 
   return (
     <ModalForm<Record<string, unknown>>
+      // 表单名会成为字段 id 前缀（userForm_department）：不加时与上方查询表单的 #department 等同名，
+      // label 的 htmlFor 指向第一个同名元素，弹窗里「部门」的可访问名称被拼成「部门 : * 部门」
+      name="userForm"
       title={t(editing ? 'users.edit' : 'users.create')}
       form={form}
       open={user !== undefined}

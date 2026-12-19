@@ -250,3 +250,21 @@ span.copyable-id .ant-typography-copy-success {
     animation: none;
   }
 }
+
+/*
+ * 打开弹窗 / 抽屉时顶栏不横移：antd 的滚动锁（@rc-component/portal useScrollLocker）给 body 加
+ * overflow-y: hidden，视口滚动条随之消失，固定定位的顶栏按视口变宽，右侧按钮整体右移一个滚动条宽
+ * （Windows / Linux 约 14–17px）；它再把 body 收窄 calc(100% - 滚动条宽) 只补偿了文档流里的内容。
+ * 改为根元素常驻滚动条槽位：滚动条消失时槽位还在，视口宽度不变，固定元素也就不动；此时 body 已经
+ * 在槽位内，再收窄就会多让出一个滚动条宽，所以把滚动锁的 width 补偿去掉。
+ * 只在支持 scrollbar-gutter 的浏览器生效；不支持时保持 antd 原有补偿。macOS 悬浮滚动条宽度为 0，不受影响。
+ */
+@supports (scrollbar-gutter: stable) {
+  html {
+    scrollbar-gutter: stable;
+  }
+
+  html body {
+    width: auto !important;
+  }
+}

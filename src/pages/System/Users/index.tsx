@@ -2,11 +2,13 @@ import DemoPage from '@/components/DemoPage';
 import MeasureRowSafeTitle from '@/components/MeasureRowSafeTitle';
 import RelativeTime from '@/components/RelativeTime';
 import SavedViews from '@/components/SavedViews';
+import StatusTabs from '@/components/StatusTabs';
 import UserAvatar from '@/components/UserAvatar';
 import { DEPARTMENT_KEYS, USER_STATUS_KEYS } from '@/constants/enums';
 import { canManageAccount, PROTECTED_USERNAMES, ROLE_KEYS } from '@/constants/permissions';
 import { useEnums } from '@/hooks/useEnums';
 import { useResponsiveTable } from '@/hooks/useResponsiveTable';
+import { useUndoToast } from '@/hooks/useUndoToast';
 import { useUrlFilters } from '@/hooks/useUrlFilters';
 import type { User, UserBatchAction, UserCreateInput } from '@/services/types';
 import { assignUserRole, batchUsers, createUser, deleteUser, listUsers, updateUser } from '@/services/users';
@@ -38,12 +40,28 @@ export default function Users() {
   // 手机上只留「用户 + 状态 + 操作」三列（审计 U02：其余字段靠详情抽屉看，操作不再要横滚去找）
   const { md } = Grid.useBreakpoint();
 
-  const reload = () => actionRef.current?.reload();
+  // 启用 / 停用 / 删除后计数要跟着变
+  const [countsKey, setCountsKey] = useState(0);
+  const reload = () => {
+    actionRef.current?.reload();
+    setCountsKey((value) => value + 1);
+  };
 
+  const showUndo = useUndoToast();
   const toggleStatus = async (user: User) => {
-    await updateUser(user.id, { status: user.status === 'active' ? 'disabled' : 'active' });
-    message.success(t('common.saved'));
+    const disabling = user.status === 'active';
+    await updateUser(user.id, { status: disabling ? 'disabled' : 'active' });
     reload();
+    if (!disabling) {
+      message.success(t('common.saved'));
+      return;
+    }
+    // 停用后给 10 秒撤销（与告警处置同一个提示，Ctrl/⌘+Z 也可以）：点错了不用再去找「启用」
+    showUndo(t('users.disabledToast', { name: user.name }), async () => {
+      await updateUser(user.id, { status: user.status });
+      message.success(t('common.undone'));
+      reload();
+    });
   };
 
   // 批量启用/停用按钮直接挂 onClick（antd 丢弃返回的 promise）：失败必须就地 catch（modal.confirm
@@ -70,7 +88,7 @@ export default function Users() {
       title: t('users.column.user'),
       dataIndex: 'name',
       search: false,
-      width: 220,
+      width: 280,
       // 点姓名/邮箱看字段摘要（详情抽屉）：与设备页一致的链接样式，手机上这是主要入口
       render: (_, user) => (
         <Typography.Link
@@ -83,7 +101,7 @@ export default function Users() {
             setViewing(user);
           }}
         >
-          <UserAvatar name={user.name} description={user.email} />
+          <UserAvatar name={user.name} description={user.email} size={20} inline />
         </Typography.Link>
       ),
     },
@@ -355,6 +373,19 @@ export default function Users() {
           const page = await listUsers({ ...params, sortField, sortOrder: order ?? undefined });
           return { data: page.list, total: page.total, success: true };
         }}
+        headerTitle={
+          <StatusTabs
+            value={filters.applied.status}
+            options={USER_STATUS_KEYS.map((key) => ({
+              value: key,
+              label: enums.label('userStatus', key),
+              status: ({ active: 'success', disabled: 'default', locked: 'error' } as const)[key],
+            }))}
+            count={async (status) => (await listUsers({ current: 1, pageSize: 1, status })).total}
+            onChange={(status) => filters.apply({ status })}
+            refreshKey={countsKey}
+          />
+        }
         toolBarRender={() => [
           <SavedViews key="views" pageKey="users" />,
           <Button key="create" type="primary" icon={<PlusOutlined />} onClick={() => setEditing(null)}>

@@ -18,6 +18,7 @@ export default {
   'users.edit': 'Edit user',
   'users.importExport': 'Import / export',
   'users.deleteConfirm': 'Delete "{name}"? This cannot be undone.',
+  'users.disabledToast': '{name} disabled',
   'users.disableConfirm': '"{name}" will no longer be able to sign in, and active sessions end immediately.',
   'users.batchEnable': 'Enable',
   'users.batchDisable': 'Disable',

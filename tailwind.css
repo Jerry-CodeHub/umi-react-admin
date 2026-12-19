@@ -274,3 +274,23 @@ span.copyable-id .ant-typography-copy-success {
     width: auto !important;
   }
 }
+
+/*
+ * 列表页筛选区（重构方案第 2 期）：ProTable 查询表单上下留白 24 → 16，与表格卡片的间距 16 → 12，
+ * 1440×900 下把约 20px 让给数据行。ProComponents 用「&&」双类选择器写 padding，这里多叠一层类名压过它
+ */
+.ant-pro-table-search .ant-pro-query-filter.ant-pro-query-filter.ant-pro-query-filter {
+  padding-block: 16px;
+}
+
+.ant-pro-table .ant-pro-table-search.ant-pro-table-search {
+  margin-block-end: 12px;
+}
+
+/*
+ * 表格里的 Tag（角色、类型等）：antd 默认按基线对齐，22px 高的行内块会把行盒撑到约 25px，
+ * 标准密度一行变成 43px。改成垂直居中后行盒只取 Tag 自身高度，一行回到约 39px（重构方案第 2 期）
+ */
+.ant-table-cell .ant-tag {
+  vertical-align: middle;
+}

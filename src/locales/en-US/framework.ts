@@ -59,6 +59,8 @@ export default {
   'shortcuts.help': 'Show or hide this list',
   'shortcuts.close': 'Close a dialog or drawer',
   'shortcuts.then': 'then',
+  'table.all': 'All',
+  'table.statusTabs': 'Filter by status',
   'table.emptyFiltered': 'No results match the current filters ({count})',
   'table.clearFilters': 'Clear filters',
   'table.selected': '{count} selected',

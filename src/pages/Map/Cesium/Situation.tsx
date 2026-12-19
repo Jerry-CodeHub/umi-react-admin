@@ -125,7 +125,8 @@ export default function Situation() {
   );
   const initial = useMemo(readQuery, []);
   // 时钟当前秒：底图重试会重建 Viewer，重配时钟时接着这一秒，而不是回到地址栏里的初始时刻
-  const clockSecRef = useRef(initial.sec ?? 0);
+  // 没带 ?t= 时从第 20 分钟开始：船已经动起来、尾迹和右侧动态里都有内容，而不是一开场空的
+  const clockSecRef = useRef(initial.sec ?? 1200);
   const [ds, setDs] = useState<AisDataset>();
   const [loadError, setLoadError] = useState<string>();
   const [query, setQuery] = useState('');
@@ -135,7 +136,7 @@ export default function Situation() {
   const [hovered, setHovered] = useState<number>();
   const [following, setFollowing] = useState(false);
   // 回放时刻（React 侧 4Hz）与悬停卡片：放仓库里，只有订阅的小部件重渲染
-  const secStore = useValueStore(initial.sec ?? 0);
+  const secStore = useValueStore(initial.sec ?? 1200);
   const tipStore = useValueStore<Tip | undefined>(undefined);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(60);

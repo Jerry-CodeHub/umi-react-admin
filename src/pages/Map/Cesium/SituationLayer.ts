@@ -5,7 +5,7 @@
  * 船名标签只在显示时才挪（隐藏的标签每帧改位置会让整个标签集合重写顶点）、
  * 尾迹按颜色排好顺序（同色的折线合成一次绘制，三百多次 draw call 降到三十次以内）。
  *
- * 画法参考 MarineTraffic、VesselFinder 等船舶跟踪产品：航行中的船画成指向船头的箭头，
+ * 画法参考 MarineTraffic、VesselFinder 等船舶跟踪产品：航行中的船画成船体剪影（船头朝航向），
  * 停泊的画成圆点；大小按船长；颜色按船型；尾迹只画最近 30 分钟，由淡到浓。
  */
 import * as Cesium from 'cesium';
@@ -24,7 +24,7 @@ import {
 
 /** 尾迹长度（秒）。分三段画，越旧越淡，代替逐顶点渐变 */
 export const TRAIL_SEC = 1800;
-const TRAIL_ALPHA = [0.12, 0.3, 0.62];
+const TRAIL_ALPHA = [0.1, 0.3, 0.75];
 const TRAIL_REFRESH_MS = 500;
 /** 大船（≥180 米）在近处常显船名，其余只在悬停、选中时显示 */
 const BIG_SHIP_M = 180;
@@ -39,31 +39,60 @@ const makeCanvas = (size: number, draw: (ctx: CanvasRenderingContext2D) => void)
   return canvas;
 };
 
-/** 白色图形 + 深色描边：billboard.color 会把白色染成船型色，描边仍是深色，在明暗底图上都清楚 */
-const ARROW = () =>
-  makeCanvas(48, (ctx) => {
-    ctx.beginPath();
-    ctx.moveTo(24, 3);
-    ctx.lineTo(39, 43);
-    ctx.lineTo(24, 35);
-    ctx.lineTo(9, 43);
-    ctx.closePath();
+const makeCanvasWH = (w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void) => {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (ctx) draw(ctx);
+  return canvas;
+};
+
+/**
+ * 航行中的船：船体俯视剪影（尖船首、方船尾，中间一道浅色上层建筑），不再是通用箭头。
+ * 白色图形 + 深色描边：billboard.color 会把白色染成船型色，描边仍是深色，在明暗底图上都清楚；
+ * 上层建筑画成半透明白，染色后比船体浅一档，船头朝向一眼看得出
+ */
+const SHIP_W = 28;
+const SHIP_H = 64;
+const SHIP = () =>
+  makeCanvasWH(SHIP_W, SHIP_H, (ctx) => {
+    const hull = new Path2D();
+    hull.moveTo(14, 3);
+    hull.bezierCurveTo(22, 12, 24, 20, 24, 28);
+    hull.lineTo(24, 56);
+    hull.quadraticCurveTo(24, 61, 19, 61);
+    hull.lineTo(9, 61);
+    hull.quadraticCurveTo(4, 61, 4, 56);
+    hull.lineTo(4, 28);
+    hull.bezierCurveTo(4, 20, 6, 12, 14, 3);
+    hull.closePath();
     ctx.lineJoin = 'round';
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = 'rgba(8,14,24,0.9)';
-    ctx.stroke();
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = 'rgba(8,14,24,0.92)';
+    ctx.stroke(hull);
     ctx.fillStyle = '#fff';
+    ctx.fill(hull);
+    // 上层建筑（靠船尾）
+    ctx.fillStyle = 'rgba(8,14,24,0.28)';
+    ctx.beginPath();
+    ctx.roundRect(8, 42, 12, 9, 2);
     ctx.fill();
   });
 
+/** 停泊 / 锚泊：小圆点，外圈细描边，中心一个深点（像海图上的锚位标记） */
 const DOT = () =>
   makeCanvas(32, (ctx) => {
     ctx.beginPath();
     ctx.arc(16, 16, 11, 0, Math.PI * 2);
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 3;
     ctx.strokeStyle = 'rgba(8,14,24,0.9)';
     ctx.stroke();
     ctx.fillStyle = '#fff';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(16, 16, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(8,14,24,0.45)';
     ctx.fill();
   });
 
@@ -76,8 +105,20 @@ const RING = () =>
     ctx.stroke();
   });
 
-const arrowSize = (v: Vessel) => (v.length ? Math.min(34, Math.max(14, 12 + v.length / 16)) : 14);
-const dotSize = (v: Vessel) => (v.length ? Math.min(14, Math.max(7, 6 + v.length / 40)) : 7);
+/** 选中船外面一圈向外扩散、渐隐的波纹（雷达回波式提示），实圈之外再加一层动效 */
+const PULSE = () =>
+  makeCanvas(96, (ctx) => {
+    ctx.beginPath();
+    ctx.arc(48, 48, 44, 0, Math.PI * 2);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#fff';
+    ctx.stroke();
+  });
+const PULSE_MS = 1600;
+
+/** 船体长度（像素），按船长缩放 */
+const arrowSize = (v: Vessel) => (v.length ? Math.min(40, Math.max(16, 12 + v.length / 12)) : 16);
+const dotSize = (v: Vessel) => (v.length ? Math.min(13, Math.max(7, 6 + v.length / 45)) : 7);
 
 export interface AisLayerState {
   sec: number;
@@ -99,7 +140,8 @@ export interface AisLayer {
 
 export function createAisLayer(viewer: Cesium.Viewer, ds: AisDataset, labelFont: string): AisLayer {
   const { scene } = viewer;
-  const arrow = ARROW();
+  const arrow = SHIP();
+  const pulseImage = PULSE();
   const dot = DOT();
   const billboards = scene.primitives.add(new Cesium.BillboardCollection({ scene })) as Cesium.BillboardCollection;
   const marks = scene.primitives.add(new Cesium.BillboardCollection({ scene })) as Cesium.BillboardCollection;
@@ -132,6 +174,16 @@ export function createAisLayer(viewer: Cesium.Viewer, ds: AisDataset, labelFont:
     height: 34,
     disableDepthTestDistance: Number.POSITIVE_INFINITY,
   });
+  const pulse = marks.add({
+    position: Cesium.Cartesian3.ZERO,
+    image: pulseImage,
+    show: false,
+    width: 34,
+    height: 34,
+    disableDepthTestDistance: Number.POSITIVE_INFINITY,
+  });
+  const reducedMotion =
+    typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
   const lb = ds.vessels.map((v) =>
     labels.add({
       position: Cesium.Cartesian3.ZERO,
@@ -158,7 +210,7 @@ export function createAisLayer(viewer: Cesium.Viewer, ds: AisDataset, labelFont:
         if (v.stationary || v.category !== category) return;
         trailLines[i][seg] = trails.add({
           show: false,
-          width: 2,
+          width: seg === TRAIL_ALPHA.length - 1 ? 2.5 : 2,
           positions: [],
           material: Cesium.Material.fromType('Color', { color: colors[i].withAlpha(alpha) }),
         });
@@ -215,9 +267,20 @@ export function createAisLayer(viewer: Cesium.Viewer, ds: AisDataset, labelFont:
   /** 每艘船当前写进去的透明度：只在变化时改颜色（改 billboard 颜色要重写它的顶点） */
   const alphaOf = new Float32Array(n).fill(1);
 
+  /** 常显船名的避让：已经放下的标签占的屏幕框（左、上、右、下），后来的和它们重叠就不显示 */
+  const placed: number[] = [];
+  const labelScratch = new Cesium.Cartesian2();
+  const collides = (x: number, y: number, w: number) => {
+    for (let k = 0; k < placed.length; k += 4) {
+      if (x < placed[k + 2] && x + w > placed[k] && y - 9 < placed[k + 3] && y + 9 > placed[k + 1]) return true;
+    }
+    return false;
+  };
+
   const layoutShips = () => {
     const sec = state.sec;
     const nearEnough = cameraHeight() < BIG_LABEL_RANGE_M;
+    placed.length = 0;
     for (let i = 0; i < n; i += 1) {
       const v = ds.vessels[i];
       const b = bb[i];
@@ -245,7 +308,7 @@ export function createAisLayer(viewer: Cesium.Viewer, ds: AisDataset, labelFont:
         kind[i] = k;
         b.image = k ? (arrow as unknown as string) : (dot as unknown as string);
         const size = k ? arrowSize(v) : dotSize(v);
-        b.width = size;
+        b.width = k ? size * (SHIP_W / SHIP_H) : size;
         b.height = size;
         if (!k) b.rotation = 0;
       }
@@ -257,7 +320,14 @@ export function createAisLayer(viewer: Cesium.Viewer, ds: AisDataset, labelFont:
         alphaOf[i] = alpha;
         b.color = colors[i].withAlpha(alpha);
       }
-      const showLabel = focus || (nearEnough && (v.length ?? 0) >= BIG_SHIP_M);
+      let showLabel = focus || (nearEnough && (v.length ?? 0) >= BIG_SHIP_M);
+      // 港池里大船挨着停，船名会叠成一团（MarineTraffic 的做法：先到先得，挤不下的只显示图标）
+      if (showLabel && !focus) {
+        const at = Cesium.SceneTransforms.worldToWindowCoordinates(scene, pos, labelScratch);
+        const w = vesselLabel(v).length * 7.5 + 16;
+        if (!at || collides(at.x, at.y, w)) showLabel = false;
+        else placed.push(at.x, at.y - 9, at.x + w, at.y + 9);
+      }
       // 隐藏的标签不跟着挪：改位置会改它每个字形的 billboard，整个标签集合重写顶点
       if (showLabel) {
         l.position = pos;
@@ -268,9 +338,11 @@ export function createAisLayer(viewer: Cesium.Viewer, ds: AisDataset, labelFont:
     const sel = state.selected;
     const selPos = sel === undefined ? undefined : positions[sel];
     ring.show = Boolean(selPos);
+    pulse.show = Boolean(selPos) && !reducedMotion;
     if (selPos && sel !== undefined) {
       ring.position = selPos;
       ring.color = colors[sel];
+      pulse.position = selPos;
     }
   };
 
@@ -343,6 +415,14 @@ export function createAisLayer(viewer: Cesium.Viewer, ds: AisDataset, labelFont:
   };
 
   const onPreRender = () => {
+    if (pulse.show && state.selected !== undefined) {
+      // 波纹：每 1.6 秒从实圈处扩到两倍大、同时淡出；只在出帧时推进（回放时每帧都出，暂停时停在原处）
+      const phase = (performance.now() % PULSE_MS) / PULSE_MS;
+      const size = 34 * (1 + phase);
+      pulse.width = size;
+      pulse.height = size;
+      pulse.color = colors[state.selected].withAlpha(0.7 * (1 - phase));
+    }
     if (dirty) {
       dirty = false;
       layoutShips();

@@ -280,12 +280,61 @@ export default function Devices() {
     { title: t('devices.column.firmware'), dataIndex: 'firmware', search: false, width: 90, responsive: ['xxl'] },
   ];
 
+  /**
+   * 768px 以下改为卡片行（重构方案第 4 期，对标 Linear / GitHub 移动端列表）：原来手机上只露出「设备 + 位置」两列，
+   * 状态、在线率要横滑才看得到。卡片把一台设备的关键字段排进一格：名称 + 状态、编号 · 位置 · 型号、在线率 · 电平 · 心跳。
+   * 筛选项照旧（隐藏列仍进搜索表单），分页、勾选、深链接都不变。
+   */
+  const cardColumns: ProColumns<Device>[] = [
+    ...columns
+      .filter((column) => column.hideInTable || ['model', 'status'].includes(String(column.dataIndex)))
+      .map((column) => ({ ...column, hideInTable: true })),
+    {
+      title: t('devices.column.device'),
+      dataIndex: 'name',
+      search: false,
+      render: (_, device) => (
+        <div className="flex min-w-0 flex-col gap-1.5 py-0.5">
+          <div className="flex items-center justify-between gap-3">
+            <Link className="truncate font-medium" to={deviceTo(device.id)}>
+              {device.name}
+            </Link>
+            <Badge
+              className="shrink-0"
+              status={({ online: 'success', offline: 'default', fault: 'error' } as const)[device.status]}
+              text={enums.label('deviceStatus', device.status)}
+            />
+          </div>
+          <div className="flex min-w-0 items-center gap-2 text-xs text-text-tertiary">
+            <CopyableId id={device.id} className="shrink-0" />
+            <span className="truncate">
+              {enums.label('region', device.region)} · {device.city} · {device.model}
+            </span>
+          </div>
+          <div className="flex items-center gap-3 text-xs text-text-secondary">
+            <Progress
+              className="m-0 min-w-0 flex-1"
+              percent={device.uptime30d}
+              size="small"
+              strokeColor={uptimeColor(device.uptime30d, token)}
+              format={(value) => `${value}%`}
+              aria-label={`${device.name} ${t('devices.column.uptime')}`}
+            />
+            <span className="shrink-0 tabular-nums">{device.signalDbm} dBm</span>
+            <RelativeTime className="shrink-0" value={device.lastHeartbeatAt} />
+          </div>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <DemoPage descriptionId="page.devices.desc" source="src/pages/Ops/Devices/index.tsx">
       <ProTable<Device>
         rowKey="id"
         {...filters.tableProps}
-        columns={columns}
+        columns={table.md ? columns : cardColumns}
+        showHeader={table.md}
         scroll={table.scroll}
         sticky={table.sticky}
         columnsState={table.columnsState}

@@ -6,6 +6,16 @@ Maintained in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) forma
 
 ## [Unreleased]
 
+### Redesign phase 4: long-tail pages and global polish (2026-12-18)
+
+- **403**: names the missing permission (from the route's access key) and the current role, with "Request access" (copies a request for the admin) and, on the demo site, buttons to switch to a role that has the permission and stay on the page. 403, 404 and 500 share one layout (`ExceptionPage`): a line icon, one sentence, actions and "Search for the page you need" (opens the command palette); 500 gets a Reload button
+- **Command palette**: results are grouped (Recent, Actions, Pages, Devices, Alarms, Tickets). Recently visited pages come first; actions switch theme or language, create a user (`/system/users?new=1` opens the form) or restart the tour; typing two or more characters also searches devices, alarms and tickets and opens them by deep link; "Go to device…" lists devices, Backspace on an empty box goes back
+- **Phones**: dashboard KPI cards are 2 × 2 below 576 px instead of one per row; device and alarm lists become card rows below 768 px, showing status, location, online rate and time that used to sit behind a sideways scroll
+- **PDF**: a paper-shaped skeleton replaces the spinner while the report is generated; a sticky toolbar shows the file name, page count and paging
+- **Excel import**: when some rows have errors, an "All / Errors / Ready" filter appears above the preview, and rows with errors get a red tint and edge
+- **Audio player**: the purple gradient stage becomes the neutral dark used by the console zones
+- **Login**: the third KPI reads "工单按时完成率" instead of the cut-off "工单时限达成"
+
 ### Redesign phase 3: ops scenes (2026-12-18)
 
 - **Dashboard**: KPI cards, the alarm trend and a new "Needs me" panel sit in a dark console zone (`ConsoleZone`, the app's own dark theme nested inside the light page). The panel counts open critical and major alarms, tickets awaiting sign-off and tickets due within 4 hours, lists the five tickets closest to their deadline, and each number links to the filtered list. SLA rate and average response time get 8-week sparklines; charts use a lower-saturation series palette with the same colour names

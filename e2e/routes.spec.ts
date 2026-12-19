@@ -17,7 +17,7 @@ test.describe('每个页面都能正常渲染 @smoke', () => {
       await signIn(page);
       await navigate(page, path);
       await page.waitForTimeout(settle(path));
-      await expect(page.locator('.ant-pro-page-container, .ant-result').first()).toBeVisible();
+      await expect(page.locator('.ant-pro-page-container, [data-exception]').first()).toBeVisible();
       expect(health.pageErrors).toEqual([]);
       expect(health.consoleErrors).toEqual([]);
       expect(await health.csp()).toEqual([]);

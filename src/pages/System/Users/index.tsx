@@ -15,9 +15,9 @@ import { assignUserRole, batchUsers, createUser, deleteUser, listUsers, updateUs
 import { formatDateTime } from '@/utils/format';
 import { ImportOutlined, LockOutlined, MoreOutlined, PlusOutlined } from '@ant-design/icons';
 import { ProTable, type ActionType, type ProColumns } from '@ant-design/pro-components';
-import { history, useIntl, useModel } from '@umijs/max';
+import { history, useIntl, useLocation, useModel } from '@umijs/max';
 import { App, Button, Dropdown, Grid, Popconfirm, Space, Tag, Tooltip, Typography } from 'antd';
-import { useRef, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import UserDrawer from './UserDrawer';
 import UserForm from './UserForm';
 
@@ -39,6 +39,17 @@ export default function Users() {
   const filters = useUrlFilters({ keys: ['keyword', 'department', 'role', 'status'] });
   // 手机上只留「用户 + 状态 + 操作」三列（审计 U02：其余字段靠详情抽屉看，操作不再要横滚去找）
   const { md } = Grid.useBreakpoint();
+
+  // 命令面板「新建用户」带 ?new=1 进来：直接打开新建表单，并把参数从地址栏去掉（刷新不会再弹）
+  const location = useLocation();
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('new') !== '1') return;
+    setEditing(null);
+    params.delete('new');
+    const search = params.toString();
+    history.replace({ pathname: location.pathname, search: search ? `?${search}` : '' });
+  }, [location.search, location.pathname]);
 
   // 启用 / 停用 / 删除后计数要跟着变
   const [countsKey, setCountsKey] = useState(0);

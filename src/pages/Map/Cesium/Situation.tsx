@@ -12,8 +12,9 @@
  * 回放时刻和悬停卡片放在值仓库里（replayKit），只有在场计数、详情卡、动态流、悬停卡片这些小部件订阅它们；
  * 整页（含 300 行船舶列表）只在筛选、选中这类操作时重渲染，不再按 4Hz 跟着时钟刷。
  */
-import { useCesiumViewer, useSceneTheme } from '@/components/CesiumViewer';
+import { useCesiumViewer } from '@/components/CesiumViewer';
 import { isNavigating } from '@/components/CesiumViewer/navigation';
+import { useSceneTheme } from '@/components/CesiumViewer/sceneTheme';
 import { TimeDeck } from '@/components/CesiumViewer/TimeDeck';
 import DemoPage from '@/components/DemoPage';
 import { useIntl } from '@umijs/max';

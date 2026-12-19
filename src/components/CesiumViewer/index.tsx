@@ -1,12 +1,10 @@
-import { usePreferences } from '@/hooks/usePreferences';
-import { buildAntdTheme } from '@/styles/appTheme';
 import { readBuildGlobal } from '@/utils/buildGlobals';
 import { history, useIntl } from '@umijs/max';
 import { Alert, Button, ConfigProvider, Grid, Result, Spin, theme } from 'antd';
 import * as Cesium from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import * as mgrsModule from 'mgrs';
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { markMapRender, perfEnabled } from '../MapPerf/perfStore';
 import { SceneStatusBar } from './StatusBar';
 import './cesium.css';
@@ -690,27 +688,6 @@ export type SceneKpi = {
 export const SCENE_THEME = {
   algorithm: theme.darkAlgorithm,
   token: { colorBgElevated: '#101b2b', colorBgContainer: '#0d1726' },
-};
-
-/**
- * 地图上深色叠加层（时间轴等）用的 antd 主题。只叠 darkAlgorithm 不够：全站浅色主题给按钮、分段控件
- * 写了组件级 token（轨道底色、文字色），嵌套的 ConfigProvider 会继承下来，结果倍速选中项黑底黑字、播放键看不见。
- * 这里与全站暗色主题用同一份 buildAntdTheme('realDark')，组件 token 一并换成暗色。
- */
-export const useSceneTheme = () => {
-  const { prefs } = usePreferences();
-  return useMemo(() => {
-    const dark = buildAntdTheme('realDark', prefs);
-    return {
-      ...dark,
-      token: { ...dark.token, colorBgElevated: '#101b2b', colorBgContainer: '#0d1726' },
-      components: {
-        ...dark.components,
-        // 玻璃条上的倍速分段：轨道半透明、选中项提亮一档，当前倍速一眼看得出
-        Segmented: { ...dark.components?.Segmented, trackBg: 'rgba(255,255,255,0.06)', itemSelectedBg: '#2b4466' },
-      },
-    };
-  }, [prefs]);
 };
 
 const KPI_TONE_CSS: Record<NonNullable<SceneKpi['tone']>, string> = {

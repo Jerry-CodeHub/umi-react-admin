@@ -9,8 +9,9 @@
  * 回放时刻和悬停读数放在值仓库里（replayKit）：右栏读数、剖面图竖线、切换列表高亮、悬停卡片各自订阅，
  * 整页（左栏指标、整张剖面图）不再按 5Hz 跟着时钟重渲染，鼠标在路线上移动也只重画悬停卡片。
  */
-import { useCesiumViewer, useSceneTheme } from '@/components/CesiumViewer';
+import { useCesiumViewer } from '@/components/CesiumViewer';
 import { isNavigating } from '@/components/CesiumViewer/navigation';
+import { useSceneTheme } from '@/components/CesiumViewer/sceneTheme';
 import { TimeDeck } from '@/components/CesiumViewer/TimeDeck';
 import DemoPage from '@/components/DemoPage';
 import { AimOutlined, CarOutlined } from '@ant-design/icons';

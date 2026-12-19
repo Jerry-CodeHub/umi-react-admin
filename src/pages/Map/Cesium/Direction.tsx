@@ -13,8 +13,9 @@
  * 回放时刻、全港核验结果、选中船的测向读数都放在值仓库里（replayKit）：时钟每 250ms 推一次，
  * 一个订阅者算好结果、直接更新三维图层，左右栏和计数只订阅自己要的那份；整页只在选中、σ、演练变化时重渲染。
  */
-import { useCesiumViewer, useSceneTheme } from '@/components/CesiumViewer';
+import { useCesiumViewer } from '@/components/CesiumViewer';
 import { isNavigating } from '@/components/CesiumViewer/navigation';
+import { useSceneTheme } from '@/components/CesiumViewer/sceneTheme';
 import { TimeDeck } from '@/components/CesiumViewer/TimeDeck';
 import DemoPage from '@/components/DemoPage';
 import { Alert, ConfigProvider } from 'antd';

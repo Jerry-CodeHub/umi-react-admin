@@ -21,7 +21,7 @@ import {
   TableOutlined,
 } from '@ant-design/icons';
 import { useIntl } from '@umijs/max';
-import { App, Button, Result, Spin, Tooltip, theme } from 'antd';
+import { App, Button, Result, Space, Spin, Tooltip, theme } from 'antd';
 import { ScaleLine } from 'ol/control';
 import { shiftKeyOnly } from 'ol/events/condition';
 import type { Extent } from 'ol/extent';
@@ -940,11 +940,11 @@ export default function OpenLayersWorkbench() {
           </span>
           <OlNav map={olMap} onHome={resetView} />
           <div className="map-wb-toolbar">
-            <Button.Group>
+            <Space.Compact>
               {toolButton('pan', <DragOutlined />, t('wb.tool.pan'))}
               {toolButton('box', <BorderOutlined />, t('wb.tool.box'))}
               {toolButton('polygon', <GatewayOutlined />, t('wb.tool.polygon'))}
-            </Button.Group>
+            </Space.Compact>
             <Tooltip title={t('wb.tool.reset')}>
               <Button icon={<CompressOutlined />} aria-label={t('wb.tool.reset')} onClick={resetView} />
             </Tooltip>
@@ -969,7 +969,7 @@ export default function OpenLayersWorkbench() {
           </div>
           {!ds && !loadError && (
             <div className="absolute inset-0 grid place-items-center">
-              <Spin tip={t('wb.loading')}>
+              <Spin description={t('wb.loading')}>
                 <div className="h-12 w-40" />
               </Spin>
             </div>

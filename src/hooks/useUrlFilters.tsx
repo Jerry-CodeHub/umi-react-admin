@@ -86,6 +86,8 @@ export const useUrlFilters = ({ keys, rangeKeys = [], visibleFields = 2, fieldOr
   const managed = [...keys, ...rangeKeys];
   const [initialValues] = useState(() => parseFilters(history.location.search, keys, rangeKeys));
   const [activeCount, setActiveCount] = useState(() => Object.keys(initialValues).length);
+  // 最近一次生效的条件（已序列化），供状态计数行等表格外的控件显示当前选中项
+  const [applied, setApplied] = useState(() => serializeFilters(initialValues, keys, rangeKeys));
   // 表格最近一次真正查询所用的条件。反向同步拿地址和它比，而不是和表单比：表单里可能有没提交的草稿，
   // 草稿恰好等于目标地址时若跳过查询，表格会停在旧结果上
   const submittedRef = useRef(JSON.stringify(serializeFilters(initialValues, keys, rangeKeys)));
@@ -94,6 +96,7 @@ export const useUrlFilters = ({ keys, rangeKeys = [], visibleFields = 2, fieldOr
     const filters = serializeFilters(values, keys, rangeKeys);
     submittedRef.current = JSON.stringify(filters);
     setActiveCount(Object.keys(filters).length);
+    setApplied(filters);
     const { search } = history.location;
     const next = mergeSearch(search, filters, managed);
     if (next !== search) replaceSearch(next);
@@ -131,11 +134,19 @@ export const useUrlFilters = ({ keys, rangeKeys = [], visibleFields = 2, fieldOr
     formRef.current?.submit();
   };
 
+  /** 从表格外改一个或几个条件并立即查询（状态计数行），其余条件保持不变 */
+  const apply = (patch: Values) => {
+    formRef.current?.setFieldsValue(patch);
+    formRef.current?.submit();
+  };
+
   const hiddenActive = (fieldOrder ?? managed).some((key, index) => index >= visibleFields && key in initialValues);
 
   return {
     formRef,
     activeCount,
+    applied,
+    apply,
     clear,
     tableProps: {
       formRef,

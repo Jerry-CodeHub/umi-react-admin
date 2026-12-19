@@ -54,7 +54,7 @@ export default function DemoPage({ descriptionId, source, extra, children, title
   return (
     <PageContainer title={false} breadcrumbRender={false} {...rest}>
       {title || description || actions ? (
-        <header className="mb-5 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <header className="mb-4 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <div className="min-w-0">
             {title ? (
               <h1

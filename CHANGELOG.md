@@ -6,6 +6,15 @@ Maintained in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) forma
 
 ## [Unreleased]
 
+### Redesign phase 2: list pages (2026-12-18)
+
+- **Status counts above the table**: Users, Audit log, Devices and Alarms show a row such as "All 243 · Online 221 · Offline 12 · Fault 10"; one click filters the table (it used to take opening the search form, picking a status and pressing Search). The row and the form's status field are the same filter, so the URL stays in sync (`StatusTabs`, `useUrlFilters.apply`)
+- **More rows per screen** (1440 × 900): table cells use 13 px text with 8 px vertical padding (4 px compact), and tags are centred so they no longer stretch rows. Standard density now shows 13 full rows, compact 16 to 17; before this phase it was 7 to 8 rows. Tables default to standard density, or compact when that preference is set
+- **One-line cells**: device and alarm names sit on the same line as their IDs, and a ticket ID sits beside the alarm status, instead of a second line under them
+- **Device detail**: the drawer title shows the device name and status, with a link to its alarms
+- **Undo after disabling a user**: the success message has an Undo button
+- `e2e/flows.spec.ts` covers the status counts
+
 ### Redesign phase 1: visual tokens and page shell (2026-12-18)
 
 - **Tokens**: one `buildAntdTheme` (`src/styles/appTheme.ts`) for startup, the theme toggle and preferences. Radix Slate neutrals replace antd's pure greys (dark mode moves off near-black to #111113 / #18191b), radius 6 / 10 / 12 (controls, cards, dialogs), motion 150 ms in / 100 ms out. Every text colour keeps WCAG AA contrast

@@ -11,6 +11,7 @@ export default {
   'devices.column.firmware': 'Firmware',
   'devices.column.installedAt': 'Installed',
   'devices.keywordPlaceholder': 'Name / ID / city',
+  'devices.viewAlarms': 'View alarms',
   'devices.detail': 'Device details',
   'devices.uptimeLegend': 'Green: 99% or higher. Blue: 95% to 99%. Orange: below 95%, needs attention.',
   'devices.recentAlarms': 'Recent alarms',

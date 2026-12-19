@@ -58,6 +58,8 @@ export default {
   'shortcuts.help': '打开 / 关闭本说明',
   'shortcuts.close': '关闭弹窗或抽屉',
   'shortcuts.then': '然后',
+  'table.all': '全部',
+  'table.statusTabs': '按状态筛选',
   'table.emptyFiltered': '没有符合当前 {count} 个筛选条件的结果',
   'table.clearFilters': '清除筛选',
   'table.selected': '已选 {count} 项',

@@ -1,6 +1,14 @@
+// @vitest-environment jsdom
 import * as Cesium from 'cesium';
 import { describe, expect, it, vi } from 'vitest';
-import { MIN_ZOOM_M, handleNavKey, isNavigating, setDoubleClickZoom, zoomToward } from './navigation';
+import {
+  MIN_ZOOM_M,
+  handleNavKey,
+  installNavigation,
+  isNavigating,
+  setDoubleClickZoom,
+  zoomToward,
+} from './navigation';
 
 /** 镜头停在 (0, 0) 正上方 height 米处、正俯视的 Viewer 替身；地面点 = 星下点 */
 const fakeViewer = (height: number) => {
@@ -68,5 +76,30 @@ describe('map navigation', () => {
     const { viewer } = fakeViewer(10_000);
     expect(isNavigating(viewer)).toBe(false);
     expect(() => setDoubleClickZoom(viewer, false)).not.toThrow();
+  });
+
+  it('caps zoom-out at the scene height limit (regional scenes no longer zoom out into space)', () => {
+    const { viewer, flyTo } = fakeViewer(200_000);
+    const controller = { minimumZoomDistance: 0, maximumZoomDistance: 0 };
+    (viewer.scene as unknown as { screenSpaceCameraController: unknown }).screenSpaceCameraController = controller;
+    const remove = installNavigation(viewer, { maxHeight: 300_000 });
+    expect(controller.maximumZoomDistance).toBe(300_000);
+    zoomToward(viewer, 4);
+    expect(landedHeight(flyTo)).toBeLessThanOrEqual(300_001);
+    remove();
+  });
+
+  it('turns the camera straight down when a move ends looking into space', () => {
+    const { viewer, flyTo } = fakeViewer(50_000);
+    let onMoveEnd: (() => void) | undefined;
+    const camera = viewer.camera as unknown as Record<string, unknown>;
+    camera.moveEnd = { addEventListener: (fn: () => void) => ((onMoveEnd = fn), () => undefined) };
+    camera.pickEllipsoid = () => undefined;
+    camera.positionCartographic = Cesium.Cartographic.fromDegrees(-118.2, 34, 50_000);
+    const remove = installNavigation(viewer, { maxHeight: 300_000 });
+    onMoveEnd?.();
+    expect(flyTo).toHaveBeenCalledTimes(1);
+    expect(flyTo.mock.calls[0][0].orientation.pitch).toBeCloseTo(-Cesium.Math.PI_OVER_TWO);
+    remove();
   });
 });

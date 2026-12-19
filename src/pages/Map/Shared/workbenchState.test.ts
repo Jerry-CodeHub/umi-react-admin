@@ -13,12 +13,12 @@ describe('workbenchState', () => {
         freshness: 'stale',
         colorBy: 'radio',
         basemap: 'osm',
-        table: false,
+        table: true,
       },
       'light',
     );
     expect(query).toBe(
-      '?cell=310-260-15170-22666753&z=12.5&c=-118.24,34.05&op=tmobile,att&rat=NR&fresh=stale&color=radio&basemap=osm&table=0',
+      '?cell=310-260-15170-22666753&z=12.5&c=-118.24,34.05&op=tmobile,att&rat=NR&fresh=stale&color=radio&basemap=osm&table=1',
     );
     expect(parseWorkbenchState(query)).toEqual({
       cell: '310-260-15170-22666753',
@@ -29,8 +29,10 @@ describe('workbenchState', () => {
       freshness: 'stale',
       colorBy: 'radio',
       basemap: 'osm',
-      table: false,
+      table: true,
     });
+    expect(parseWorkbenchState('?table=0')).toEqual({ table: false });
+    expect(serializeWorkbenchState({ table: false }, 'light')).toBe('');
   });
 
   it('omits defaults', () => {

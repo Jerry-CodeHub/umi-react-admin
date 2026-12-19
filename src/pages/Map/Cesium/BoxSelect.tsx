@@ -454,7 +454,7 @@ export default function BoxSelect() {
   const measureKm = measurePath.length >= 2 ? pathKm(measurePath) : undefined;
 
   return (
-    <DemoPage descriptionId="page.cesium.select.desc" source="src/pages/Map/Cesium/BoxSelect.tsx">
+    <DemoPage dense descriptionId="page.cesium.select.desc" source="src/pages/Map/Cesium/BoxSelect.tsx">
       <MapWorkbench
         left={
           ds ? (

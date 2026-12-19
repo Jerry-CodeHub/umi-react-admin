@@ -1,3 +1,4 @@
+import ConsoleZone from '@/components/ConsoleZone';
 import DemoPage from '@/components/DemoPage';
 import { useApi } from '@/hooks/useApi';
 import { listAllDevices } from '@/services/ops';
@@ -5,7 +6,7 @@ import { useIntl } from '@umijs/max';
 import { Button, Card, Grid, Progress, Result, Skeleton, Table, Tag, Typography } from 'antd';
 import { useCallback, useMemo } from 'react';
 import { KEY_BANDS, coverageByModel, devicesCovering } from './bands';
-import CoverageChart, { formatMHz } from './CoverageChart';
+import CoverageChart, { CountLegend, formatMHz } from './CoverageChart';
 
 export default function Spectrum() {
   const intl = useIntl();
@@ -41,30 +42,33 @@ export default function Spectrum() {
 
   return (
     <DemoPage descriptionId="page.spectrum.desc" source="src/pages/Ops/Spectrum/CoverageChart.tsx">
-      <Card title={t('spectrum.coverage')} className="mb-4">
-        {!md && monitoredRange && (
-          <Typography.Text type="secondary" className="block text-xs">
-            {t('spectrum.rangeSummary', { range: monitoredRange, bands: KEY_BANDS.length })} ·{' '}
-            {t('spectrum.scrollHint')}
-          </Typography.Text>
-        )}
-        <Skeleton active loading={loading && !devices}>
-          {error ? (
-            // 拉取失败不再渲染成「零覆盖」图表与 0/0 表格：给出失败态与重试
-            <Result
-              status="warning"
-              title={t('common.loadFailed')}
-              extra={
-                <Button onClick={reload} loading={loading}>
-                  {t('common.retry')}
-                </Button>
-              }
-            />
-          ) : (
-            <CoverageChart models={models} />
+      {/* 局部深色控制台（方案 C）：覆盖图是盯盘区，和工作台、地图同一套深色 */}
+      <ConsoleZone className="mb-4">
+        <Card title={t('spectrum.coverage')} extra={<CountLegend models={models} />}>
+          {!md && monitoredRange && (
+            <Typography.Text type="secondary" className="block text-xs">
+              {t('spectrum.rangeSummary', { range: monitoredRange, bands: KEY_BANDS.length })} ·{' '}
+              {t('spectrum.scrollHint')}
+            </Typography.Text>
           )}
-        </Skeleton>
-      </Card>
+          <Skeleton active loading={loading && !devices}>
+            {error ? (
+              // 拉取失败不再渲染成「零覆盖」图表与 0/0 表格：给出失败态与重试
+              <Result
+                status="warning"
+                title={t('common.loadFailed')}
+                extra={
+                  <Button onClick={reload} loading={loading}>
+                    {t('common.retry')}
+                  </Button>
+                }
+              />
+            ) : (
+              <CoverageChart models={models} />
+            )}
+          </Skeleton>
+        </Card>
+      </ConsoleZone>
       <Card title={t('spectrum.keyBands')}>
         <Table
           size="middle"

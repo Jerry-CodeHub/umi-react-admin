@@ -431,6 +431,8 @@ export default {
   'df.tip.nofix': '无法交会',
   'df.badge': '船位：NOAA AIS 2024-06-12（公有领域）· 测向站为假设站址，测量误差为模拟 · 底图 © OpenStreetMap',
   'map.wb.toggleLeft': '显示或隐藏图层与筛选',
+  'map.wb.showRight': '显示详情面板',
+  'map.wb.hideRight': '收起详情面板',
   'density.precision.3': '约 156 公里',
   'density.precision.4': '约 39 公里',
   'drive.radio.lte': '4G · {mhz} MHz',

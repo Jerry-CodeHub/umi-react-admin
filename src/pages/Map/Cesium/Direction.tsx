@@ -347,7 +347,7 @@ export default function Direction() {
   }, []);
 
   return (
-    <DemoPage descriptionId="page.cesium.direction.desc" source="src/pages/Map/Cesium/Direction.tsx">
+    <DemoPage dense descriptionId="page.cesium.direction.desc" source="src/pages/Map/Cesium/Direction.tsx">
       <MapWorkbench
         left={
           ds ? (

@@ -47,12 +47,30 @@
 .tac-kpis {
   position: absolute;
   top: 12px;
-  left: 12px;
+  left: 52px;
   z-index: 2;
   display: flex;
   gap: 8px;
-  max-width: calc(100% - 24px);
+  max-width: calc(100% - 64px - 180px);
   overflow-x: auto;
+}
+
+/* 运营商卡片跟着工具条走：浮动的跟踪区卡片打开时让到它右边，不被盖住 */
+.map-wb-left-open .tac-kpis {
+  left: 332px;
+  max-width: calc(100% - 344px - 180px);
+}
+
+/* 底部图例比 OpenLayers 的矮，浮动卡片底边只需让出一行 */
+.amap-overview {
+  --map-wb-left-gap: 64px;
+}
+
+@media (width <= 960px) {
+  .map-wb-left-open .tac-kpis {
+    left: 52px;
+    max-width: calc(100% - 64px);
+  }
 }
 
 .tac-kpi {

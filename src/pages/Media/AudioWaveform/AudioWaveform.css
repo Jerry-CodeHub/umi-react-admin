@@ -1,0 +1,12 @@
+/* 录音列表 + 回放区：宽屏两栏（列表固定 300px），窄屏上下排 */
+.audio-wb-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+@media (width >= 1200px) {
+  .audio-wb-grid {
+    grid-template-columns: 300px minmax(0, 1fr);
+  }
+}

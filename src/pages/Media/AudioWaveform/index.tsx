@@ -32,6 +32,7 @@ import Hover from 'wavesurfer.js/plugins/hover';
 import RegionsPlugin, { type Region } from 'wavesurfer.js/plugins/regions';
 import Spectrogram from 'wavesurfer.js/plugins/spectrogram';
 import Timeline from 'wavesurfer.js/plugins/timeline';
+import './AudioWaveform.css';
 import {
   encodeWav,
   formatClock,
@@ -324,7 +325,7 @@ export default function AudioWaveform() {
 
   return (
     <DemoPage descriptionId="page.audioWaveform.desc" source="src/pages/Media/AudioWaveform/index.tsx">
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[300px_minmax(0,1fr)]">
+      <div className="audio-wb-grid">
         <Card
           size="small"
           title={t('audioWb.list', { count: RECORDINGS.length })}

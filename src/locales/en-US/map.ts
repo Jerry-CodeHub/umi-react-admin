@@ -248,8 +248,10 @@ export default {
   'drive.method.body':
     'Route and drive time come from OSRM on OpenStreetMap roads. Sites come from OpenCelliD; cells with the same site ID are merged into one site at their sample-weighted position. Signal is not measured: every second each nearby site gets an RSRP from COST-231 Hata (suburban correction, 30 m mast, 1.5 m roof antenna) plus the antenna vertical pattern and 6 dB shadow fading correlated over 50 m along the road; the strongest one serves, and handovers use a 3 dB / 2 s threshold. OpenCelliD positions are crowdsourced estimates, so this page shows the method and the interaction, and the numbers are illustrative.',
   'drive.chart': 'Signal along the route',
-  'drive.chart.serving': 'Serving site',
+  'drive.chart.serving': 'Serving cell (9 s average)',
   'drive.chart.neighbour': 'Best neighbour',
+  'drive.chart.weak': 'Weak coverage (< -105 dBm for ≥10 s)',
+  'drive.chart.weakSpan': 'Weak coverage: {from} – {to} km',
   'drive.chart.ho': 'Handover',
   'drive.chart.axis': 'RSRP (dBm) · click to jump',
   'drive.chart.tip': '{time} · {km} km · {rsrp}',

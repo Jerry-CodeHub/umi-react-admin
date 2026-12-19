@@ -243,8 +243,10 @@ export default {
   'drive.method.body':
     '路线和车程来自 OSRM 按 OpenStreetMap 道路的计算；基站来自 OpenCelliD，同一基站号的扇区合成一个站，位置取样本加权平均。信号不是实测：每秒对附近每个站按 COST-231 Hata（郊区修正，基站 30 米，车顶天线 1.5 米）加天线垂直方向图估算 RSRP，再叠加 6 dB 的阴影衰落（沿路 50 米相关），最强的站当服务站，切换按 3 dB / 2 秒的门限。OpenCelliD 的位置本身是众包估算，所以这页展示的是方法和交互，数值只作示意。',
   'drive.chart': '信号随里程',
-  'drive.chart.serving': '服务基站',
+  'drive.chart.serving': '服务基站（9 秒平均）',
   'drive.chart.neighbour': '最强邻站',
+  'drive.chart.weak': '弱覆盖（< -105 dBm 持续 ≥10 秒）',
+  'drive.chart.weakSpan': '弱覆盖：{from} – {to} 公里',
   'drive.chart.ho': '切换',
   'drive.chart.axis': 'RSRP（dBm）· 点图跳转',
   'drive.chart.tip': '{time} · {km} 公里 · {rsrp}',

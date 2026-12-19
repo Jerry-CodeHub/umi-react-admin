@@ -110,8 +110,8 @@
 .map-wb-table {
   display: flex;
   flex-direction: column;
-  height: 38%;
-  min-height: 200px;
+  height: 32%;
+  min-height: 190px;
   border-top: 1px solid var(--ant-color-split);
 }
 
@@ -502,6 +502,14 @@
 
 .drive-legend-dash {
   border-top: 2px dashed var(--ant-color-text-quaternary);
+}
+
+.drive-legend-weak {
+  display: inline-block;
+  width: 14px;
+  height: 4px;
+  background: #d7191c;
+  border-radius: 2px;
 }
 
 .drive-legend-tick {

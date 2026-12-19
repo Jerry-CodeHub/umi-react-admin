@@ -23,6 +23,7 @@ import {
   roadLabel,
   RSRP_BINS,
   rsrpBin,
+  smoothSeries,
   type DriveAnalysis,
   type DriveRoute,
 } from '../Shared/driveData';
@@ -301,6 +302,9 @@ export const DriveNowPanel = memo(function DriveNowPanel({ route, analysis: a, c
 
 const Y_TOP = -60;
 const Y_BOTTOM = -125;
+/** 弱覆盖：平滑后低于 -105 dBm 且持续 10 秒以上 */
+const WEAK_DBM = -105;
+const WEAK_MIN_SEC = 10;
 const PAD = { left: 44, right: 12, top: 22, bottom: 20 };
 
 interface ChartProps {
@@ -353,22 +357,45 @@ export const DriveChart = memo(function DriveChart({ route, analysis: a, clock, 
     PAD.top + ((Y_TOP - Math.min(Y_TOP, Math.max(Y_BOTTOM, dbm))) / (Y_TOP - Y_BOTTOM)) * plotH;
 
   const paths = useMemo(() => {
-    if (!a) return { serving: '', neighbour: '', gaps: [] as [number, number][] };
+    if (!a)
+      return {
+        raw: '',
+        serving: '',
+        area: '',
+        neighbour: '',
+        gaps: [] as [number, number][],
+        weak: [] as [number, number][],
+      };
+    const smooth = smoothSeries(a.rsrp, a.gap);
+    const smoothN = smoothSeries(a.neighbour, a.gap);
+    let raw = '';
     let serving = '';
     let neighbour = '';
     const gaps: [number, number][] = [];
+    // 连续 10 秒以上平滑后低于 -105 dBm：弱覆盖路段，在图底标红条（路测报告里要逐段列出来的就是这些）
+    const weak: [number, number][] = [];
     let gapStart = -1;
-    for (let k = 0; k < a.km.length; k += 1) {
+    let weakStart = -1;
+    const last = a.km.length - 1;
+    for (let k = 0; k <= last; k += 1) {
       const px = x(a.km[k]).toFixed(1);
-      serving += `${k ? 'L' : 'M'}${px},${y(a.rsrp[k]).toFixed(1)}`;
-      neighbour += `${k ? 'L' : 'M'}${px},${y(a.neighbour[k]).toFixed(1)}`;
+      raw += `${k ? 'L' : 'M'}${px},${y(a.rsrp[k]).toFixed(1)}`;
+      serving += `${k ? 'L' : 'M'}${px},${y(smooth[k]).toFixed(1)}`;
+      neighbour += `${k ? 'L' : 'M'}${px},${y(smoothN[k]).toFixed(1)}`;
       if (a.gap[k] && gapStart < 0) gapStart = k;
-      if ((!a.gap[k] || k === a.km.length - 1) && gapStart >= 0) {
+      if ((!a.gap[k] || k === last) && gapStart >= 0) {
         gaps.push([a.km[gapStart], a.km[k]]);
         gapStart = -1;
       }
+      const isWeak = !a.gap[k] && smooth[k] < WEAK_DBM;
+      if (isWeak && weakStart < 0) weakStart = k;
+      if ((!isWeak || k === last) && weakStart >= 0) {
+        if (k - weakStart >= WEAK_MIN_SEC) weak.push([a.km[weakStart], a.km[k]]);
+        weakStart = -1;
+      }
     }
-    return { serving, neighbour, gaps };
+    const area = `${serving}L${x(a.km[last]).toFixed(1)},${(h - PAD.bottom).toFixed(1)}L${PAD.left},${(h - PAD.bottom).toFixed(1)}Z`;
+    return { raw, serving, area, neighbour, gaps, weak };
     // x、y 只依赖尺寸
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [a, w, h]);
@@ -415,6 +442,10 @@ export const DriveChart = memo(function DriveChart({ route, analysis: a, clock, 
             <span className="drive-legend-tick" />
             {t('drive.chart.ho')}
           </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="drive-legend-weak" />
+            {t('drive.chart.weak')}
+          </span>
         </span>
       </div>
       <div
@@ -425,21 +456,27 @@ export const DriveChart = memo(function DriveChart({ route, analysis: a, clock, 
         onClick={(e) => onSeek(secAtKm(kmAt(e.clientX)))}
       >
         <svg width={w} height={h} className="absolute inset-0" role="img" aria-label={t('drive.chart')}>
-          {RSRP_BINS.map((b, i) => {
-            const top = i === 0 ? Y_TOP : RSRP_BINS[i - 1].min;
-            const bottom = Number.isFinite(b.min) ? b.min : Y_BOTTOM;
-            return (
-              <rect
-                key={b.color}
-                x={PAD.left}
-                width={plotW}
-                y={y(top)}
-                height={y(bottom) - y(top)}
-                fill={b.color}
-                opacity={0.09}
-              />
-            );
-          })}
+          <defs>
+            {/* 曲线和面积按纵坐标上色：同一份阈值（-80 / -90 / -100 / -110），线在哪一档就是哪一档的颜色 */}
+            <linearGradient id="drive-grad" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={y(Y_TOP)} y2={y(Y_BOTTOM)}>
+              {RSRP_BINS.flatMap((b, i) => {
+                const top = i === 0 ? Y_TOP : RSRP_BINS[i - 1].min;
+                const bottom = Number.isFinite(b.min) ? b.min : Y_BOTTOM;
+                const off = (v: number) => (Y_TOP - v) / (Y_TOP - Y_BOTTOM);
+                return [
+                  <stop key={`${b.color}a`} offset={off(top)} stopColor={b.color} />,
+                  <stop key={`${b.color}b`} offset={off(bottom)} stopColor={b.color} />,
+                ];
+              })}
+            </linearGradient>
+            <linearGradient id="drive-fade" x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0" stopColor="#fff" stopOpacity={0.32} />
+              <stop offset="1" stopColor="#fff" stopOpacity={0.04} />
+            </linearGradient>
+            <mask id="drive-mask">
+              <rect x={0} y={0} width={w} height={h} fill="url(#drive-fade)" />
+            </mask>
+          </defs>
           {paths.gaps.map(([k0, k1]) => (
             <rect
               key={k0}
@@ -476,10 +513,31 @@ export const DriveChart = memo(function DriveChart({ route, analysis: a, clock, 
               </g>
             );
           })}
-          <path d={paths.neighbour} fill="none" stroke="var(--ant-color-text-quaternary)" strokeDasharray="3 3" />
-          <path d={paths.serving} fill="none" stroke="var(--ant-color-text)" strokeWidth={1.4} />
+          {/* 逐秒原值只做底纹；主线是 9 秒滑动平均，颜色跟着信号档位走 */}
+          <path d={paths.area} fill="url(#drive-grad)" mask="url(#drive-mask)" />
+          <path d={paths.raw} fill="none" stroke="var(--ant-color-text-quaternary)" strokeWidth={0.8} opacity={0.6} />
+          <path d={paths.neighbour} fill="none" stroke="var(--ant-color-text-tertiary)" strokeDasharray="4 3" />
+          <path d={paths.serving} fill="none" stroke="url(#drive-grad)" strokeWidth={2.4} strokeLinejoin="round" />
+          {paths.weak.map(([k0, k1]) => (
+            <rect
+              key={`w${k0}`}
+              x={x(k0)}
+              width={Math.max(2, x(k1) - x(k0))}
+              y={h - PAD.bottom - 4}
+              height={4}
+              rx={2}
+              fill="#d7191c"
+            >
+              <title>{t('drive.chart.weakSpan', { from: fmt(k0, 1), to: fmt(k1, 1) })}</title>
+            </rect>
+          ))}
           {a?.handovers.map((ho) => (
-            <path key={ho.sec} d={`M${x(ho.km)},${h - PAD.bottom}l-3.5,6h7z`} fill="var(--ant-color-primary)" />
+            <path
+              key={ho.sec}
+              d={`M${x(ho.km)},${h - PAD.bottom + 2}l-3,5h6z`}
+              fill="var(--ant-color-primary)"
+              opacity={0.75}
+            />
           ))}
           <ChartCursor route={route} clock={clock} x={x} top={PAD.top} bottom={h - PAD.bottom} />
           {hk !== undefined && a && (

@@ -41,9 +41,12 @@ import {
 import { flyThenTrack, useStoreValue, useValueStore, type ValueStore } from './replayKit';
 
 const SPEEDS = [5, 10, 30, 60];
-/** 全程俯瞰：从港口南边往北看，整条 I-110 走廊在画面里 */
-const HOME: [number, number, number] = [-118.3, 33.6, 26_000];
-const ENTRY = { heading: Cesium.Math.toRadians(4), pitch: Cesium.Math.toRadians(-48) };
+/**
+ * 全程俯瞰：路线几乎正南北（港口 → 市中心 33 公里），地图区却是横长的。从西边往东斜看，整条路横铺满画面
+ * （北在左、南在右，指北针标着），比从南往北看多用一倍宽度，沿途的颜色分段和切换点都看得清
+ */
+const HOME: [number, number, number] = [-118.6, 33.93, 20_500];
+const ENTRY = { heading: Cesium.Math.toRadians(90), pitch: Cesium.Math.toRadians(-35) };
 /** 回放时钟的起点只用来计时，界面只显示车程 */
 const CLOCK_START = Cesium.JulianDate.fromIso8601('2026-01-01T00:00:00Z');
 const UI_TICK_MS = 200;

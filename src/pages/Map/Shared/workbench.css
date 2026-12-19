@@ -507,8 +507,8 @@
 /* 全美密度：地图左下角图例 */
 .density-legend {
   position: absolute;
-  bottom: 12px;
-  left: 12px;
+  right: 12px;
+  bottom: 40px;
   z-index: 2;
   width: 200px;
   padding: 8px 10px;

@@ -246,7 +246,16 @@ export function DensityCellPanel(props: CellPanelProps) {
 
 /* ------------------------------ 图例 ------------------------------ */
 
-export function DensityLegend({ metric, max, ramp }: { metric: DensityMetric; max: number; ramp: string }) {
+export function DensityLegend({
+  metric,
+  ticks,
+  ramp,
+}: {
+  metric: DensityMetric;
+  /** 分位色阶的三个刻度：最少、中位、最多 */
+  ticks: [number, number, number];
+  ramp: string;
+}) {
   const { t, fmt } = useT();
   return (
     <div className="density-legend">
@@ -255,9 +264,9 @@ export function DensityLegend({ metric, max, ramp }: { metric: DensityMetric; ma
       <div className="density-legend-ticks">
         {metric === 'count' ? (
           <>
-            <span>1</span>
-            <span>{fmt(Math.round(Math.sqrt(max)))}</span>
-            <span>{fmt(max)}</span>
+            <span>{fmt(ticks[0])}</span>
+            <span>{fmt(ticks[1])}</span>
+            <span>{fmt(ticks[2])}</span>
           </>
         ) : (
           <>

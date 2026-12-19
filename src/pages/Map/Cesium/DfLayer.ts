@@ -72,16 +72,18 @@ export const createDfLayer = (viewer: Cesium.Viewer, stations: DfStation[], name
     });
     labels.add({
       position,
-      text: names[k],
+      text: `▲ ${names[k]}`,
       font,
+      // 深色胶囊底 + 站色文字：站名压在船群上也读得清（原来的描边字和船的颜色搅在一起）
       fillColor: color,
-      outlineColor: outline,
-      outlineWidth: 3,
-      style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+      showBackground: true,
+      backgroundColor: Cesium.Color.fromCssColorString('rgba(8, 16, 28, 0.85)'),
+      backgroundPadding: new Cesium.Cartesian2(7, 4),
+      style: Cesium.LabelStyle.FILL,
       // Entity 标签默认水平居中，标签集合默认靠左：显式写上，站名位置不变
       horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
       verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-      pixelOffset: new Cesium.Cartesian2(0, -10),
+      pixelOffset: new Cesium.Cartesian2(0, -12),
       disableDepthTestDistance: Number.POSITIVE_INFINITY,
     });
     lines.add({

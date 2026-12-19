@@ -24,14 +24,14 @@ export default {
   'page.cesium.select.desc':
     '洛杉矶盆地 23,596 个真实小区（OpenCelliD）：画圆、矩形或多边形统计范围内的小区与基站，按运营商和制式拆开，还能测距。',
   'page.cesium.situation.desc':
-    '洛杉矶港、长滩港 300 艘船 3 小时的真实 AIS 回放：箭头是航行中的船，圆点是停泊的；点船看详情，点右侧动态跳到那一刻。',
+    '洛杉矶港、长滩港 300 艘船 3 小时的真实 AIS 回放：船形是航行中的船（船头朝航向），圆点是停泊的；点船看详情，点右侧动态跳到那一刻。',
   'page.calendar.desc': '团队的值班交接、现场巡检和复盘评审日程，按月、周、日查看。',
   'page.richText.desc': '编辑运维周报：已按当前数据预填一份草稿，可直接修改并预览。',
   'page.signature.desc': '工单验收签字：选择已完成工单，签名后写回工单记录。',
   'page.screenshot.desc': '把告警详情卡片保存为图片，方便发到群里或附在工单中。',
   'page.video.desc': '在线视频播放：支持全屏、倍速和画中画。',
   'page.audioPlayer.desc': '带频谱动画和滚动歌词的音乐播放器（音频为项目自制的合成音）。',
-  'page.audioWaveform.desc': '查看音频波形和时间轴，可在两段录音之间切换。',
+  'page.audioWaveform.desc': '回放监测站在告警时录下的解调音频：波形与声谱图同轴对照，逐段听判、标注干扰、导出结论。',
   'page.pdf.desc': '预览按当前数据生成的运营月报，可下载，也可以打开本地 PDF 文件。',
   'page.excel.desc': '把用户导出为 Excel，或按模板导入用户：逐行检查并标出有问题的行。',
   'page.exception.desc': '标准异常页，可直接复用。',

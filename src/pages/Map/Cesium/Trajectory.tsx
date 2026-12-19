@@ -9,8 +9,9 @@
  * 回放时刻和悬停读数放在值仓库里（replayKit）：右栏读数、剖面图竖线、切换列表高亮、悬停卡片各自订阅，
  * 整页（左栏指标、整张剖面图）不再按 5Hz 跟着时钟重渲染，鼠标在路线上移动也只重画悬停卡片。
  */
-import { SCENE_THEME, useCesiumViewer } from '@/components/CesiumViewer';
+import { useCesiumViewer } from '@/components/CesiumViewer';
 import { isNavigating } from '@/components/CesiumViewer/navigation';
+import { useSceneTheme } from '@/components/CesiumViewer/sceneTheme';
 import { TimeDeck } from '@/components/CesiumViewer/TimeDeck';
 import DemoPage from '@/components/DemoPage';
 import { AimOutlined, CarOutlined } from '@ant-design/icons';
@@ -41,9 +42,12 @@ import {
 import { flyThenTrack, useStoreValue, useValueStore, type ValueStore } from './replayKit';
 
 const SPEEDS = [5, 10, 30, 60];
-/** 全程俯瞰：从港口南边往北看，整条 I-110 走廊在画面里 */
-const HOME: [number, number, number] = [-118.3, 33.6, 26_000];
-const ENTRY = { heading: Cesium.Math.toRadians(4), pitch: Cesium.Math.toRadians(-48) };
+/**
+ * 全程俯瞰：路线几乎正南北（港口 → 市中心 33 公里），地图区却是横长的。从西边往东斜看，整条路横铺满画面
+ * （北在左、南在右，指北针标着），比从南往北看多用一倍宽度，沿途的颜色分段和切换点都看得清
+ */
+const HOME: [number, number, number] = [-118.6, 33.93, 20_500];
+const ENTRY = { heading: Cesium.Math.toRadians(90), pitch: Cesium.Math.toRadians(-35) };
 /** 回放时钟的起点只用来计时，界面只显示车程 */
 const CLOCK_START = Cesium.JulianDate.fromIso8601('2026-01-01T00:00:00Z');
 const UI_TICK_MS = 200;
@@ -121,6 +125,8 @@ export default function Trajectory() {
     () => (route && cells ? analyzeDrive(route, cells, operator, radio) : undefined),
     [route, cells, operator, radio],
   );
+
+  const sceneTheme = useSceneTheme();
 
   const { containerRef, viewer, error, basemapFailed, retry } = useCesiumViewer({ home: HOME, entry: ENTRY });
 
@@ -320,7 +326,7 @@ export default function Trajectory() {
                   {t('drive.follow')}
                 </Button>
               </div>
-              <ConfigProvider theme={SCENE_THEME}>
+              <ConfigProvider theme={sceneTheme}>
                 <div className="map-wb-timeline">
                   <TimeDeck
                     viewer={viewer}

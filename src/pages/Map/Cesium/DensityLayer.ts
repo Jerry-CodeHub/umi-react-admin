@@ -36,7 +36,7 @@ export interface DensityLayer {
 }
 
 /** 柱子占格子边长的比例：留出缝，一眼数得清格子 */
-const COVERAGE = 0.86;
+const COVERAGE = 0.72;
 const HOVER_MIX = 0.45;
 const SELECTED_CSS = '#ffd666';
 /** 最多缓存几套柱子（每个精度一套） */
@@ -137,12 +137,15 @@ export const createDensityLayer = (viewer: Cesium.Viewer, labelFont: string): De
         position: Cesium.Cartesian3.fromDegrees(cell.lon, cell.lat, height),
         text,
         font: labelFont,
+        // 深色胶囊底的标签（地图产品的 POI 标注样式）：比描边字干净，叠在亮色柱子上也读得清
         fillColor: Cesium.Color.WHITE,
-        outlineColor: Cesium.Color.fromCssColorString('#0b1220'),
-        outlineWidth: 3,
-        style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+        showBackground: true,
+        backgroundColor: Cesium.Color.fromCssColorString('rgba(14, 18, 30, 0.82)'),
+        backgroundPadding: new Cesium.Cartesian2(7, 4),
+        style: Cesium.LabelStyle.FILL,
         verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-        pixelOffset: new Cesium.Cartesian2(0, -6),
+        horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
+        pixelOffset: new Cesium.Cartesian2(0, -10),
         disableDepthTestDistance: Number.POSITIVE_INFINITY,
         // 拉远看全国时标签不叠成一团：远于 9000 公里不显示
         distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 9_000_000),

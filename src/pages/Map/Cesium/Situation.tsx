@@ -12,8 +12,9 @@
  * 回放时刻和悬停卡片放在值仓库里（replayKit），只有在场计数、详情卡、动态流、悬停卡片这些小部件订阅它们；
  * 整页（含 300 行船舶列表）只在筛选、选中这类操作时重渲染，不再按 4Hz 跟着时钟刷。
  */
-import { SCENE_THEME, useCesiumViewer } from '@/components/CesiumViewer';
+import { useCesiumViewer } from '@/components/CesiumViewer';
 import { isNavigating } from '@/components/CesiumViewer/navigation';
+import { useSceneTheme } from '@/components/CesiumViewer/sceneTheme';
 import { TimeDeck } from '@/components/CesiumViewer/TimeDeck';
 import DemoPage from '@/components/DemoPage';
 import { useIntl } from '@umijs/max';
@@ -125,7 +126,8 @@ export default function Situation() {
   );
   const initial = useMemo(readQuery, []);
   // 时钟当前秒：底图重试会重建 Viewer，重配时钟时接着这一秒，而不是回到地址栏里的初始时刻
-  const clockSecRef = useRef(initial.sec ?? 0);
+  // 没带 ?t= 时从第 20 分钟开始：船已经动起来、尾迹和右侧动态里都有内容，而不是一开场空的
+  const clockSecRef = useRef(initial.sec ?? 1200);
   const [ds, setDs] = useState<AisDataset>();
   const [loadError, setLoadError] = useState<string>();
   const [query, setQuery] = useState('');
@@ -135,7 +137,7 @@ export default function Situation() {
   const [hovered, setHovered] = useState<number>();
   const [following, setFollowing] = useState(false);
   // 回放时刻（React 侧 4Hz）与悬停卡片：放仓库里，只有订阅的小部件重渲染
-  const secStore = useValueStore(initial.sec ?? 0);
+  const secStore = useValueStore(initial.sec ?? 1200);
   const tipStore = useValueStore<Tip | undefined>(undefined);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(60);
@@ -176,6 +178,8 @@ export default function Situation() {
     if (selected !== undefined) mask[selected] = 1;
     return mask;
   }, [ds, list, selected]);
+
+  const sceneTheme = useSceneTheme();
 
   const { containerRef, viewer, error, basemapFailed, retry } = useCesiumViewer({ home: HOME, entry: ENTRY });
 
@@ -414,7 +418,7 @@ export default function Situation() {
           {ds && viewer && (
             <>
               <LiveCount ds={ds} list={list} clock={secStore} t={t} />
-              <ConfigProvider theme={SCENE_THEME}>
+              <ConfigProvider theme={sceneTheme}>
                 <div className="map-wb-timeline">
                   <TimeDeck
                     viewer={viewer}

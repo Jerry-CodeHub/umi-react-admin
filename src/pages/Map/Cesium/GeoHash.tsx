@@ -45,15 +45,15 @@ import {
   type RankedCell,
 } from './DensityPanels';
 
-/** 本土 48 州斜视全景：相机在墨西哥湾以南，俯角 62°，画面中心约在堪萨斯 */
-const HOME: [number, number, number] = [-97, 20.5, 3_500_000];
+/** 本土 48 州斜视全景：相机在墨西哥湾以南，俯角 62°；比美国中心偏西一点，让开左侧图层卡片后全国居中 */
+const HOME: [number, number, number] = [-99.5, 18.5, 4_100_000];
 /** 悬停拾取的最短间隔（毫秒） */
 const HOVER_PICK_MS = 80;
 const ENTRY = { heading: 0, pitch: Cesium.Math.toRadians(-62) };
 /** 最高那根柱子的高度（米）：格子越小柱子越矮，免得都市区里一片针 */
-const MAX_HEIGHT: Record<DensityPrecision, number> = { 3: 650_000, 4: 220_000 };
+const MAX_HEIGHT: Record<DensityPrecision, number> = { 3: 520_000, 4: 180_000 };
 const RANK_SIZE = 15;
-const LABELS = 8;
+const LABELS = 6;
 
 interface CellName {
   name: string;
@@ -184,13 +184,16 @@ export default function GeoHashPage() {
 
   const columns: DensityColumn[] = useMemo(() => {
     const max = cells[0]?.total ?? 1;
-    const logMax = Math.log(Math.max(2, max));
-    return cells.map((cell) => ({
+    // 颜色按排名分位（kepler.gl 默认的 quantile）：小区数是长尾分布，按数值映射时九成格子挤在同一段颜色里；
+    // 按分位映射后每段颜色的格子数大致相等，城市、郊县、空旷地区一层层分得开。cells 已按小区数降序
+    const last = Math.max(1, cells.length - 1);
+    return cells.map((cell, rank) => ({
       cell,
-      height: Math.max(4_000, (cell.total / max) * MAX_HEIGHT[precision]),
+      // 平方根映射：线性时两三根柱子顶天、其余全趴在地上；开方后中等城市也有高差，最高的仍最高
+      height: Math.max(6_000, Math.sqrt(cell.total / max) * MAX_HEIGHT[precision]),
       color:
         metric === 'count'
-          ? rampColor(Math.log(Math.max(1, cell.total)) / logMax)
+          ? rampColor(1 - rank / last)
           : cell.total >= MIN_FOR_SHARE[precision]
             ? nrColor(nrShare(cell))
             : THIN_CSS,
@@ -207,7 +210,7 @@ export default function GeoHashPage() {
   // 图层与拾取：Viewer 就绪后建一次
   useEffect(() => {
     if (!viewer) return undefined;
-    const layer = createDensityLayer(viewer, '600 13px system-ui, sans-serif');
+    const layer = createDensityLayer(viewer, '500 12px system-ui, sans-serif');
     layerRef.current = layer;
     const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
     let pending: Cesium.Cartesian2 | undefined;
@@ -258,12 +261,12 @@ export default function GeoHashPage() {
     const picked: typeof ranking = [];
     for (const r of ranking) {
       if (picked.length >= LABELS) break;
-      const gap = (r.cell.east - r.cell.west) * 3;
+      const gap = (r.cell.east - r.cell.west) * 4;
       if (picked.every((p) => Math.hypot(p.cell.lon - r.cell.lon, p.cell.lat - r.cell.lat) >= gap)) picked.push(r);
     }
     const labels = picked.map((r) => ({
       index: r.index,
-      text: `${r.name ?? r.cell.hash} ${metric === 'count' ? fmt(r.cell.total) : `${Math.round(nrShare(r.cell) * 100)}%`}`,
+      text: `${r.name ?? r.cell.hash}  ${metric === 'count' ? fmt(r.cell.total) : `${Math.round(nrShare(r.cell) * 100)}%`}`,
     }));
     // 同一精度的柱子位置和高度不变：带上精度做 key，切指标、切回看过的精度都不重建几何
     layer.set(columns, labels, String(precision));
@@ -390,7 +393,7 @@ export default function GeoHashPage() {
           {data && (
             <DensityLegend
               metric={metric}
-              max={cells[0]?.total ?? 1}
+              ticks={[cells[cells.length - 1]?.total ?? 0, cells[cells.length >> 1]?.total ?? 0, cells[0]?.total ?? 1]}
               ramp={metric === 'count' ? rampGradientCss() : NR_GRADIENT}
             />
           )}

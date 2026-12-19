@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { markMapRender, perfEnabled } from '../MapPerf/perfStore';
 import { SceneStatusBar } from './StatusBar';
 import './cesium.css';
-import { installNavigation, setHomePose } from './navigation';
+import { installNavigation, MAX_ZOOM_M, setHomePose } from './navigation';
 import { nightLightsAlpha } from './nightLights';
 import { renderPixelRatio } from './renderBudget';
 import { observeTileFailures } from './tileFailures';
@@ -446,7 +446,10 @@ export const useCesiumViewer = ({
     }
     // 本页定妆镜头 + 统一镜头手感（缩放上下限、双击推近、主页按钮回本页初始视角）
     setHomePose(instance, { destination, orientation });
-    const removeNavigation = installNavigation(instance);
+    // 区域场景按初始高度的 6 倍封顶（至少 300 公里）；全国、全球视角的场景本来就很高，上限自然放宽
+    const removeNavigation = installNavigation(instance, {
+      maxHeight: Math.min(MAX_ZOOM_M, Math.max(target[2] * 6, 300_000)),
+    });
     // 相机落位镜像（moveEnd）：入场飞行、页面级 zoomTo/进场镜头、用户拖动后都会刷新
     instance.camera.moveEnd.addEventListener(mirrorCamera);
     // 截图与验收用：地球瓦片全部到位时在舞台 DOM 上标记（CI 的软件渲染要十几秒才铺满）

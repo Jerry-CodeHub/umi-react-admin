@@ -29,7 +29,7 @@ export default {
   'page.cesium.select.desc':
     'Real OpenCelliD cells in the Los Angeles basin: draw a circle, box or polygon to count the cells and base stations inside, split by carrier and technology, or measure distances.',
   'page.cesium.situation.desc':
-    'Three hours of real AIS reports from 300 vessels at the Ports of Los Angeles and Long Beach. Arrows are under way, dots are moored; click a ship for details or an activity entry to jump to that moment.',
+    'Three hours of real AIS reports from 300 vessels at the Ports of Los Angeles and Long Beach. Ship shapes are under way (bow points along the course), dots are moored; click a ship for details or an activity entry to jump to that moment.',
   'page.calendar.desc': 'Team schedules for handovers, site inspections and reviews, by month, week or day.',
   'page.richText.desc':
     'Edit the weekly ops report. A draft is prefilled from the current data, ready to edit and preview.',
@@ -38,7 +38,8 @@ export default {
   'page.video.desc': 'Online video playback with full screen, playback speed and picture-in-picture.',
   'page.audioPlayer.desc':
     'A music player with a spectrum animation and scrolling lyrics (the audio is synthesized for this project).',
-  'page.audioWaveform.desc': 'View an audio waveform with a timeline, and switch between two recordings.',
+  'page.audioWaveform.desc':
+    'Replay demodulated audio that monitoring stations record on alarms: waveform and spectrogram on one timeline, listen segment by segment, tag interference and export the result.',
   'page.pdf.desc':
     'Preview the monthly operations report generated from the current data, download it, or open a local PDF.',
   'page.excel.desc':

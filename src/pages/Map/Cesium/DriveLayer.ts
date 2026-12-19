@@ -11,7 +11,7 @@
 import { buildLonLatIndex, is3d, metersPerPixel, type LonLatIndex } from '@/components/CesiumViewer/screenPick';
 import * as Cesium from 'cesium';
 import { OPERATOR_COLOR } from '../Shared/cellData';
-import { positionAt, RSRP_BINS, rsrpBin, type DriveAnalysis, type DriveRoute } from '../Shared/driveData';
+import { positionAt, RSRP_BINS, rsrpBin, smoothSeries, type DriveAnalysis, type DriveRoute } from '../Shared/driveData';
 
 const ROUTE_HEIGHT_M = 4;
 /** 天线挂高：连线连到站点上空，看起来像连到铁塔顶上 */
@@ -126,8 +126,9 @@ export const createDriveLayer = (viewer: Cesium.Viewer, route: DriveRoute, label
     sampleIndex = buildLonLatIndex(a.lon, a.lat);
     everyOther = Array.from({ length: Math.ceil(samplePositions.length / 2) }, (_, i) => i * 2);
 
-    // 同一档颜色连成一段，段与段共用交界点，路线不断开
-    const colorKey = (k: number) => (a.gap[k] ? -1 : rsrpBin(a.rsrp[k]));
+    // 同一档颜色连成一段，段与段共用交界点，路线不断开；按 17 秒（约 400 米）滑动平均上色，路线上看得出成段的好坏
+    const smooth = smoothSeries(a.rsrp, a.gap, 8);
+    const colorKey = (k: number) => (a.gap[k] ? -1 : rsrpBin(smooth[k]));
     const segments: { key: number; from: number; to: number }[] = [];
     let start = 0;
     for (let k = 1; k <= samplePositions.length; k += 1) {
@@ -142,7 +143,7 @@ export const createDriveLayer = (viewer: Cesium.Viewer, route: DriveRoute, label
         const css = key < 0 ? GAP_COLOR : RSRP_BINS[key].color;
         lines.add({
           positions: samplePositions.slice(from, to),
-          width: 6,
+          width: 7,
           material: Cesium.Material.fromType('Color', { color: Cesium.Color.fromCssColorString(css) }),
         });
       });
@@ -152,8 +153,9 @@ export const createDriveLayer = (viewer: Cesium.Viewer, route: DriveRoute, label
     siteMarks = a.sites.map((site, i) =>
       points.add({
         position: at(site.lon, site.lat, 0),
-        pixelSize: used.has(i) ? 7 : 4,
-        color: brand.withAlpha(used.has(i) ? 0.95 : 0.45),
+        // 没当过服务站的只是背景：压小压淡，不和路线抢眼
+        pixelSize: used.has(i) ? 7 : 3,
+        color: brand.withAlpha(used.has(i) ? 0.95 : 0.22),
         outlineColor: Cesium.Color.fromCssColorString('#0b1220').withAlpha(0.8),
         outlineWidth: used.has(i) ? 1.5 : 0,
       }),
@@ -162,10 +164,11 @@ export const createDriveLayer = (viewer: Cesium.Viewer, route: DriveRoute, label
       siteMarks.push(
         points.add({
           position: samplePositions[h.sec],
-          pixelSize: 6,
-          color: Cesium.Color.WHITE,
+          // 切换点是路线上的小刻度，不和信号颜色抢：小白点、细描边
+          pixelSize: 4,
+          color: Cesium.Color.WHITE.withAlpha(0.9),
           outlineColor: Cesium.Color.fromCssColorString('#0b1220'),
-          outlineWidth: 2,
+          outlineWidth: 1,
           disableDepthTestDistance: 5000,
         }),
       );

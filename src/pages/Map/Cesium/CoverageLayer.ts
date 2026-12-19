@@ -130,6 +130,9 @@ export const createCoverageLayer = (viewer: Cesium.Viewer, labelFont: string): C
               geometry: new Cesium.RectangleGeometry({
                 rectangle: Cesium.Rectangle.fromDegrees(west, south, east, north),
                 height: 0,
+                // 默认按 1° 切三角形：盆地中央的弦面比椭球面低两百多米，推近到街区级时整块栅格
+                // 被地球挡住、凭空消失。按约 1 公里切，弦高只剩厘米级
+                granularity: Cesium.Math.toRadians(0.01),
                 vertexFormat: Cesium.MaterialAppearance.MaterialSupport.TEXTURED.vertexFormat,
               }),
             }),

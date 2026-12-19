@@ -225,6 +225,25 @@ export const RSRP_BINS = [
 
 export const rsrpBin = (rsrp: number) => RSRP_BINS.findIndex((b) => rsrp >= b.min);
 
+/**
+ * 滑动平均（前后各 half 秒，跳过数据缺口）：每秒的 RSRP 叠了 6 dB 阴影衰落，逐秒上色时路线像撒了一地彩纸、
+ * 剖面图是一团锯齿。路测软件看趋势也是看平滑后的曲线，逐秒原值只做底纹。
+ */
+export const smoothSeries = (values: Float32Array, gap: Uint8Array, half = 4) => {
+  const out = new Float32Array(values.length);
+  for (let k = 0; k < values.length; k += 1) {
+    let sum = 0;
+    let count = 0;
+    for (let j = Math.max(0, k - half); j <= Math.min(values.length - 1, k + half); j += 1) {
+      if (gap[j]) continue;
+      sum += values[j];
+      count += 1;
+    }
+    out[k] = count ? sum / count : values[k];
+  }
+  return out;
+};
+
 /* ------------------------------ 路测分析 ------------------------------ */
 
 export const HANDOVER_OFFSET_DB = 3;

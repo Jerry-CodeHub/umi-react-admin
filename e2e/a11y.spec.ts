@@ -197,6 +197,11 @@ for (const { route, theme, path } of CASES) {
     test(`${route} [${label(theme, path)}]`, async ({ page }) => {
       await prepare(page, route, theme, path);
       await injectAxe(page);
+      // 鼠标停在页面左侧留白：登录时点过「登录」按钮，指针还停在那个位置，进页后正好压在某个链接上，
+      // axe 量到的是悬停色而不是常态色（布局一变，被压到的元素就跟着变）
+      await page.mouse.move(2, 600);
+      // 链接颜色有 0.3 秒过渡：等它回到常态色再量
+      await page.waitForTimeout(400);
       const results = await runAxe(page);
 
       const violations = results.violations

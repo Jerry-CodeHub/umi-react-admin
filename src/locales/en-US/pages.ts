@@ -38,7 +38,8 @@ export default {
   'page.video.desc': 'Online video playback with full screen, playback speed and picture-in-picture.',
   'page.audioPlayer.desc':
     'A music player with a spectrum animation and scrolling lyrics (the audio is synthesized for this project).',
-  'page.audioWaveform.desc': 'View an audio waveform with a timeline, and switch between two recordings.',
+  'page.audioWaveform.desc':
+    'Replay demodulated audio that monitoring stations record on alarms: waveform and spectrogram on one timeline, listen segment by segment, tag interference and export the result.',
   'page.pdf.desc':
     'Preview the monthly operations report generated from the current data, download it, or open a local PDF.',
   'page.excel.desc':

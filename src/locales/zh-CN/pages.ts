@@ -31,7 +31,7 @@ export default {
   'page.screenshot.desc': '把告警详情卡片保存为图片，方便发到群里或附在工单中。',
   'page.video.desc': '在线视频播放：支持全屏、倍速和画中画。',
   'page.audioPlayer.desc': '带频谱动画和滚动歌词的音乐播放器（音频为项目自制的合成音）。',
-  'page.audioWaveform.desc': '查看音频波形和时间轴，可在两段录音之间切换。',
+  'page.audioWaveform.desc': '回放监测站在告警时录下的解调音频：波形与声谱图同轴对照，逐段听判、标注干扰、导出结论。',
   'page.pdf.desc': '预览按当前数据生成的运营月报，可下载，也可以打开本地 PDF 文件。',
   'page.excel.desc': '把用户导出为 Excel，或按模板导入用户：逐行检查并标出有问题的行。',
   'page.exception.desc': '标准异常页，可直接复用。',

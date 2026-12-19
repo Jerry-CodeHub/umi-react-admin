@@ -1,11 +1,11 @@
 import { GithubOutlined } from '@ant-design/icons';
 import { PageContainer, type PageContainerProps } from '@ant-design/pro-components';
 import { useIntl } from '@umijs/max';
-import { Button, Space, Typography } from 'antd';
+import { Button, Space, theme, Tooltip, Typography } from 'antd';
 
 import { repoBlob } from '@/constants/repo';
 import { menuKeyOf } from '@/utils/pageTitle';
-import { groupOf, useNamedChain } from '@/utils/routeNav';
+import { useNamedChain } from '@/utils/routeNav';
 
 type DemoPageProps = Omit<PageContainerProps, 'content'> & {
   /** 页面说明的 i18n 键（显示在标题下方） */
@@ -15,33 +15,33 @@ type DemoPageProps = Omit<PageContainerProps, 'content'> & {
 };
 
 /**
- * 演示页统一外壳。两种形态：
- * - 组内页（绝大多数）：GroupNav 选中页签已标明页面名，头部降级为紧凑说明行
- *   （14px secondary 描述 + 右侧 extra），避免「页签 + 大标题」双重强调，页面头 ~80px → ~36px；
- * - 无分组单页（dashboard）：保留完整标题 + 说明 + extra 的页头。
- * 标题由路由链自算（menu.<父级>.<名>，与 document.title 同源）——二级菜单藏进 GroupNav 后
- * ProLayout 的菜单上下文不再含当前页；面包屑同理关闭（组内页签已表达分组语境）。
- * 各页不再各自包 ProCard + shadow-2xl，间距与层级统一由 PageContainer 承担。
+ * 演示页统一外壳（重构方案第 1 期的 PageHeader）：每页同一套页头——
+ * H1 标题（20px / 600）+ 一行说明 + 右侧操作，「查看源码」降为图标按钮（悬停提示）。
+ * 参考 Vercel / Linear：页头只回答「这是哪一页、能做什么」，高度控制在 ~64px。
+ * 原先组内页省掉了标题（只靠上方页签表明页名），读屏和截图里看不出页名，也没有 H1 地标。
+ * 标题由路由链自算（menu.<父级>.<名>，与 document.title 同源）；面包屑关闭（组内页签已表达分组语境）。
  */
-export default function DemoPage({ descriptionId, source, extra, children, ...rest }: DemoPageProps) {
+export default function DemoPage({ descriptionId, source, extra, children, title: titleProp, ...rest }: DemoPageProps) {
   const intl = useIntl();
+  const { token } = theme.useToken();
   const chain = useNamedChain();
   const key = menuKeyOf(chain);
-  const title = key && intl.messages[key] ? intl.formatMessage({ id: key }) : undefined;
-  const inGroup = !!groupOf(chain);
+  const autoTitle = key && intl.messages[key] ? intl.formatMessage({ id: key }) : undefined;
+  const title = titleProp === false ? undefined : (titleProp ?? autoTitle);
 
   const description = descriptionId ? intl.formatMessage({ id: descriptionId }) : undefined;
+  const sourceLabel = intl.formatMessage({ id: 'common.viewSource' });
   const sourceButton = source ? (
-    <Button
-      key="source"
-      data-tour="source"
-      icon={<GithubOutlined />}
-      href={repoBlob(source)}
-      target="_blank"
-      rel="noopener noreferrer"
-    >
-      {intl.formatMessage({ id: 'common.viewSource' })}
-    </Button>
+    <Tooltip key="source" title={sourceLabel}>
+      <Button
+        data-tour="source"
+        aria-label={sourceLabel}
+        icon={<GithubOutlined />}
+        href={repoBlob(source)}
+        target="_blank"
+        rel="noopener noreferrer"
+      />
+    </Tooltip>
   ) : null;
   const actions =
     extra || sourceButton ? (
@@ -49,36 +49,30 @@ export default function DemoPage({ descriptionId, source, extra, children, ...re
         {extra}
         {sourceButton}
       </Space>
-    ) : undefined;
-
-  if (inGroup) {
-    return (
-      <PageContainer title={false} breadcrumbRender={false} {...rest}>
-        {description || actions ? (
-          <div className="mb-4 flex min-h-8 flex-wrap items-center justify-between gap-3">
-            {description ? (
-              <Typography.Text type="secondary" className="text-sm">
-                {description}
-              </Typography.Text>
-            ) : (
-              <span />
-            )}
-            {actions}
-          </div>
-        ) : null}
-        {children}
-      </PageContainer>
-    );
-  }
+    ) : null;
 
   return (
-    <PageContainer
-      title={title ?? false}
-      breadcrumbRender={false}
-      content={description ? <Typography.Text type="secondary">{description}</Typography.Text> : undefined}
-      extra={actions}
-      {...rest}
-    >
+    <PageContainer title={false} breadcrumbRender={false} {...rest}>
+      {title || description || actions ? (
+        <header className="mb-5 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+          <div className="min-w-0">
+            {title ? (
+              <h1
+                className="m-0"
+                style={{ fontSize: 20, lineHeight: '28px', fontWeight: 600, color: token.colorTextHeading }}
+              >
+                {title}
+              </h1>
+            ) : null}
+            {description ? (
+              <Typography.Text type="secondary" className="mt-1 block text-sm">
+                {description}
+              </Typography.Text>
+            ) : null}
+          </div>
+          {actions}
+        </header>
+      ) : null}
       {children}
     </PageContainer>
   );

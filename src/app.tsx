@@ -2,7 +2,7 @@
 // Tailwind preflight、基础 reset 由 antd 独占（见 tailwind.css），这里手动补回
 import 'antd/dist/reset.css';
 
-import BuildFooter from '@/components/BuildFooter';
+import AboutModal from '@/components/AboutModal';
 import CommandPalette from '@/components/CommandPalette';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import GroupNav from '@/components/GroupNav';
@@ -10,12 +10,14 @@ import GuideTour from '@/components/GuideTour';
 import KeyboardShortcuts from '@/components/KeyboardShortcuts';
 import { MapPerfMount } from '@/components/MapPerf';
 import PageTransition from '@/components/PageTransition';
+import PreferencesDrawer from '@/components/PreferencesDrawer';
 import { InLayoutContext } from '@/constants/layoutContext';
 import { REPO_URL as REPO } from '@/constants/repo';
+import { syncMotion } from '@/hooks/usePreferences';
 import { syncColorScheme } from '@/hooks/useThemeMode';
 import RightContent from '@/layouts/RightContent';
 import Forbidden from '@/pages/Exception/403';
-import { a11yThemeTokens } from '@/styles/themeTokens';
+import { buildAntdTheme, FIXED_CONTENT_WIDTH, neutralTokens, readPreferences } from '@/styles/appTheme';
 import { registerMessage } from '@/utils/antdMessage';
 import {
   AntDesignOutlined,
@@ -27,7 +29,7 @@ import {
 } from '@ant-design/icons';
 import type { RequestConfig, RuntimeAntdConfig, RunTimeLayoutConfig } from '@umijs/max';
 import { getIntl, getLocale, history, matchRoutes, Navigate, useLocation, useModel } from '@umijs/max';
-import { App as AntdApp, theme as antdTheme } from 'antd';
+import { App as AntdApp } from 'antd';
 import { useEffect } from 'react';
 import { getInitialState as libGetInitialState, readTheme, type AppInitialState } from './utils/Auth/initialState';
 import { loginPath } from './utils/Auth/loginUrl';
@@ -155,6 +157,8 @@ const appList = () => {
 export const layout: RunTimeLayoutConfig = (initialState) => {
   // 回调参数是 initialState 插件的 model 对象（{ initialState, refresh, ... }）
   const themeMode = initialState?.initialState?.theme;
+  const fixedWidth = initialState?.initialState?.prefs?.contentWidth === 'Fixed';
+  const neutral = neutralTokens(themeMode === 'realDark' ? 'realDark' : 'light');
   return {
     title: APP_TITLE,
     // 经 PUBLIC_PATH 拼接：GitHub Pages 部署在 /umi-react-admin/ 子路径下
@@ -194,17 +198,32 @@ export const layout: RunTimeLayoutConfig = (initialState) => {
     navTheme: themeMode === 'realDark' ? 'realDark' : 'light',
     fixHeader: true,
     unAccessible: <AccessFallback />,
-    footerRender: () => <BuildFooter />,
+    // 页脚（构建信息）收进账户菜单「关于」（重构方案第 1 期）：每页底部一行版本号是噪音
+    footerRender: false,
+    // 布局层 token：ProLayout 默认把内容区底色画成「卡片色 → 布局色」的竖向渐变，顶栏是 60% 透明的浮层色，
+    // 和 B 方案的平铺中性灰不一致；改成平铺 Slate 底 + 实色顶栏 + 一条分隔线（Linear / Vercel 做法）
+    token: {
+      bgLayout: neutral.colorBgLayout,
+      header: {
+        colorBgHeader: neutral.colorBgContainer,
+        colorHeaderTitle: neutral.colorTextHeading,
+      },
+    },
     childrenRender: (children) => (
       <InLayoutContext.Provider value>
         <ErrorBoundary>
           <MessageBridge />
           <AuthGuard>
             <GroupNav />
-            <PageTransition>{children}</PageTransition>
+            {/* 内容宽度偏好：定宽时内容区居中、最宽 1280px（顶栏与组内导航条仍然铺满） */}
+            <div style={fixedWidth ? { maxWidth: FIXED_CONTENT_WIDTH, marginInline: 'auto' } : undefined}>
+              <PageTransition>{children}</PageTransition>
+            </div>
             <GuideTour />
             <CommandPalette />
             <KeyboardShortcuts />
+            <PreferencesDrawer />
+            <AboutModal />
             <MapPerfMount />
           </AuthGuard>
         </ErrorBoundary>
@@ -215,30 +234,20 @@ export const layout: RunTimeLayoutConfig = (initialState) => {
 };
 
 export const antd: RuntimeAntdConfig = (memo) => {
-  memo.theme ??= {};
-  // 启动初始算法与 layout 的 navTheme 同源（读同一 localStorage 键）
-  memo.theme.algorithm = readTheme() === 'realDark' ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm;
-  // U04 + Q5 文本对比度：说明文字（Typography secondary → colorTextDescription → colorTextTertiary）
-  // 默认是 rgba(0,0,0,.45)，白底 14px 只有 3.36:1，低于正文 4.5:1 的目标；主色 / 链接 / 状态色
-  // 当文字用时同样不达标。整套覆盖（含实测对比度）集中在 src/styles/themeTokens.ts，按主题出两套值，
-  // 热切换路径（src/hooks/useThemeMode.ts）消费同一份，避免切换后停留在启动主题那一套。
-  // colorTextQuaternary（禁用态文字，白底 1.84:1）属 WCAG 豁免态，保持默认不动；
-  // colorTextSecondary 默认浅色 7.0:1 / 深色 8.2:1 已达标，同样不动。
-  memo.theme.token = {
-    ...memo.theme.token,
-    ...a11yThemeTokens(readTheme()),
-  };
+  // 启动主题与 layout 的 navTheme、偏好设置同源（读同一组 localStorage 键）。
+  // 视觉规范（中性色、圆角、字体、动效）与对比度覆盖都集中在 src/styles/appTheme.ts 的 buildAntdTheme，
+  // 明暗热切换（useThemeMode）与偏好变更（usePreferences）调用同一个函数，避免切换后停在启动那一套。
+  // colorTextQuaternary（禁用态文字，白底 1.84:1）属 WCAG 豁免态，保持默认不动。
   // antd 6 默认注入 CSS 变量：--ant-* 变量挂在 antd 组件根的 .css-var-* 作用域（不在 :root），
   // tailwind 侧 token 类经 var() 桥接随算法联动，只在 antd 组件树内生效（见 tailwind.css 的 @theme inline）
-  // 暗色主题下 ProLayout 用 dark 菜单，选中项默认整块主色填充，比浅色主题（浅灰底）重得多、抢视线；
-  // 改成与浅色一致的「浅底 + 高亮文字」（这两个 token 只作用于 dark 菜单，浅色主题不受影响）
-  memo.theme.components = {
-    ...memo.theme.components,
-    Menu: {
-      ...memo.theme.components?.Menu,
-      darkItemSelectedBg: 'rgba(255, 255, 255, 0.1)',
-      darkItemSelectedColor: '#fff',
-    },
+  const prefs = readPreferences();
+  syncMotion(prefs.motion);
+  const built = buildAntdTheme(readTheme(), prefs);
+  memo.theme = {
+    ...memo.theme,
+    ...built,
+    token: { ...memo.theme?.token, ...built.token },
+    components: { ...memo.theme?.components, ...built.components },
   };
   memo.appConfig = {
     message: {

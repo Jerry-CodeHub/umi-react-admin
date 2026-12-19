@@ -138,23 +138,73 @@ test('重置演示数据清除改动', async ({ page }) => {
   await expect(page.getByText('e2e@example.com')).toBeVisible();
 
   // 账户菜单为点击展开（hover 展开会被读成误弹提示，见 fix/header-actions）
-  await page.locator('[data-tour="account"]').click();
-  await page.getByRole('menuitem', { name: '重置演示数据' }).click();
-  await page
-    .getByRole('dialog')
-    .getByRole('button', { name: /确\s*定/ })
-    .click();
+  // 菜单展开动画中第一次点击偶尔落空：点到确认框出现为止
+  const confirm = page.locator('.ant-modal-confirm');
+  await expect(async () => {
+    if (!(await confirm.isVisible())) {
+      await page.locator('[data-tour="account"]').click();
+      await page.getByRole('menuitem', { name: '重置演示数据' }).click({ timeout: 3000 });
+    }
+    await expect(confirm).toBeVisible({ timeout: 3000 });
+  }).toPass({ timeout: 20000 });
+  await confirm.getByRole('button', { name: /确\s*定/ }).click();
   await page.waitForLoadState('load');
   await page.waitForTimeout(1500);
   await expect(page.locator('.ant-table-row').first()).toBeVisible();
   await expect(page.getByText('e2e@example.com')).toHaveCount(0);
 });
 
-test('版本文件与页脚构建信息一致 @smoke', async ({ page, request }) => {
+test('版本文件与账户菜单「关于」里的构建信息一致 @smoke', async ({ page, request }) => {
   const version = await (await request.get(new URL('version.json', BASE_URL).toString())).json();
   expect(version.sha).toMatch(/^[0-9a-f]{40}$|^unknown$/);
   await signIn(page);
-  await expect(page.locator('footer')).toContainText(version.sha.slice(0, 7));
+  // 页脚已收进「关于」：页面底部不再有构建信息
+  await expect(page.locator('footer')).toHaveCount(0);
+  await page.locator('[data-tour="account"]').click();
+  await page.getByRole('menuitem', { name: /(关于|About)$/ }).click();
+  await expect(page.getByRole('dialog')).toContainText(version.sha.slice(0, 7));
+});
+
+test('账户菜单顶部显示当前登录人的姓名、角色和邮箱', async ({ page }) => {
+  await signIn(page);
+  await page.locator('[data-tour="account"]').click();
+  const profile = page.getByTestId('account-profile');
+  await expect(profile).toBeVisible();
+  await expect(profile).toContainText(/系统管理员|Administrator/);
+  await expect(profile).toContainText('@');
+});
+
+test('偏好设置：紧凑密度让控件变矮，定宽把内容收到 1280px，刷新后仍然保留', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await signIn(page);
+  await navigate(page, '/system/users');
+  const search = page.getByRole('button', { name: /查\s*询/ }).first();
+  await expect(search).toBeVisible();
+  const before = (await search.boundingBox())!.height;
+
+  await page.locator('[data-tour="account"]').click();
+  await page.getByRole('menuitem', { name: /偏好设置|Preferences/ }).click();
+  const drawer = page.locator('.ant-drawer-section');
+  await drawer.getByText(/^(紧凑|Compact)$/).click();
+  await drawer.getByText(/^(定宽|Fixed)$/).click();
+  await expect.poll(async () => (await search.boundingBox())!.height).toBeLessThan(before);
+  await page.keyboard.press('Escape');
+
+  const header = page.locator('main h1').first();
+  await expect.poll(async () => (await header.boundingBox())!.x).toBeGreaterThan(100);
+
+  await page.reload();
+  await expect(search).toBeVisible();
+  expect((await search.boundingBox())!.height).toBeLessThan(before);
+  await expect.poll(async () => (await header.boundingBox())!.x).toBeGreaterThan(100);
+});
+
+test('每个演示页都有 H1 页头', async ({ page }) => {
+  await signIn(page);
+  for (const path of ['/dashboard', '/system/users', '/ops/alarms']) {
+    await navigate(page, path);
+    await expect(page.locator('main h1')).toHaveCount(1);
+  }
 });
 
 test('从带筛选的链接进入列表后，「重置」能清空筛选与地址', async ({ page }) => {

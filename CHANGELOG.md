@@ -6,6 +6,15 @@ Maintained in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) forma
 
 ## [Unreleased]
 
+### Redesign phase 1: visual tokens and page shell (2026-12-18)
+
+- **Tokens**: one `buildAntdTheme` (`src/styles/appTheme.ts`) for startup, the theme toggle and preferences. Radix Slate neutrals replace antd's pure greys (dark mode moves off near-black to #111113 / #18191b), radius 6 / 10 / 12 (controls, cards, dialogs), motion 150 ms in / 100 ms out. Every text colour keeps WCAG AA contrast
+- **Layout**: flat page background and a solid header instead of ProLayout's gradient and translucent bar
+- **Page header**: every demo page now has an H1 title (20 px / 600), a one-line description and actions on the right; "View source" is an icon button with a tooltip
+- **Preferences** (account menu): theme, density (compact uses antd's compact algorithm, controls 32 → 28 px), content width (full or 1280 px) and motion; changes apply at once and persist
+- **About** (account menu): build commit, time and target move here from the footer, which is removed
+- **Account menu**: name, role and email at the top; items grouped into demo, help and account
+
 ### Redesign phase 0: three bug fixes (2026-12-17)
 
 - **Fix: switching dark → light left parts of a page dark**: table rows, the search box and checkboxes stayed dark while the header row and cards turned light, until the next route change. The antd algorithm used to switch one render before the layout's dark flag, so components wrote dark tokens into the style tag the light theme reuses. The toggle now updates the layout first and the antd algorithm right after (`useThemeMode`)

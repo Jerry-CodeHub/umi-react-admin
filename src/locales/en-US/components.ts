@@ -121,6 +121,7 @@ export default {
   'excel.exportFailed': 'Could not export Excel. Please try again.',
   'excel.saveFailed':
     'Imported {count} rows before a failure. Successful rows were removed from the preview; check the remaining rows and retry.',
+  'pdf.pageCount': '{total} pages',
   'pdf.pages': 'Pages {from}–{to} of {total}',
   'pdf.prev': 'Previous',
   'pdf.next': 'Next',

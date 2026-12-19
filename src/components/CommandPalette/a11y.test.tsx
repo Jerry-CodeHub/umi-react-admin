@@ -4,6 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@umijs/max', () => ({
   history: { push: vi.fn() },
+  getLocale: () => 'zh-CN',
+  setLocale: vi.fn(),
+  useLocation: () => ({ pathname: '/dashboard', search: '' }),
   useAccess: () => ({ systemUserView: true }),
   useAppData: () => ({
     clientRoutes: [
@@ -21,6 +24,10 @@ vi.mock('antd', () => ({
   ),
   theme: { useToken: () => ({ token: {} }) },
 }));
+
+vi.mock('@/hooks/useThemeMode', () => ({ useThemeMode: () => ({ dark: false, toggle: vi.fn() }) }));
+vi.mock('@/components/GuideTour', () => ({ OPEN_TOUR_EVENT: 'tour' }));
+vi.mock('@/services/ops', () => ({ listAllDevices: vi.fn(), listAlarms: vi.fn(), listTickets: vi.fn() }));
 
 import CommandPalette from './index';
 
@@ -41,6 +48,13 @@ describe('CommandPalette combobox semantics', () => {
     expect(activeId).toBeTruthy();
     // 活动项（默认第一项）就是带该 id、且 aria-selected 的 option
     expect(html).toMatch(new RegExp(`id="${activeId}" role="option" aria-selected="true"`));
-    expect(html.match(/role="option"/g)).toHaveLength(2);
+    // 空查询：操作 4 项（切主题、切语言、新建用户、引导；无设备权限时没有「跳转设备」）+ 页面 2 项
+    expect(html.match(/role="option"/g)).toHaveLength(6);
+    // 分组：listbox 下是带标题的 group，组标题经 aria-labelledby 关联
+    const groupLabel = attr(html, /role="group" aria-labelledby="([^"]+)"/);
+    expect(groupLabel).toBeTruthy();
+    expect(html).toContain(`id="${groupLabel}" role="presentation"`);
+    expect(html).toContain('palette.group.actions');
+    expect(html).toContain('palette.group.pages');
   });
 });

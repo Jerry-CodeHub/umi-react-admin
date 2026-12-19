@@ -10,7 +10,7 @@ vi.mock('@umijs/max', () => ({
 }));
 vi.mock('antd', () => ({ Input: () => null, Modal: () => null, theme: { useToken: () => ({ token: {} }) } }));
 
-import { filterEntries, flattenNavEntries, type NavEntry } from './index';
+import { filterEntries, flattenNavEntries, type NavEntry } from './nav';
 
 const routes: NavRoute[] = [
   { name: 'dashboard', path: '/dashboard' },

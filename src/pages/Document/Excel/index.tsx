@@ -11,7 +11,7 @@ import {
   RedoOutlined,
 } from '@ant-design/icons';
 import { Link, useAccess, useIntl } from '@umijs/max';
-import { Alert, App, Button, Card, Dropdown, Space, Spin, Table, Tag, Typography, Upload } from 'antd';
+import { Alert, App, Button, Card, Dropdown, Segmented, Space, Spin, Table, Tag, Typography, Upload } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { importUsersFile } from './importFile';
 import {
@@ -167,6 +167,14 @@ export default function Excel() {
   };
 
   const valid = rows?.filter((row) => row.input) ?? [];
+  const invalidCount = (rows?.length ?? 0) - valid.length;
+  /**
+   * 预览筛选（重构方案第 4 期，对标 Flatfile / OneSchema 的导入校验）：几百行里挑出有误的那几行，
+   * 不用一页页翻；换文件时回到「全部」
+   */
+  const [view, setView] = useState<'all' | 'invalid' | 'valid'>('all');
+  useEffect(() => setView('all'), [rows]);
+  const shownRows = view === 'all' ? rows : rows?.filter((row) => (view === 'valid' ? !!row.input : !row.input));
 
   /**
    * 提交导入（F04）：本地校验通过的行按 key 提交（部门/角色的界面标签不进接口），服务端逐行复核——
@@ -365,12 +373,31 @@ export default function Excel() {
               ) : undefined
             }
           />
+          {invalidCount > 0 && valid.length > 0 && (
+            <Segmented<'all' | 'invalid' | 'valid'>
+              className="mb-3"
+              size="small"
+              value={view}
+              onChange={setView}
+              options={[
+                { value: 'all', label: t('excel.view.all', { count: rows.length }) },
+                { value: 'invalid', label: t('excel.view.invalid', { count: invalidCount }) },
+                { value: 'valid', label: t('excel.view.valid', { count: valid.length }) },
+              ]}
+            />
+          )}
           <Table<ParsedRow>
             rowKey="key"
             size="small"
             scroll={{ x: 900 }}
             pagination={{ pageSize: 10 }}
-            dataSource={rows}
+            dataSource={shownRows}
+            // 有误的行整行浅红底 + 左侧红线，翻页扫一眼就能看到问题在哪几行
+            rowClassName={(row) =>
+              row.errors.length
+                ? '[&>td]:bg-(--ant-color-error-bg)! [&>td:first-child]:shadow-[inset_3px_0_0_var(--ant-color-error)]'
+                : ''
+            }
             columns={[
               { title: t('excel.column.row'), dataIndex: 'row', width: 70 },
               ...FIELDS.map((field) => ({

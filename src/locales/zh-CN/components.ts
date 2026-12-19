@@ -116,6 +116,7 @@ export default {
   'excel.import.error.cancelled': 'Excel 导入已取消',
   'excel.exportFailed': 'Excel 导出失败，请重试',
   'excel.saveFailed': '已导入 {count} 行，其余行未完成；成功行已从预览移除，请检查后重试',
+  'pdf.pageCount': '共 {total} 页',
   'pdf.pages': '第 {from}–{to} 页 / 共 {total} 页',
   'pdf.prev': '上一组',
   'pdf.next': '下一组',

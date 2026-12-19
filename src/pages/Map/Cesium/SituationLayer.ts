@@ -85,6 +85,8 @@ export interface AisLayerState {
   visible: Uint8Array;
   selected?: number;
   hovered?: number;
+  /** 选中一艘时把其余船压暗（测向页：只看正在核验的那艘） */
+  dimOthers?: boolean;
 }
 
 export interface AisLayer {
@@ -210,6 +212,8 @@ export function createAisLayer(viewer: Cesium.Viewer, ds: AisDataset, labelFont:
   let lastTrailWall = 0;
   let lastSelected: number | undefined;
   const cameraHeight = () => viewer.camera.positionCartographic?.height ?? Number.POSITIVE_INFINITY;
+  /** 每艘船当前写进去的透明度：只在变化时改颜色（改 billboard 颜色要重写它的顶点） */
+  const alphaOf = new Float32Array(n).fill(1);
 
   const layoutShips = () => {
     const sec = state.sec;
@@ -248,6 +252,11 @@ export function createAisLayer(viewer: Cesium.Viewer, ds: AisDataset, labelFont:
       if (k) b.rotation = -Cesium.Math.toRadians(s.bearing);
       const focus = i === state.selected || i === state.hovered;
       b.scale = focus ? 1.35 : 1;
+      const alpha = state.dimOthers && state.selected !== undefined && !focus ? 0.28 : 1;
+      if (alpha !== alphaOf[i]) {
+        alphaOf[i] = alpha;
+        b.color = colors[i].withAlpha(alpha);
+      }
       const showLabel = focus || (nearEnough && (v.length ?? 0) >= BIG_SHIP_M);
       // 隐藏的标签不跟着挪：改位置会改它每个字形的 billboard，整个标签集合重写顶点
       if (showLabel) {

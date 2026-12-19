@@ -303,13 +303,15 @@
   flex-wrap: wrap;
 }
 
-.map-wb-left-open .map-wb-toolbar {
+.map-wb-left-open .map-wb-toolbar,
+.map-wb-left-open .sit-live {
   left: 332px;
 }
 
 /* 窄屏：图层卡片打开时盖住工具条（卡片在上层），工具条不再右移以免挤出地图 */
 @media (width <= 960px) {
-  .map-wb-left-open .map-wb-toolbar {
+  .map-wb-left-open .map-wb-toolbar,
+  .map-wb-left-open .sit-live {
     left: 52px;
   }
 
@@ -354,6 +356,17 @@
 
 /* 三维地图：Cesium 自带的小部件（主页、二三维切换、全屏）挪到右上、去掉底部版权条以外的杂项 */
 .map-wb-globe {
+  /* 场景叠加层（时间轴、计数胶囊）用的深色玻璃变量：原来只定义在旧版 .cesium-stage 上，
+     工作台里取不到，时间轴成了透明 + 模糊、倍速选中项黑底黑字 */
+  --scene-glass: rgb(8 15 26 / 82%);
+  --scene-glass-strong: rgb(6 12 22 / 92%);
+  --scene-ink: rgb(230 237 245 / 92%);
+  --scene-dim: rgb(230 237 245 / 55%);
+  --scene-border: rgb(120 170 220 / 20%);
+  --scene-accent: #36cfc9;
+  --scene-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', menlo, consolas, monospace;
+  --scene-statusbar-h: 0px;
+
   position: absolute;
   inset: 0;
   background: #0b1220;
@@ -433,7 +446,7 @@
 .sit-live {
   position: absolute;
   top: 12px;
-  left: 12px;
+  left: 52px;
   z-index: 10;
   padding: 4px 10px;
   font-size: 12px;
@@ -627,4 +640,122 @@
 .ol-wb-map:focus-visible {
   outline: 2px solid var(--ant-color-primary);
   outline-offset: -2px;
+}
+
+/* 测向页：地图正上方的核验结论 */
+.df-verdict {
+  position: absolute;
+  bottom: 84px;
+  left: 50%;
+  z-index: 10;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  max-width: calc(100% - 420px);
+  padding: 6px 14px;
+  font-size: 13px;
+  line-height: 20px;
+  color: rgb(255 255 255 / 92%);
+  white-space: nowrap;
+  pointer-events: none;
+  background: rgb(10 18 32 / 82%);
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 999px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 35%);
+  transform: translateX(-50%);
+  backdrop-filter: blur(8px);
+}
+
+.df-verdict-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  background: #8c8c8c;
+  border-radius: 50%;
+}
+
+.df-verdict-ok .df-verdict-dot {
+  background: #52c41a;
+  box-shadow: 0 0 0 3px rgb(82 196 26 / 25%);
+}
+
+.df-verdict-bad .df-verdict-dot {
+  background: #ff4d4f;
+  box-shadow: 0 0 0 3px rgb(255 77 79 / 30%);
+  animation: df-pulse 1.6s ease-out infinite;
+}
+
+.df-verdict-name {
+  font-weight: 600;
+}
+
+.df-verdict-status {
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 999px;
+}
+
+.df-verdict-ok .df-verdict-status {
+  color: #95de64;
+  background: rgb(82 196 26 / 16%);
+}
+
+.df-verdict-bad .df-verdict-status {
+  color: #ff7875;
+  background: rgb(255 77 79 / 18%);
+}
+
+.df-verdict-facts {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+  color: rgb(255 255 255 / 70%);
+}
+
+@keyframes df-pulse {
+  70% {
+    box-shadow: 0 0 0 8px rgb(255 77 79 / 0%);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 rgb(255 77 79 / 0%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .df-verdict-bad .df-verdict-dot {
+    animation: none;
+  }
+}
+
+@media (width <= 1200px) {
+  .df-verdict {
+    max-width: calc(100% - 24px);
+  }
+
+  .df-verdict-facts {
+    display: none;
+  }
+}
+
+/* 左侧图层卡片展开时，底部的时间轴和核验结论在剩下的地图里居中，不压在卡片上 */
+.map-wb-left-open .map-wb-timeline {
+  left: 296px;
+}
+
+.map-wb-left-open .df-verdict {
+  left: calc(50% + 142px);
+  max-width: calc(100% - 320px);
+}
+
+@media (width <= 960px) {
+  .map-wb-left-open .map-wb-timeline {
+    left: 12px;
+  }
+
+  .map-wb-left-open .df-verdict {
+    left: 50%;
+    max-width: calc(100% - 24px);
+  }
 }

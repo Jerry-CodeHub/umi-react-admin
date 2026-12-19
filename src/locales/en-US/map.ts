@@ -438,6 +438,7 @@ export default {
   'df.drillLabel': 'Move the reported position {km} km east',
   'df.drillNote':
     'Simulates AIS spoofing: the ship is still where it was (ship icon), but the position it reports (white ring) moves. Bearings are still measured to the real ship, so watch whether the ellipse turns red.',
+  'df.verdict': 'Fix is {m} m from the reported position · 95% ellipse {a} × {b} m · {n} stations',
   'df.live': '{present} present · {fixed} with a fix · {flagged} not matching',
   'df.tip.ok': 'Fix offset {m} m, position consistent',
   'df.tip.mismatch': 'Fix offset {m} m, position does not match',

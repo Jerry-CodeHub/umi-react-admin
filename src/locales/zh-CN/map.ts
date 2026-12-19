@@ -425,6 +425,7 @@ export default {
   'df.drillLabel': '把自报位置向东挪 {km} 公里',
   'df.drillNote':
     '模拟 AIS 欺骗：船实际还在原处（船形图标），只是报出的位置（白圈）挪开了。测向按真实位置测，看椭圆会不会变红。',
+  'df.verdict': '交会点离自报位置 {m} 米 · 95% 椭圆 {a} × {b} 米 · {n} 站交会',
   'df.live': '{present} 艘在场 · {fixed} 艘可交会 · {flagged} 艘对不上',
   'df.tip.ok': '测向交会偏差 {m} 米，位置一致',
   'df.tip.mismatch': '测向交会偏差 {m} 米，位置对不上',

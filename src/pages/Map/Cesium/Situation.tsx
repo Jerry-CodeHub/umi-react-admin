@@ -12,7 +12,7 @@
  * 回放时刻和悬停卡片放在值仓库里（replayKit），只有在场计数、详情卡、动态流、悬停卡片这些小部件订阅它们；
  * 整页（含 300 行船舶列表）只在筛选、选中这类操作时重渲染，不再按 4Hz 跟着时钟刷。
  */
-import { SCENE_THEME, useCesiumViewer } from '@/components/CesiumViewer';
+import { useCesiumViewer, useSceneTheme } from '@/components/CesiumViewer';
 import { isNavigating } from '@/components/CesiumViewer/navigation';
 import { TimeDeck } from '@/components/CesiumViewer/TimeDeck';
 import DemoPage from '@/components/DemoPage';
@@ -176,6 +176,8 @@ export default function Situation() {
     if (selected !== undefined) mask[selected] = 1;
     return mask;
   }, [ds, list, selected]);
+
+  const sceneTheme = useSceneTheme();
 
   const { containerRef, viewer, error, basemapFailed, retry } = useCesiumViewer({ home: HOME, entry: ENTRY });
 
@@ -414,7 +416,7 @@ export default function Situation() {
           {ds && viewer && (
             <>
               <LiveCount ds={ds} list={list} clock={secStore} t={t} />
-              <ConfigProvider theme={SCENE_THEME}>
+              <ConfigProvider theme={sceneTheme}>
                 <div className="map-wb-timeline">
                   <TimeDeck
                     viewer={viewer}

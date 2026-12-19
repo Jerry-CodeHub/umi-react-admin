@@ -13,7 +13,7 @@
  * 回放时刻、全港核验结果、选中船的测向读数都放在值仓库里（replayKit）：时钟每 250ms 推一次，
  * 一个订阅者算好结果、直接更新三维图层，左右栏和计数只订阅自己要的那份；整页只在选中、σ、演练变化时重渲染。
  */
-import { SCENE_THEME, useCesiumViewer } from '@/components/CesiumViewer';
+import { useCesiumViewer, useSceneTheme } from '@/components/CesiumViewer';
 import { isNavigating } from '@/components/CesiumViewer/navigation';
 import { TimeDeck } from '@/components/CesiumViewer/TimeDeck';
 import DemoPage from '@/components/DemoPage';
@@ -91,6 +91,46 @@ const LiveCount = memo(function LiveCount({ liveStore, t }: { liveStore: ValueSt
   );
 });
 
+/**
+ * 地图顶部的核验结论：选中哪艘船，结论就写在地图正上方（一致 / 对不上 + 偏差和椭圆大小），
+ * 不用在右栏里找。颜色与地图上的误差椭圆一致。
+ */
+const Verdict = memo(function Verdict({
+  name,
+  readingStore,
+  t,
+  fmt,
+}: {
+  name: string;
+  readingStore: ValueStore<DfReading | undefined>;
+  t: AreaFormat['t'];
+  fmt: AreaFormat['fmt'];
+}) {
+  const reading = useStoreValue(readingStore);
+  if (!reading) return null;
+  const f = reading.fix;
+  const tone = !f ? 'idle' : f.mismatch ? 'bad' : 'ok';
+  return (
+    <div className={`df-verdict df-verdict-${tone}`} role="status" aria-live="polite">
+      <span className="df-verdict-dot" aria-hidden />
+      <span className="df-verdict-name">{name}</span>
+      <span className="df-verdict-status">
+        {t(!f ? 'df.status.nofix' : f.mismatch ? 'df.status.mismatch' : 'df.status.ok')}
+      </span>
+      {f && (
+        <span className="df-verdict-facts">
+          {t('df.verdict', {
+            m: fmt(f.offsetM),
+            a: fmt(f.semiMajorM),
+            b: fmt(f.semiMinorM),
+            n: reading.bearings.length,
+          })}
+        </span>
+      )}
+    </div>
+  );
+});
+
 /** 悬停卡片：鼠标每动一下只重渲染这一小块 */
 const HoverTip = memo(function HoverTip({
   ds,
@@ -129,7 +169,7 @@ const readQuery = () => {
 };
 
 export default function Direction() {
-  const { t } = useAreaFormat();
+  const { t, fmt } = useAreaFormat();
   const initial = useMemo(readQuery, []);
   // 时钟当前秒：底图重试会重建 Viewer，重配时钟时接着这一秒，而不是回到地址栏里的初始时刻
   const clockSecRef = useRef(initial.sec);
@@ -160,16 +200,29 @@ export default function Direction() {
       setSelected(fromUrl);
       return;
     }
+    // 一打开就落在本页要讲的事上：选此刻偏差最大的「位置对不上」的船；都对得上时，退回最大的一艘航行中的船
+    let worst = -1;
+    let worstM = 0;
     let best = -1;
     ds.vessels.forEach((v, i) => {
-      const s = stateAt(v, initial.sec);
-      if (!s?.underway || !readDf(v, initial.sec, initial.sigma)?.fix) return;
+      const fix = readDf(v, initial.sec, initial.sigma)?.fix;
+      if (!fix) return;
+      // 只挑交会几何像样的（椭圆不是一根细线）、在航行的船：港池里挤在一起的小艇放大了也看不清
+      const shapely = fix.semiMinorM / Math.max(1, fix.semiMajorM) > 0.2;
+      if (fix.mismatch && shapely && stateAt(v, initial.sec)?.underway && fix.offsetM > worstM) {
+        worst = i;
+        worstM = fix.offsetM;
+      }
+      if (!stateAt(v, initial.sec)?.underway) return;
       if (best < 0 || (v.length ?? 0) > (ds.vessels[best].length ?? 0)) best = i;
     });
-    if (best >= 0) setSelected(best);
+    if (worst >= 0) setSelected(worst);
+    else if (best >= 0) setSelected(best);
   }, [ds, initial]);
 
   const allVisible = useMemo(() => new Uint8Array(ds?.vessels.length ?? 0).fill(1), [ds]);
+
+  const sceneTheme = useSceneTheme();
 
   const { containerRef, viewer, error, basemapFailed, retry } = useCesiumViewer({ home: HOME, entry: ENTRY });
 
@@ -257,7 +310,7 @@ export default function Direction() {
   }, [viewer, ds, initial, secStore, tipStore]);
 
   useEffect(() => {
-    aisRef.current?.update({ visible: allVisible, selected, hovered });
+    aisRef.current?.update({ visible: allVisible, selected, hovered, dimOthers: true });
   }, [allVisible, selected, hovered, dfLayer]);
 
   useEffect(() => {
@@ -391,7 +444,10 @@ export default function Direction() {
           {ds && viewer && (
             <>
               <LiveCount liveStore={liveStore} t={t} />
-              <ConfigProvider theme={SCENE_THEME}>
+              {selected !== undefined && (
+                <Verdict name={vesselLabel(ds.vessels[selected])} readingStore={readingStore} t={t} fmt={fmt} />
+              )}
+              <ConfigProvider theme={sceneTheme}>
                 <div className="map-wb-timeline">
                   <TimeDeck
                     viewer={viewer}

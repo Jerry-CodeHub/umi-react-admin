@@ -9,7 +9,7 @@
  * 回放时刻和悬停读数放在值仓库里（replayKit）：右栏读数、剖面图竖线、切换列表高亮、悬停卡片各自订阅，
  * 整页（左栏指标、整张剖面图）不再按 5Hz 跟着时钟重渲染，鼠标在路线上移动也只重画悬停卡片。
  */
-import { SCENE_THEME, useCesiumViewer } from '@/components/CesiumViewer';
+import { useCesiumViewer, useSceneTheme } from '@/components/CesiumViewer';
 import { isNavigating } from '@/components/CesiumViewer/navigation';
 import { TimeDeck } from '@/components/CesiumViewer/TimeDeck';
 import DemoPage from '@/components/DemoPage';
@@ -121,6 +121,8 @@ export default function Trajectory() {
     () => (route && cells ? analyzeDrive(route, cells, operator, radio) : undefined),
     [route, cells, operator, radio],
   );
+
+  const sceneTheme = useSceneTheme();
 
   const { containerRef, viewer, error, basemapFailed, retry } = useCesiumViewer({ home: HOME, entry: ENTRY });
 
@@ -320,7 +322,7 @@ export default function Trajectory() {
                   {t('drive.follow')}
                 </Button>
               </div>
-              <ConfigProvider theme={SCENE_THEME}>
+              <ConfigProvider theme={sceneTheme}>
                 <div className="map-wb-timeline">
                   <TimeDeck
                     viewer={viewer}
